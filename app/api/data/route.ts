@@ -1,0 +1,3 @@
+import {authorize,db,fail} from '@/lib/server';
+export async function GET(){try{const user=await authorize();const result=await db().prepare('SELECT kind,data,version,updated FROM records ORDER BY updated DESC').all<{kind:string;data:string;version:number;updated:string}>();const data:{[key:string]:unknown}={products:[],molds:[],editions:[],user:{email:user.email,name:user.displayName}};for(const r of result.results){const a=data[r.kind];if(Array.isArray(a))a.push({...JSON.parse(r.data),version:r.version,updatedAt:r.updated})}return Response.json(data,{headers:{'Cache-Control':'no-store'}})}catch(e){return fail(e)}}
+
