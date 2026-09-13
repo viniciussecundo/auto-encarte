@@ -1,6 +1,6 @@
 export type Box={x:number;y:number;w:number;h:number};
 export type Asset={id:string;name:string;width:number;height:number};
-export type Product={id:string;name:string;brand:string;pack:string;unit:string;aliases:string[];assets:Asset[];archived?:boolean;version:number};
+export type Product={id:string;name:string;brand:string;pack:string;unit:string;aliases:string[];assets:Asset[];notes?:string;archived?:boolean;version:number};
 export type Slot=Box & {id:string;image:Box;description:Box;price:Box};
 export type Mold={id:string;name:string;day:string;background:Asset;slots:Slot[];validity:Box;style:{font:string;size:number;text:string;priceBg:string;priceText:string;validityColor:string};archived?:boolean;version:number};
 export type Offer={id:string;original:string;description:string;cents:number|null;unit:string;assets:Asset[];productId?:string;confirmed:boolean;note?:string};
