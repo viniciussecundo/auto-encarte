@@ -4,7 +4,7 @@ export type Product={id:string;name:string;brand:string;pack:string;unit:string;
 export type Slot=Box & {id:string;image:Box;description:Box;price:Box};
 export type Mold={id:string;name:string;day:string;background:Asset;slots:Slot[];validity:Box;style:{font:string;size:number;text:string;priceBg:string;priceText:string;validityColor:string};archived?:boolean;version:number};
 export type Offer={id:string;original:string;description:string;cents:number|null;unit:string;assets:Asset[];productId?:string;confirmed:boolean;note?:string};
-export type Edition={id:string;name:string;validity:string;original:string;mold:Mold;offers:Offer[];version:number;updatedAt?:string};
+export type Edition={id:string;name:string;validity:string;original:string;mold:Mold;offers:Offer[];stage?:'catalog'|'layout';version:number;updatedAt?:string};
 export const days=['Sem dia fixo','Segunda-feira','Terça-feira','Quarta-feira','Quinta-feira','Sexta-feira','Sábado','Domingo'];
 export function uid(){return crypto.randomUUID()}
 export function normalize(s:string){return s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/(\d)\s*(gr|g|kg|ml|lts?|l)\b/g,(_,n,u)=>n+' '+(u==='gr'?'g':/^lt/.test(u)?'l':u)).replace(/\bgr\b/g,'g').replace(/\b(?:lt|lts|litros)\b/g,'l').replace(/[^a-z0-9]+/g,' ').trim().replace(/\s+/g,' ')}
@@ -15,6 +15,24 @@ export function parsePrice(s:string):number|null{const v=s.trim().replace(/^R\$\
 export function parseList(text:string):Offer[]{return text.split(/\r?\n/).map(x=>x.trim()).filter(x=>x&&!x.startsWith('```')&&!/^🛒|^#{1,6}\s|^PROMO[ÇC][ÃA]O\b/i.test(x)).map(original=>{const clean=original.replace(/^\d+[.)]\s*/, '').replace(/[*`]/g,'').trim();const m=clean.match(/(?:\s*[—–-]\s*|\s+)(?:R\$\s*)?(\d{1,6}[.,]\d{2})\s*$/i);const description=(m?clean.slice(0,m.index):clean).trim();return {id:uid(),original,description,cents:m?parsePrice(m[1]):null,unit:saleUnit(description),assets:[],confirmed:false};})}
 export function suggest(offer:Offer,products:Product[]){const n=normalize(offer.description);const words=new Set(n.split(' '));return products.filter(p=>!p.archived).map(p=>{const names=[p.name,...p.aliases].map(normalize);const exact=names.some(v=>canonical(v)===canonical(n));const score=Math.max(...names.map(name=>{const a=name.split(' ');const overlap=a.filter(x=>words.has(x)).length;return overlap/Math.max(a.length,words.size)}));return {product:p,exact,score:exact?2:score}}).filter(x=>x.score>.18).sort((a,b)=>b.score-a.score).slice(0,8)}
 export function associate(offers:Offer[],products:Product[]){return offers.map(o=>{const s=suggest(o,products);const exact=s.filter(x=>x.exact);if(exact.length===1&&exact[0].product.assets.length){const p=exact[0].product;return {...o,assets:structuredClone(p.assets),productId:p.id,unit:p.unit,confirmed:true}}return o})}
+export function catalogStatus(o:Offer,products:Product[]):'found'|'review'|'missing'{
+ if(o.confirmed&&o.assets.length)return 'found';
+ return o.productId||o.assets.length||suggest(o,products).length?'review':'missing';
+}
+export function applyCatalogProduct(offers:Offer[],offerId:string,p:Product){
+ const origin=offers.find(o=>o.id===offerId);if(!origin)return offers;
+ return offers.map(o=>o.id===offerId||(!o.confirmed&&!o.productId&&!o.assets.length&&normalize(o.description)===normalize(origin.description))?{...o,productId:p.id,assets:structuredClone(p.assets),unit:p.unit,confirmed:p.assets.length>0}:o);
+}
+export function refreshCatalog(offers:Offer[],products:Product[]){return offers.map(o=>o.productId||o.assets.length||o.confirmed?o:associate([o],products)[0])}
+export function catalogDifferences(o:Offer,p:Product){
+ const notes:string[]=[];const source=normalize(o.description);const target=normalize(p.name+' '+p.pack);
+ const quantities=(s:string)=>[...s.matchAll(/\b(\d+) (kg|g|ml|l)\b/g)].map(m=>String(Number(m[1])*(m[2]==='kg'||m[2]==='l'?1000:1))+(m[2]==='kg'||m[2]==='g'?'g':'ml')).sort().join(',');
+ if(p.brand&&!(' '+source+' ').includes(' '+normalize(p.brand)+' '))notes.push('Marca do cadastro: '+p.brand+' — confirme com a lista.');
+ if(quantities(source)&&quantities(target)&&quantities(source)!==quantities(target))notes.push('Quantidade/embalagem diferente: '+(p.pack||p.name));
+ if(normalize(o.unit)!==normalize(p.unit))notes.push('Unidade: lista '+o.unit+' / cadastro '+p.unit);
+ for(const word of ['sache','vidro','lata','caixa','cartela','bandeja','pet'])if(source.includes(word)!==target.includes(word)&&(source.includes(word)||target.includes(word)))notes.push('Confira a embalagem: '+word);
+ return notes;
+}
 export function grid(rows:number,cols:number,area:Box):Slot[]{return Array.from({length:rows*cols},(_,i)=>({id:uid(),x:area.x+(i%cols)*area.w/cols,y:area.y+Math.floor(i/cols)*area.h/rows,w:area.w/cols,h:area.h/rows,image:{x:.03,y:.02,w:.94,h:.59},description:{x:.04,y:.63,w:.92,h:.14},price:{x:.35,y:.78,w:.61,h:.2}}))}
 export function newMold(background:Asset,name='Novo molde'):Mold{return {id:uid(),name,day:'Sem dia fixo',background,version:0,slots:grid(6,4,{x:.015,y:.09,w:.97,h:.89}),validity:{x:.33,y:.032,w:.39,h:.044},style:{font:'Arial',size:16,text:'#111111',priceBg:'#493619',priceText:'#ffdd55',validityColor:'#ffffff'}}}
 export function pages(offers:Offer[],capacity:number){if(capacity<1)throw Error('O molde precisa de pelo menos um espaço.');return Array.from({length:Math.max(1,Math.ceil(offers.length/capacity))},(_,i)=>offers.slice(i*capacity,(i+1)*capacity))}
