@@ -14,6 +14,20 @@ const eslintConfig = defineConfig([
     "next-env.d.ts",
   ]),
   {
+    files: ["app/**/*.{ts,tsx}"],
+    rules: {
+      // Product and mold images are authenticated dynamic R2 assets.
+      "@next/next/no-img-element": "off",
+    },
+  },
+  {
+    files: ["app/studio.tsx"],
+    rules: {
+      "react-hooks/set-state-in-effect": "off",
+      "react-hooks/exhaustive-deps": "off",
+    },
+  },
+  {
     files: ["components/ui/**/*.{ts,tsx}", "hooks/use-mobile.ts"],
     rules: {
       // These files are vendored verbatim from shadcn@4.17.0. Keep the

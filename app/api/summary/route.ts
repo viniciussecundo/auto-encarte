@@ -1,0 +1,4 @@
+import {authorize,fail} from '@/lib/server';
+import {readKind} from '@/lib/records';
+import type {Product} from '@/lib/encarte';
+export async function GET(){try{const user=await authorize();const [{items:raw,warnings:productWarnings},{items:molds,warnings:moldWarnings},{items:editions,warnings:editionWarnings}]=await Promise.all([readKind('products'),readKind('molds'),readKind('editions')]);const products=raw as Product[];return Response.json({user:{email:user.email,name:user.displayName},counts:{products:products.length,ready:products.filter(p=>!p.archived&&p.assets.length>0).length,pending:products.filter(p=>!p.archived&&!p.assets.length).length,archived:products.filter(p=>p.archived).length,molds:molds.length,editions:editions.length},warnings:[...productWarnings,...moldWarnings,...editionWarnings]},{headers:{'Cache-Control':'no-store'}})}catch(e){return fail(e)}}

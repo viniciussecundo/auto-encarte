@@ -1,4 +1,3 @@
-import type KonvaType from 'konva';
 import type {Mold,Offer,Box,Slot} from './encarte';
 const cache=new Map<string,Promise<HTMLImageElement>>();
 export function loadImage(id:string){if(!cache.has(id))cache.set(id,new Promise((resolve,reject)=>{const im=new Image();im.onload=()=>resolve(im);im.onerror=()=>{cache.delete(id);reject(Error('Não foi possível carregar a imagem. Reabra a prévia ou confira a biblioteca.'))};im.src='/api/assets/'+encodeURIComponent(id)}));return cache.get(id)!}
@@ -29,4 +28,3 @@ export async function exportEdition(m:Mold,offers:Offer[],validity:string,format
  try{for(let i=0;i<list.length;i++){const host=document.createElement('div');host.style.cssText='position:fixed;left:-20000px;top:0';document.body.appendChild(host);let scene:Awaited<ReturnType<typeof compose>>|undefined;try{scene=await compose(host,m,list[i],validity);warnings.push(...scene.warnings);if(scene.warnings.some(x=>x.startsWith('Texto')))throw Error('Há textos que não cabem. Ajuste o molde ou as descrições.');const ratio=Math.min(4,Math.max(1,3390/m.background.height));const data=scene.stage.toDataURL({pixelRatio:ratio,mimeType:format==='jpg'?'image/jpeg':'image/png',quality:.95});if(doc){if(i)doc.addPage();const w=Math.min(200,287*m.background.width/m.background.height),h=w*m.background.height/m.background.width;doc.addImage(data,'PNG',(210-w)/2,(297-h)/2,w,h)}else outputs.push({url:data,filename:name+'-'+(i+1)+'.'+format})}finally{scene?.stage.destroy();host.remove()}}
  if(doc){const blob=doc.output('blob');outputs.push({url:URL.createObjectURL(blob),filename:name+'.pdf'})}for(const out of outputs){const a=document.createElement('a');a.href=out.url;a.download=out.filename;a.click();if(out.url.startsWith('blob:'))setTimeout(()=>URL.revokeObjectURL(out.url),60000)}return [...new Set(warnings)];}catch(e){for(const o of outputs)if(o.url.startsWith('blob:'))URL.revokeObjectURL(o.url);throw e}
 }
-

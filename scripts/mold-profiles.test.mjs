@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import ts from 'typescript';
-import {pathToFileURL} from 'node:url';
 import {parseList,pages} from '../lib/encarte.ts';
 import {sample} from '../lib/sample.ts';
 const source=fs.readFileSync(new URL('../lib/mold-profiles.ts',import.meta.url),'utf8').replace("'./encarte'",JSON.stringify(new URL('../lib/encarte.ts',import.meta.url).href));
