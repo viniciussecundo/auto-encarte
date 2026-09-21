@@ -1,11 +1,11 @@
 export type Box={x:number;y:number;w:number;h:number};
 export type Asset={id:string;name:string;width:number;height:number};
-export type Product={id:string;name:string;brand:string;pack:string;unit:string;aliases:string[];assets:Asset[];notes?:string;archived?:boolean;version:number};
+export type Product={id:string;name:string;brand:string;pack:string;unit:string;aliases:string[];assets:Asset[];notes?:string;archived?:boolean;deletedAt?:string;version:number};
 export type SlotColors={text?:string;priceBg?:string;priceText?:string};
 export type Slot=Box & {id:string;image:Box;description:Box;price:Box;colors?:SlotColors};
 export type Mold={id:string;name:string;day:string;background:Asset;slots:Slot[];validity:Box;style:{font:string;size:number;text:string;priceBg:string;priceText:string;validityColor:string};archived?:boolean;version:number};
 export type Offer={id:string;original:string;description:string;cents:number|null;unit:string;assets:Asset[];productId?:string;confirmed:boolean;note?:string};
-export type Edition={id:string;name:string;validity:string;original:string;mold:Mold;offers:Offer[];stage?:'catalog'|'layout';version:number;updatedAt?:string};
+export type Edition={id:string;name:string;validity:string;original:string;mold:Mold;offers:Offer[];stage?:'catalog'|'layout';deletedAt?:string;version:number;updatedAt?:string};
 export const days=['Sem dia fixo','Segunda-feira','Terça-feira','Quarta-feira','Quinta-feira','Sexta-feira','Sábado','Domingo'];
 export function uid(){return crypto.randomUUID()}
 export function normalize(s:string){return s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/(\d)\s*(gr|g|kg|ml|lts?|l)\b/g,(_,n,u)=>n+' '+(u==='gr'?'g':/^lt/.test(u)?'l':u)).replace(/\bgr\b/g,'g').replace(/\b(?:lt|lts|litros)\b/g,'l').replace(/[^a-z0-9]+/g,' ').trim().replace(/\s+/g,' ')}
@@ -15,7 +15,7 @@ export function price(cents:number|null){return cents===null?'':(cents/100).toFi
 export function slotColors(m:Mold,s:Slot){return {text:s.colors?.text||m.style.text,priceBg:s.colors?.priceBg||m.style.priceBg,priceText:s.colors?.priceText||m.style.priceText}}
 export function parsePrice(s:string):number|null{const v=s.trim().replace(/^R\$\s*/i,'');if(!/^\d{1,6}(?:[.,]\d{2})$/.test(v))return null;const n=Math.round(Number(v.replace(',','.'))*100);return n>0&&n<=99999999?n:null}
 export function parseList(text:string):Offer[]{return text.split(/\r?\n/).map(x=>x.trim()).filter(x=>x&&!x.startsWith('```')&&!/^🛒|^#{1,6}\s|^PROMO[ÇC][ÃA]O\b/i.test(x)).map(original=>{const clean=original.replace(/^\d+[.)]\s*/, '').replace(/[*`]/g,'').trim();const m=clean.match(/(?:\s*[—–-]\s*|\s+)(?:R\$\s*)?(\d{1,6}[.,]\d{2})\s*$/i);const description=(m?clean.slice(0,m.index):clean).trim();return {id:uid(),original,description,cents:m?parsePrice(m[1]):null,unit:saleUnit(description),assets:[],confirmed:false};})}
-export function suggest(offer:Offer,products:Product[]){const n=normalize(offer.description);const words=new Set(n.split(' '));return products.filter(p=>!p.archived).map(p=>{const names=[p.name,...p.aliases].map(normalize);const exact=names.some(v=>canonical(v)===canonical(n));const score=Math.max(...names.map(name=>{const a=name.split(' ');const overlap=a.filter(x=>words.has(x)).length;return overlap/Math.max(a.length,words.size)}));return {product:p,exact,score:exact?2:score}}).filter(x=>x.score>.18).sort((a,b)=>b.score-a.score).slice(0,8)}
+export function suggest(offer:Offer,products:Product[]){const n=normalize(offer.description);const words=new Set(n.split(' '));return products.filter(p=>!p.archived&&!p.deletedAt).map(p=>{const names=[p.name,...p.aliases].map(normalize);const exact=names.some(v=>canonical(v)===canonical(n));const score=Math.max(...names.map(name=>{const a=name.split(' ');const overlap=a.filter(x=>words.has(x)).length;return overlap/Math.max(a.length,words.size)}));return {product:p,exact,score:exact?2:score}}).filter(x=>x.score>.18).sort((a,b)=>b.score-a.score).slice(0,8)}
 export function associate(offers:Offer[],products:Product[]){return offers.map(o=>{const s=suggest(o,products);const exact=s.filter(x=>x.exact);if(exact.length===1&&exact[0].product.assets.length){const p=exact[0].product;return {...o,assets:structuredClone(p.assets),productId:p.id,unit:p.unit,confirmed:true}}return o})}
 export function catalogStatus(o:Offer,products:Product[]):'found'|'review'|'missing'{
  if(o.confirmed&&o.assets.length)return 'found';

@@ -19,5 +19,28 @@ const second=await login();const reread=await (await fetch(origin+'/api/data',{h
 const imageProduct=data.products.find(p=>p.assets.length);assert.equal((await fetch(origin+'/api/assets/'+imageProduct.assets[0].id)).status,401);
 assert.ok([401,403].includes((await fetch(origin+'/api/data',{headers:{'oai-authenticated-user-id':'outsider','oai-authenticated-user-email':'outsider@example.com'}})).status));
 assert.equal((await req('/api/records/molds',{method:'POST',headers:{'Content-Type':'application/json',origin:'https://outsider.example'},body:JSON.stringify(saved)})).status,403);
-console.log('PASS: importação, acesso 401/403, salvamento, conflito 409, segunda sessão e preservação do molde na edição.');
+async function change(kind,id,action,version){return req('/api/records/'+kind+'/'+id,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,version})})}
+async function remove(kind,id,version){return req('/api/records/'+kind+'/'+id,{method:'DELETE',headers:{'Content-Type':'application/json'},body:JSON.stringify({version})})}
+assert.equal((await fetch(origin+'/api/records/products/missing',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'trash',version:1})})).status,401);
+assert.equal((await req('/api/records/products/missing',{method:'PATCH',headers:{'Content-Type':'application/json',origin:'https://outsider.example'},body:JSON.stringify({action:'trash',version:1})})).status,403);
+const trashProduct={id:'test-product-'+crypto.randomUUID(),name:'Produto temporário da lixeira',brand:'',pack:'',unit:'CADA',aliases:[],assets:imageProduct.assets,archived:true,version:0};
+res=await post('products',trashProduct);assert.equal(res.status,200);const savedProduct=await res.json();
+assert.equal((await remove('products',savedProduct.id,savedProduct.version)).status,400);
+res=await change('products',savedProduct.id,'trash',savedProduct.version);assert.equal(res.status,200);let trashedProduct=await res.json();assert.ok(trashedProduct.deletedAt);
+let trashPage=await (await req('/api/products?status=trash&limit=100')).json();assert.ok(trashPage.items.some(p=>p.id===savedProduct.id));
+assert.ok(!(await (await req('/api/products?status=all&limit=100')).json()).items.some(p=>p.id===savedProduct.id));
+res=await change('products',savedProduct.id,'restore',trashedProduct.version);assert.equal(res.status,200);const restoredProduct=await res.json();assert.equal(restoredProduct.archived,true);assert.equal(restoredProduct.deletedAt,undefined);
+res=await change('products',savedProduct.id,'trash',restoredProduct.version);assert.equal(res.status,200);trashedProduct=await res.json();
+assert.equal((await change('products',savedProduct.id,'restore',restoredProduct.version)).status,409);
+assert.equal((await remove('products',savedProduct.id,trashedProduct.version)).status,200);
+assert.equal((await req('/api/assets/'+imageProduct.assets[0].id)).status,200);
+assert.equal((await req('/api/editions/'+edition.id)).status,200);
+res=await change('editions',edition.id,'trash',editionDetail.version);assert.equal(res.status,200);let trashedEdition=await res.json();
+assert.equal((await req('/api/editions/'+edition.id)).status,410);
+assert.ok((await (await req('/api/editions?status=trash&limit=100')).json()).items.some(e=>e.id===edition.id));
+res=await change('editions',edition.id,'restore',trashedEdition.version);assert.equal(res.status,200);const restoredEdition=await res.json();
+res=await change('editions',edition.id,'trash',restoredEdition.version);assert.equal(res.status,200);trashedEdition=await res.json();
+assert.equal((await remove('editions',edition.id,trashedEdition.version)).status,200);
+assert.equal((await remove('editions',edition.id,trashedEdition.version)).status,404);
+console.log('PASS: persistência, conflito, lixeira/restauração, exclusão definitiva, acesso e preservação de imagens.');
 
