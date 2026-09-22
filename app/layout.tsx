@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Auto Encarte | Mercado Padrão",
-  description: "Monte encartes a partir da sua lista de ofertas.",
+  title: "Auto Encarte por Turbine Tech",
+  description: "Monte e organize encartes com catálogo de produtos e moldes reutilizáveis.",
   icons: {
     icon: "/favicon.svg",
     shortcut: "/favicon.svg",
