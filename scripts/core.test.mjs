@@ -20,7 +20,7 @@ assert.deepEqual(
 );
 assert.equal(offers[7].description, 'Achocolatado Nescau 990gr');
 assert.equal(parsePrice('R$ 26.90'), 2690);
-assert.equal(parsePrice('4,9'), null);
+assert.equal(parsePrice('4,9'), 490);
 assert.equal(parsePrice('-1,00'), null);
 assert.equal(parseList('Produto sem preço')[0].cents, null);
 assert.equal(parseList('1. Produto 2kg - 17.90')[0].cents, 1790);

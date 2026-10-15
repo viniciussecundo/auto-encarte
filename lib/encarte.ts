@@ -99,10 +99,34 @@ function canonical(s: string) {
 }
 export function saleUnit(s: string) {
   const n = normalize(s);
+  // "Linguiça 1kg" é uma embalagem vendida por unidade; só "kg" sem número indica preço por quilo.
   return /\bkg$/.test(n) &&
+    !/\d kg$/.test(n) &&
     !/(feijao|farinha|acucar|creme|arroz|espaguete|macarrao|lava roupa|sabao)/.test(n)
     ? 'KG'
     : 'CADA';
+}
+const quantityUnits: Record<string, [number, 'g' | 'ml']> = {
+  g: [1, 'g'],
+  gr: [1, 'g'],
+  kg: [1000, 'g'],
+  ml: [1, 'ml'],
+  l: [1000, 'ml'],
+  lt: [1000, 'ml'],
+  lts: [1000, 'ml'],
+  litro: [1000, 'ml'],
+  litros: [1000, 'ml'],
+};
+/** Quantidades do texto em g/ml, preservando decimais como "1,5l" ou "1.6 kg". */
+export function quantities(s: string) {
+  const text = s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+  return [...text.matchAll(/(\d+(?:[.,]\d+)?)\s*(kg|gr|g|ml|litros|litro|lts|lt|l)\b/g)]
+    .map((m) => {
+      const [factor, unit] = quantityUnits[m[2]];
+      return Math.round(Number(m[1].replace(',', '.')) * factor) + unit;
+    })
+    .sort()
+    .join(',');
 }
 export function price(cents: number | null) {
   return cents === null ? '' : (cents / 100).toFixed(2).replace('.', ',');
@@ -114,12 +138,24 @@ export function slotColors(m: Mold, s: Slot) {
     priceText: s.colors?.priceText || m.style.priceText,
   };
 }
+/**
+ * Aceita "15,95", "15.95", "9,9", "1.299,90" e "R$ 10".
+ * Inteiros só valem com "R$" para não confundir quantidades com preços.
+ */
 export function parsePrice(s: string): number | null {
-  const v = s.trim().replace(/^R\$\s*/i, '');
-  if (!/^\d{1,6}(?:[.,]\d{2})$/.test(v)) return null;
-  const n = Math.round(Number(v.replace(',', '.')) * 100);
+  const raw = s.trim();
+  const currency = /^R\$/i.test(raw);
+  const v = raw.replace(/^R\$\s*/i, '');
+  let value: number;
+  if (/^\d{1,3}(?:\.\d{3})+,\d{2}$/.test(v)) value = Number(v.replace(/\./g, '').replace(',', '.'));
+  else if (/^\d{1,6}[.,]\d{1,2}$/.test(v)) value = Number(v.replace(',', '.'));
+  else if (currency && /^\d{1,6}$/.test(v)) value = Number(v);
+  else return null;
+  const n = Math.round(value * 100);
   return n > 0 && n <= 99999999 ? n : null;
 }
+const linePrice =
+  /(\s*[—–-]\s*|\s+)(R\$\s*)?(\d{1,3}(?:\.\d{3})+,\d{2}|\d{1,6}(?:[.,]\d{1,2})?)(?:\s*\/?\s*(kg|cada|und|unid|unidade|un|pct|pacote))?\s*$/i;
 export function parseList(text: string): Offer[] {
   return text
     .split(/\r?\n/)
@@ -130,14 +166,19 @@ export function parseList(text: string): Offer[] {
         .replace(/^\d+[.)]\s*/, '')
         .replace(/[*`]/g, '')
         .trim();
-      const m = clean.match(/(?:\s*[—–-]\s*|\s+)(?:R\$\s*)?(\d{1,6}[.,]\d{2})\s*$/i);
-      const description = (m ? clean.slice(0, m.index) : clean).trim();
+      const m = clean.match(linePrice);
+      // Decimal com uma casa ("1,5") só é preço quando vem depois de traço ou "R$".
+      const explicit = Boolean(m && (m[2] || /[—–-]/.test(m[1])));
+      const oneDecimal = Boolean(m && /[.,]\d$/.test(m[3]));
+      const cents = m && (explicit || !oneDecimal) ? parsePrice((m[2] || '') + m[3]) : null;
+      const description = (cents !== null && m ? clean.slice(0, m.index) : clean).trim();
+      const suffix = cents !== null ? m?.[4]?.toLowerCase() : undefined;
       return {
         id: uid(),
         original,
         description,
-        cents: m ? parsePrice(m[1]) : null,
-        unit: saleUnit(description),
+        cents,
+        unit: suffix ? (suffix === 'kg' ? 'KG' : 'CADA') : saleUnit(description),
         assets: [],
         confirmed: false,
       };
@@ -213,18 +254,13 @@ export function catalogDifferences(o: Offer, p: Product) {
   const notes: string[] = [];
   const source = normalize(o.description);
   const target = normalize(p.name + ' ' + p.pack);
-  const quantities = (s: string) =>
-    [...s.matchAll(/\b(\d+) (kg|g|ml|l)\b/g)]
-      .map(
-        (m) =>
-          String(Number(m[1]) * (m[2] === 'kg' || m[2] === 'l' ? 1000 : 1)) +
-          (m[2] === 'kg' || m[2] === 'g' ? 'g' : 'ml'),
-      )
-      .sort()
-      .join(',');
+  // O nome e a embalagem do cadastro costumam repetir a mesma quantidade.
+  const unique = (s: string) => [...new Set(s.split(','))].join(',');
+  const offerQty = quantities(o.description);
+  const productQty = unique(quantities(p.name + ' ' + p.pack));
   if (p.brand && !(' ' + source + ' ').includes(' ' + normalize(p.brand) + ' '))
     notes.push('Marca do cadastro: ' + p.brand + ' — confirme com a lista.');
-  if (quantities(source) && quantities(target) && quantities(source) !== quantities(target))
+  if (offerQty && productQty && unique(offerQty) !== productQty)
     notes.push('Quantidade/embalagem diferente: ' + (p.pack || p.name));
   if (normalize(o.unit) !== normalize(p.unit))
     notes.push('Unidade: lista ' + o.unit + ' / cadastro ' + p.unit);

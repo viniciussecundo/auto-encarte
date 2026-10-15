@@ -1,0 +1,63 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { parseList, parsePrice, saleUnit, quantities, catalogDifferences } from '../lib/encarte.ts';
+
+const one = (line) => {
+  const o = parseList(line)[0];
+  return [o.description, o.cents, o.unit];
+};
+
+test('preços em formatos comuns do WhatsApp', () => {
+  assert.deepEqual(one('Arroz 5kg 22,90 cada'), ['Arroz 5kg', 2290, 'CADA']);
+  assert.deepEqual(one('Coca 2L R$ 9,9'), ['Coca 2L', 990, 'CADA']);
+  assert.deepEqual(one('TV 1.299,90'), ['TV', 129990, 'CADA']);
+  assert.deepEqual(one('Óleo 900ml - 7,49 un'), ['Óleo 900ml', 749, 'CADA']);
+  assert.deepEqual(one('Picanha 59,90/kg'), ['Picanha', 5990, 'KG']);
+  assert.deepEqual(one('Sabão em pó - R$ 12'), ['Sabão em pó', 1200, 'CADA']);
+  assert.deepEqual(one('Leite 1,5l - 6,99'), ['Leite 1,5l', 699, 'CADA']);
+});
+
+test('quantidades não viram preço', () => {
+  assert.deepEqual(one('Refri 1,5'), ['Refri 1,5', null, 'CADA']);
+  assert.deepEqual(one('Ovos 30'), ['Ovos 30', null, 'CADA']);
+  assert.deepEqual(one('Produto sem preço'), ['Produto sem preço', null, 'CADA']);
+});
+
+test('parsePrice', () => {
+  assert.equal(parsePrice('4,9'), 490);
+  assert.equal(parsePrice('R$ 26.90'), 2690);
+  assert.equal(parsePrice('1.299,90'), 129990);
+  assert.equal(parsePrice('10'), null);
+  assert.equal(parsePrice('R$ 10'), 1000);
+  assert.equal(parsePrice('-1,00'), null);
+  assert.equal(parsePrice('0,00'), null);
+});
+
+test('unidade de venda', () => {
+  assert.equal(saleUnit('Coxa de frango kg'), 'KG');
+  assert.equal(saleUnit('Linguiça 1kg'), 'CADA');
+  assert.equal(saleUnit('Feijão preto kg'), 'CADA');
+});
+
+test('quantidades com decimais', () => {
+  assert.equal(quantities('Refri 1,5l'), '1500ml');
+  assert.equal(quantities('Lava roupa 1.6 kg'), '1600g');
+  assert.equal(quantities('Nescau 990gr'), '990g');
+  const p = {
+    id: 'x',
+    name: 'Refri 5l',
+    brand: '',
+    pack: '5l',
+    unit: 'CADA',
+    aliases: [],
+    assets: [],
+    version: 1,
+  };
+  const [offer] = parseList('Refri 1,5l - 9,99');
+  assert.ok(catalogDifferences(offer, p).some((s) => s.includes('Quantidade')));
+  const [same] = parseList('Refri 5l - 9,99');
+  assert.equal(
+    catalogDifferences(same, p).some((s) => s.includes('Quantidade')),
+    false,
+  );
+});
