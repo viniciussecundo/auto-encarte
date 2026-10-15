@@ -1,3 +1,43 @@
-import {authorize,bucket,db,fail,sameOrigin,ApiError} from '@/lib/server';
-export async function POST(request:Request){try{await authorize();sameOrigin(request);if(Number(request.headers.get('content-length')||0)>26000000)throw new ApiError(413,'Use uma imagem de até 25 MB.');const form=await request.formData();const file=form.get('file');if(!(file instanceof File)||file.size>25000000)throw new ApiError(400,'Selecione PNG ou JPG de até 25 MB.');const bytes=new Uint8Array(await file.arrayBuffer());const png=bytes[0]===137&&bytes[1]===80&&bytes[2]===78&&bytes[3]===71;const jpg=bytes[0]===255&&bytes[1]===216&&bytes[2]===255;if(!png&&!jpg)throw new ApiError(400,'Formato inválido. Use PNG ou JPG.');const width=Number(form.get('width')),height=Number(form.get('height'));if(!Number.isInteger(width)||!Number.isInteger(height)||width<1||height<1||width>12000||height>12000||width*height>40000000)throw new ApiError(400,'A imagem deve ter até 40 milhões de pixels e 12.000 pixels por lado.');const id=crypto.randomUUID();const name=file.name.slice(0,250);const mime=png?'image/png':'image/jpeg';await bucket().put(id,bytes,{httpMetadata:{contentType:mime}});await db().prepare('INSERT INTO assets (id,name,mime,width,height) VALUES (?,?,?,?,?)').bind(id,name,mime,width,height).run();return Response.json({id,name,width,height})}catch(e){return fail(e)}}
-
+import { authorize, bucket, db, fail, sameOrigin, ApiError } from '@/lib/server';
+export async function POST(request: Request) {
+  try {
+    await authorize();
+    sameOrigin(request);
+    if (Number(request.headers.get('content-length') || 0) > 26000000)
+      throw new ApiError(413, 'Use uma imagem de até 25 MB.');
+    const form = await request.formData();
+    const file = form.get('file');
+    if (!(file instanceof File) || file.size > 25000000)
+      throw new ApiError(400, 'Selecione PNG ou JPG de até 25 MB.');
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const png = bytes[0] === 137 && bytes[1] === 80 && bytes[2] === 78 && bytes[3] === 71;
+    const jpg = bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255;
+    if (!png && !jpg) throw new ApiError(400, 'Formato inválido. Use PNG ou JPG.');
+    const width = Number(form.get('width')),
+      height = Number(form.get('height'));
+    if (
+      !Number.isInteger(width) ||
+      !Number.isInteger(height) ||
+      width < 1 ||
+      height < 1 ||
+      width > 12000 ||
+      height > 12000 ||
+      width * height > 40000000
+    )
+      throw new ApiError(
+        400,
+        'A imagem deve ter até 40 milhões de pixels e 12.000 pixels por lado.',
+      );
+    const id = crypto.randomUUID();
+    const name = file.name.slice(0, 250);
+    const mime = png ? 'image/png' : 'image/jpeg';
+    await bucket().put(id, bytes, { httpMetadata: { contentType: mime } });
+    await db()
+      .prepare('INSERT INTO assets (id,name,mime,width,height) VALUES (?,?,?,?,?)')
+      .bind(id, name, mime, width, height)
+      .run();
+    return Response.json({ id, name, width, height });
+  } catch (e) {
+    return fail(e);
+  }
+}

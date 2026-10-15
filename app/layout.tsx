@@ -1,12 +1,12 @@
-import type { Metadata } from "next";
-import "./globals.css";
+import type { Metadata } from 'next';
+import './globals.css';
 
 export const metadata: Metadata = {
-  title: "Auto Encarte por Turbine Tech",
-  description: "Monte e organize encartes com catálogo de produtos e moldes reutilizáveis.",
+  title: 'Auto Encarte por Turbine Tech',
+  description: 'Monte e organize encartes com catálogo de produtos e moldes reutilizáveis.',
   icons: {
-    icon: "/favicon.svg",
-    shortcut: "/favicon.svg",
+    icon: '/favicon.svg',
+    shortcut: '/favicon.svg',
   },
 };
 

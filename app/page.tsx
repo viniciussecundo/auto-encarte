@@ -1,1 +1,4 @@
-import Studio from './studio'; export default function Home(){return <Studio/>;}
+import Studio from './studio';
+export default function Home() {
+  return <Studio />;
+}

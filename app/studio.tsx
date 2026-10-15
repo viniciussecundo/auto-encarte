@@ -1,83 +1,1477 @@
 'use client';
-import {useCallback,useEffect,useMemo,useState} from 'react';
-import {Button} from '@/components/ui/button';
-import {Input} from '@/components/ui/input';
-import {Textarea} from '@/components/ui/textarea';
-import {Dialog,DialogContent,DialogTitle,DialogDescription} from '@/components/ui/dialog';
-import {AlertDialog,AlertDialogContent,AlertDialogTitle,AlertDialogDescription,AlertDialogFooter,AlertDialogCancel,AlertDialogAction} from '@/components/ui/alert-dialog';
-import {Command,CommandInput,CommandList,CommandItem,CommandEmpty} from '@/components/ui/command';
-import {SidebarProvider,Sidebar,SidebarContent,SidebarMenu,SidebarMenuItem,SidebarMenuButton} from '@/components/ui/sidebar';
-import {Skeleton} from '@/components/ui/skeleton';
-import {ShoppingBasket,Plus,Images,LayoutGrid,FolderOpen,ArrowRight,Save,Download,Check,ArrowUp,ArrowDown,Settings2} from 'lucide-react';
-import {TextField} from './fields';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
+import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/dialog';
+import {
+  AlertDialog,
+  AlertDialogContent,
+  AlertDialogTitle,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogCancel,
+  AlertDialogAction,
+} from '@/components/ui/alert-dialog';
+import {
+  Command,
+  CommandInput,
+  CommandList,
+  CommandItem,
+  CommandEmpty,
+} from '@/components/ui/command';
+import {
+  SidebarProvider,
+  Sidebar,
+  SidebarContent,
+  SidebarMenu,
+  SidebarMenuItem,
+  SidebarMenuButton,
+} from '@/components/ui/sidebar';
+import { Skeleton } from '@/components/ui/skeleton';
+import {
+  ShoppingBasket,
+  Plus,
+  Images,
+  LayoutGrid,
+  FolderOpen,
+  ArrowRight,
+  Save,
+  Download,
+  Check,
+  ArrowUp,
+  ArrowDown,
+  Settings2,
+} from 'lucide-react';
+import { TextField } from './fields';
 import CanvasPreview from './canvas-preview';
 import MoldEditor from './mold-editor';
-import MoldProfiles,{MoldSelection} from './mold-profiles';
-import {profileDay,profileMolds,createVariant} from '@/lib/mold-profiles';
+import MoldProfiles, { MoldSelection } from './mold-profiles';
+import { profileDay, profileMolds, createVariant } from '@/lib/mold-profiles';
 import ProductEditor from './product-editor';
 import ProductLibrary from './product-library';
 import HistoryView from './history-view';
 import CatalogReview from './catalog-review';
-import {request,save,upload,RequestError} from '@/lib/client';
-import {associate,applyCatalogProduct,refreshCatalog,normalize,parseList,parsePrice,pending,price,pages,suggest,uid,type Mold,type Offer,type Product,type Edition} from '@/lib/encarte';
-import {exportEdition} from '@/lib/render';
-import {sample} from '@/lib/sample';
-import {importedMold} from '@/lib/import';
-import {saleUnit} from '@/lib/encarte';
-type Data={products:Product[];molds:Mold[];editions:Edition[];warnings?:string[];user:{email:string;name:string}};
-const emptyOffers:Offer[]=[];
-export default function Studio(){
- const [moldDay,setMoldDay]=useState('Sábado'),[capacity,setCapacity]=useState('24'),[profile,setProfile]=useState('Segunda-feira');
- const [productStatus,setProductStatus]=useState('pending');
- const [productOrigin,setProductOrigin]=useState<string|null>(null);
- const [discard,setDiscard]=useState(false);
- const [data,setData]=useState<Data|null>(null),[loading,setLoading]=useState(true),[error,setError]=useState(''),[status,setStatus]=useState(''),[auth,setAuth]=useState(0),[view,setView]=useState('new'),[edition,setEdition]=useState<Edition|null>(null),[text,setText]=useState(''),[name,setName]=useState(''),[validity,setValidity]=useState(''),[moldId,setMoldId]=useState(''),[page,setPage]=useState(0),[busy,setBusy]=useState(false),[dirty,setDirty]=useState(false),[editingMold,setEditingMold]=useState<{mold:Mold;edition:boolean}|null>(null),[editingProduct,setEditingProduct]=useState<Product|'new'|null>(null),[picker,setPicker]=useState<number|null>(null),[query,setQuery]=useState(''),[warnings,setWarnings]=useState<string[]>([]),[conflict,setConflict]=useState(false),[revision,setRevision]=useState(0),[recovered,setRecovered]=useState(false);
- const load=useCallback(async()=>{setLoading(true);try{const d=await request<Data>('/api/data');setData(d);setAuth(0);setError('')}catch(e){setError((e as Error).message);if(e instanceof RequestError)setAuth(e.status)}finally{setLoading(false)}},[]);
- useEffect(()=>{let active=true;request<Data>('/api/data').then(d=>{if(active){setData(d);setAuth(0)}}).catch(e=>{if(active){setError((e as Error).message);if(e instanceof RequestError)setAuth(e.status)}}).finally(()=>{if(active)setLoading(false)});return()=>{active=false}},[]);
- useEffect(()=>{try{const raw=localStorage.getItem('auto-encarte-draft-v1');if(!raw)return;const draft=JSON.parse(raw) as {text?:string;name?:string;validity?:string;moldDay?:string;capacity?:string;moldId?:string};if(draft.text){setText(draft.text);setName(draft.name||'');setValidity(draft.validity||'');setMoldDay(draft.moldDay||'Sábado');setCapacity(draft.capacity||'24');setMoldId(draft.moldId||'');setDirty(true);setRecovered(true)}}catch{}},[]);
- useEffect(()=>{if(edition||!dirty)return;localStorage.setItem('auto-encarte-draft-v1',JSON.stringify({text,name,validity,moldDay,capacity,moldId}))},[edition,dirty,text,name,validity,moldDay,capacity,moldId]);
- useEffect(()=>{if(!dirty)return;const f=(e:BeforeUnloadEvent)=>{e.preventDefault();e.returnValue=''};window.addEventListener('beforeunload',f);return()=>window.removeEventListener('beforeunload',f)},[dirty]);
- useEffect(()=>{if(!status)return;const timer=setTimeout(()=>setStatus(''),4500);return()=>clearTimeout(timer)},[status]);
- const availableMolds=profileMolds(data?.molds||[],moldDay,capacity);
- const selectedMold=availableMolds.find(m=>m.id===moldId)||availableMolds[0];
- const currentMold=edition?.mold||selectedMold;
- const chunks=useMemo(()=>edition&&edition.mold.slots.length?pages(edition.offers,edition.mold.slots.length):[emptyOffers],[edition]);
- const currentOffers=chunks[Math.min(page,chunks.length-1)]||emptyOffers;
- const allProducts=data?.products||[];
- const products=allProducts.filter(p=>!p.deletedAt);
- const unresolved=edition?.offers.filter(pending).length||0;
- const onWarnings=useCallback((w:string[])=>setWarnings(w),[]);
- const review=async(value=text)=>{if(!currentMold)throw Error('Cadastre ou escolha um molde.');if(!value.trim())throw Error('Cole a lista de ofertas.');const offers=associate(parseList(value),products);if(offers.length>500)throw Error('Use até 500 ofertas por edição.');const draft:Edition={id:uid(),name:name.trim()||'Encarte '+new Date().toLocaleDateString('pt-BR'),validity,original:value,mold:structuredClone(currentMold),offers,stage:'catalog',version:0};setEdition(draft);setEditingMold(null);setText(value);setPage(0);setDirty(true);setView('new');try{const saved=await save<Edition>('editions',draft);setEdition(saved);setData(d=>d?{...d,editions:[saved,...d.editions]}:d);setDirty(false);localStorage.removeItem('auto-encarte-draft-v1');setStatus('Rascunho salvo online. Confira o catálogo.')}catch{setStatus('A conferência está preservada neste computador. Salve novamente quando a conexão voltar.')}return offers.length};
- useEffect(()=>{const context=(document as unknown as {modelContext?:{registerTool:(t:unknown,o:{signal:AbortSignal})=>Promise<void>|void}}).modelContext;if(!context)return;const controller=new AbortController();try{void Promise.resolve(context.registerTool({name:'stage_offer_list',description:'Prepara a lista de ofertas para revisão no molde selecionado e salva um rascunho online.',inputSchema:{type:'object',properties:{text:{type:'string'}},required:['text'],additionalProperties:false},annotations:{readOnlyHint:false},execute:async(input:unknown)=>{if(!input||typeof input!=='object'||!('text'in input)||typeof input.text!=='string'||input.text.length>100000)throw Error('Informe uma lista válida.');return {offers:await review(input.text),status:'revisao'}}},{signal:controller.signal})).catch(()=>{})}catch{}return()=>controller.abort()},[currentMold,data,name,validity]);
+import { request, save, upload, RequestError } from '@/lib/client';
+import {
+  associate,
+  applyCatalogProduct,
+  refreshCatalog,
+  normalize,
+  parseList,
+  parsePrice,
+  pending,
+  price,
+  pages,
+  suggest,
+  uid,
+  type Mold,
+  type Offer,
+  type Product,
+  type Edition,
+} from '@/lib/encarte';
+import { exportEdition } from '@/lib/render';
+import { sample } from '@/lib/sample';
+import { importedMold } from '@/lib/import';
+import { saleUnit } from '@/lib/encarte';
+type Data = {
+  products: Product[];
+  molds: Mold[];
+  editions: Edition[];
+  warnings?: string[];
+  user: { email: string; name: string };
+};
+const emptyOffers: Offer[] = [];
+export default function Studio() {
+  const [moldDay, setMoldDay] = useState('Sábado'),
+    [capacity, setCapacity] = useState('24'),
+    [profile, setProfile] = useState('Segunda-feira');
+  const [productStatus, setProductStatus] = useState('pending');
+  const [productOrigin, setProductOrigin] = useState<string | null>(null);
+  const [discard, setDiscard] = useState(false);
+  const [data, setData] = useState<Data | null>(null),
+    [loading, setLoading] = useState(true),
+    [error, setError] = useState(''),
+    [status, setStatus] = useState(''),
+    [auth, setAuth] = useState(0),
+    [view, setView] = useState('new'),
+    [edition, setEdition] = useState<Edition | null>(null),
+    [text, setText] = useState(''),
+    [name, setName] = useState(''),
+    [validity, setValidity] = useState(''),
+    [moldId, setMoldId] = useState(''),
+    [page, setPage] = useState(0),
+    [busy, setBusy] = useState(false),
+    [dirty, setDirty] = useState(false),
+    [editingMold, setEditingMold] = useState<{ mold: Mold; edition: boolean } | null>(null),
+    [editingProduct, setEditingProduct] = useState<Product | 'new' | null>(null),
+    [picker, setPicker] = useState<number | null>(null),
+    [query, setQuery] = useState(''),
+    [warnings, setWarnings] = useState<string[]>([]),
+    [conflict, setConflict] = useState(false),
+    [revision, setRevision] = useState(0),
+    [recovered, setRecovered] = useState(false);
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const d = await request<Data>('/api/data');
+      setData(d);
+      setAuth(0);
+      setError('');
+    } catch (e) {
+      setError((e as Error).message);
+      if (e instanceof RequestError) setAuth(e.status);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+  useEffect(() => {
+    let active = true;
+    request<Data>('/api/data')
+      .then((d) => {
+        if (active) {
+          setData(d);
+          setAuth(0);
+        }
+      })
+      .catch((e) => {
+        if (active) {
+          setError((e as Error).message);
+          if (e instanceof RequestError) setAuth(e.status);
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem('auto-encarte-draft-v1');
+      if (!raw) return;
+      const draft = JSON.parse(raw) as {
+        text?: string;
+        name?: string;
+        validity?: string;
+        moldDay?: string;
+        capacity?: string;
+        moldId?: string;
+      };
+      if (draft.text) {
+        setText(draft.text);
+        setName(draft.name || '');
+        setValidity(draft.validity || '');
+        setMoldDay(draft.moldDay || 'Sábado');
+        setCapacity(draft.capacity || '24');
+        setMoldId(draft.moldId || '');
+        setDirty(true);
+        setRecovered(true);
+      }
+    } catch {}
+  }, []);
+  useEffect(() => {
+    if (edition || !dirty) return;
+    localStorage.setItem(
+      'auto-encarte-draft-v1',
+      JSON.stringify({ text, name, validity, moldDay, capacity, moldId }),
+    );
+  }, [edition, dirty, text, name, validity, moldDay, capacity, moldId]);
+  useEffect(() => {
+    if (!dirty) return;
+    const f = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', f);
+    return () => window.removeEventListener('beforeunload', f);
+  }, [dirty]);
+  useEffect(() => {
+    if (!status) return;
+    const timer = setTimeout(() => setStatus(''), 4500);
+    return () => clearTimeout(timer);
+  }, [status]);
+  const availableMolds = profileMolds(data?.molds || [], moldDay, capacity);
+  const selectedMold = availableMolds.find((m) => m.id === moldId) || availableMolds[0];
+  const currentMold = edition?.mold || selectedMold;
+  const chunks = useMemo(
+    () =>
+      edition && edition.mold.slots.length
+        ? pages(edition.offers, edition.mold.slots.length)
+        : [emptyOffers],
+    [edition],
+  );
+  const currentOffers = chunks[Math.min(page, chunks.length - 1)] || emptyOffers;
+  const allProducts = data?.products || [];
+  const products = allProducts.filter((p) => !p.deletedAt);
+  const unresolved = edition?.offers.filter(pending).length || 0;
+  const onWarnings = useCallback((w: string[]) => setWarnings(w), []);
+  const review = async (value = text) => {
+    if (!currentMold) throw Error('Cadastre ou escolha um molde.');
+    if (!value.trim()) throw Error('Cole a lista de ofertas.');
+    const offers = associate(parseList(value), products);
+    if (offers.length > 500) throw Error('Use até 500 ofertas por edição.');
+    const draft: Edition = {
+      id: uid(),
+      name: name.trim() || 'Encarte ' + new Date().toLocaleDateString('pt-BR'),
+      validity,
+      original: value,
+      mold: structuredClone(currentMold),
+      offers,
+      stage: 'catalog',
+      version: 0,
+    };
+    setEdition(draft);
+    setEditingMold(null);
+    setText(value);
+    setPage(0);
+    setDirty(true);
+    setView('new');
+    try {
+      const saved = await save<Edition>('editions', draft);
+      setEdition(saved);
+      setData((d) => (d ? { ...d, editions: [saved, ...d.editions] } : d));
+      setDirty(false);
+      localStorage.removeItem('auto-encarte-draft-v1');
+      setStatus('Rascunho salvo online. Confira o catálogo.');
+    } catch {
+      setStatus(
+        'A conferência está preservada neste computador. Salve novamente quando a conexão voltar.',
+      );
+    }
+    return offers.length;
+  };
+  useEffect(() => {
+    const context = (
+      document as unknown as {
+        modelContext?: {
+          registerTool: (t: unknown, o: { signal: AbortSignal }) => Promise<void> | void;
+        };
+      }
+    ).modelContext;
+    if (!context) return;
+    const controller = new AbortController();
+    try {
+      void Promise.resolve(
+        context.registerTool(
+          {
+            name: 'stage_offer_list',
+            description:
+              'Prepara a lista de ofertas para revisão no molde selecionado e salva um rascunho online.',
+            inputSchema: {
+              type: 'object',
+              properties: { text: { type: 'string' } },
+              required: ['text'],
+              additionalProperties: false,
+            },
+            annotations: { readOnlyHint: false },
+            execute: async (input: unknown) => {
+              if (
+                !input ||
+                typeof input !== 'object' ||
+                !('text' in input) ||
+                typeof input.text !== 'string' ||
+                input.text.length > 100000
+              )
+                throw Error('Informe uma lista válida.');
+              return { offers: await review(input.text), status: 'revisao' };
+            },
+          },
+          { signal: controller.signal },
+        ),
+      ).catch(() => {});
+    } catch {}
+    return () => controller.abort();
+  }, [currentMold, data, name, validity]);
 
- useEffect(()=>{const context=(document as unknown as {modelContext?:{registerTool:(t:unknown,o:{signal:AbortSignal})=>Promise<void>|void}}).modelContext;if(!context||!data)return;const controller=new AbortController();
- const definitions=[{name:'list_catalog_products',description:'Consulta produtos cadastrados no Auto Encarte. Aceita busca, status e paginação; sem parâmetros mantém a consulta ampla.',inputSchema:{type:'object',properties:{q:{type:'string'},status:{type:'string',enum:['all','ready','pending','archived','trash']},cursor:{type:'number',minimum:0},limit:{type:'number',minimum:1,maximum:100}},additionalProperties:false},annotations:{readOnlyHint:true},execute:async(input:unknown)=>{const value=(input&&typeof input==='object'?input:{}) as {q?:string;status?:string;cursor?:number;limit?:number};const params=new URLSearchParams({q:value.q||'',status:value.status||'all',cursor:String(value.cursor||0),limit:String(value.limit||100),sort:'updated'});const current=await request<{items:Product[];total:number;nextCursor:string|null}>('/api/products?'+params);return {products:current.items.map(p=>({id:p.id,name:p.name,brand:p.brand,pack:p.pack,unit:p.unit,aliases:p.aliases,notes:p.notes||'',images:p.assets.length,archived:!!p.archived,inTrash:!!p.deletedAt})),total:current.total,nextCursor:current.nextCursor}}},
- {name:'add_catalog_without_images',description:'Cadastra nomes e informações de produtos sem imagens, apenas quando o usuário pedir para adicionar produtos. Não altera existentes nem define preços. Repetições de nome exato são ignoradas.',inputSchema:{type:'object',properties:{products:{type:'array',maxItems:100,items:{type:'object',properties:{name:{type:'string'},brand:{type:'string'},pack:{type:'string'},unit:{type:'string'},notes:{type:'string'}},required:['name','brand','pack','unit','notes'],additionalProperties:false}}},required:['products'],additionalProperties:false},annotations:{readOnlyHint:false},execute:async(input:unknown)=>{if(!input||typeof input!=='object'||!('products'in input)||!Array.isArray(input.products)||input.products.length>100)throw Error('Lista inválida.');const current=await request<Data>('/api/data');const added:string[]=[],skipped:string[]=[],failed:{name:string;error:string}[]=[];for(const raw of input.products){if(!raw||typeof raw.name!=='string'||!raw.name.trim())throw Error('Nome inválido.');const same=current.products.find(p=>normalize(p.name)===normalize(raw.name));if(same){skipped.push(same.name);continue}try{const normalized=normalize(raw.name);const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(normalized)))).map(x=>x.toString(16).padStart(2,'0')).join('');const saved=await save<Product>('products',{id:'text-'+hash,name:raw.name.trim(),brand:raw.brand,pack:raw.pack,unit:raw.unit,notes:raw.notes,aliases:[],assets:[],version:0});current.products.push(saved);added.push(saved.name)}catch(e){failed.push({name:raw.name,error:(e as Error).message})}}setData(current);setStatus(added.length+' produtos cadastrados com imagem pendente.');return {added,skipped,failed}}}];for(const definition of definitions)void Promise.resolve(context.registerTool(definition,{signal:controller.signal})).catch(()=>{});return()=>controller.abort()},[data]);
- function patchOffer(index:number,patch:Partial<Offer>){setEdition(prev=>prev?{...prev,offers:prev.offers.map((o,i)=>i===index?{...o,...patch}:o)}:prev);setDirty(true)}
- function moveOffer(index:number,delta:number){if(!edition)return;const offers=[...edition.offers];const j=index+delta;if(j<0||j>=offers.length)return;[offers[index],offers[j]]=[offers[j],offers[index]];setEdition({...edition,offers});setDirty(true)}
- async function run(action:()=>Promise<void>){setBusy(true);setError('');setStatus('');try{await action()}catch(e){setError((e as Error).message)}finally{setBusy(false)}}
- async function importFolder(files:FileList|null,kind:'products'|'molds'){if(!files||!data)return;const selected=Array.from(files).filter(f=>/\.(png|jpe?g)$/i.test(f.name));await run(async()=>{let count=0;for(const file of selected){const slug=file.name.replace(/\.[^.]+$/,'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'-');if(data[kind].some(x=>x.id==='seed-'+slug))continue;setStatus('Importando '+(count+1)+' de '+selected.length+': '+file.name);const asset=await upload(file);if(kind==='products'){const product:Product={id:'seed-'+slug,name:slug.replaceAll('-',' '),brand:'',pack:'',unit:saleUnit(slug.replaceAll('-',' ')),aliases:[],assets:[asset],version:0};updateProduct(await save('products',product))}else{await saveMold(importedMold(asset,slug))}count++}setStatus(count+' '+(kind==='products'?'produtos importados.':'moldes importados.'))})}
- function chooseCatalog(id:string,p:Product){setEdition(e=>e?{...e,offers:applyCatalogProduct(e.offers,id,p)}:e);setDirty(true)}
- function createForOffer(id:string,p?:Product){const o=edition?.offers.find(o=>o.id===id);if(!o)return;setProductOrigin(id);setEditingProduct(p||{id:uid(),name:o.description.slice(0,250),brand:'',pack:'',unit:o.unit,assets:[],aliases:[],version:0});setPicker(null)}
- function productSaved(p:Product){updateProduct(p);if(productOrigin){setEdition(e=>e?{...e,offers:refreshCatalog(applyCatalogProduct(e.offers,productOrigin,p),[p,...(products).filter(x=>x.id!==p.id)])}:e);setDirty(true);setStatus('Produto salvo na biblioteca e aplicado à lista. Salve o rascunho para guardar a montagem.')}else setStatus('Produto salvo na biblioteca.')}
- function updateProduct(p:Product){setData(d=>d?{...d,products:[p,...d.products.filter(x=>x.id!==p.id)]}:d);setRevision(v=>v+1)}
- async function saveMold(m:Mold){const saved=await save('molds',m);setData(d=>d?{...d,molds:[saved,...d.molds.filter(x=>x.id!==saved.id)]}:d);setMoldId(saved.id);setMoldDay(profileDay(saved));setProfile(profileDay(saved));setCapacity([16,20,24].includes(saved.slots.length)?String(saved.slots.length):'other');setStatus('Molde salvo. Configurações disponíveis nas próximas montagens.')}
- async function saveEdition(copy=false){if(!edition)return;await run(async()=>{try{const saved=await save<Edition>('editions',{...edition,name:name.trim()||edition.name,validity, ...(copy?{id:uid(),version:0,name:(name||edition.name)+' — cópia'}:{})});setEdition(saved);setData(d=>d?{...d,editions:[saved,...d.editions.filter(e=>e.id!==saved.id)]}:d);setRevision(v=>v+1);setDirty(false);setConflict(false);localStorage.removeItem('auto-encarte-draft-v1');setStatus('Encarte salvo online.')}catch(e){if(e instanceof RequestError&&e.status===409)setConflict(true);throw e}})}
- async function remember(index:number){const o=edition?.offers[index];if(!o?.productId)return;const p=products.find(p=>p.id===o.productId);if(!p)return;await run(async()=>{const aliases=[...new Set([...p.aliases,o.description])];const saved=await save('products',{...p,aliases});updateProduct(saved);patchOffer(index,{confirmed:true});setStatus('Associação salva para as próximas listas.')})}
- function pick(product:Product,append=false){if(picker===null||!edition)return;const o=edition.offers[picker];if(edition.stage==='catalog'&&!append){chooseCatalog(o.id,product);setPicker(null);return}const assets=append?[...o.assets,...product.assets].filter((a,i,all)=>all.findIndex(b=>b.id===a.id)===i).slice(0,8):structuredClone(product.assets);patchOffer(picker,{assets,unit:append?o.unit:product.unit,productId:append?undefined:product.id,confirmed:false});setPicker(null)}
- function newEdition(){setEdition(null);setName('');setValidity('');setText('');setPage(0);setDirty(false);setRecovered(false);localStorage.removeItem('auto-encarte-draft-v1');setView('new');setStatus('');setError('')}
- const title=view==='new'?(edition?(edition.stage==='catalog'?'Conferir catálogo':'Revisar encarte'):'Novo encarte'):view==='molds'?'Moldes':view==='library'?'Biblioteca de produtos':'Meus encartes';
- const suggestions=picker!==null&&edition?suggest(edition.offers[picker],products):[];
- const candidates=query?(products).filter(p=>!p.archived&&normalize(p.name+' '+p.aliases.join(' ')).includes(normalize(query))):suggestions.map(x=>x.product);
- if(auth===401||auth===403)return <div className="login panel"><ShoppingBasket size={42}/><h1>Auto Encarte</h1><p>{auth===401?'Entre com sua conta do ChatGPT para acessar os moldes e encartes do Mercado Padrão.':error}</p><a className="login-link" href={auth===401?'/signin-with-chatgpt?return_to=/':'/signout-with-chatgpt?return_to=/'} target="_top">{auth===401?'Entrar com ChatGPT':'Trocar de conta'}</a></div>;
- const productCounts={all:products.length,ready:products.filter(p=>!p.archived&&p.assets.length>0).length,pending:products.filter(p=>!p.archived&&!p.assets.length).length,archived:products.filter(p=>p.archived).length,trash:allProducts.filter(p=>p.deletedAt).length};
- return <div className="studio"><header><div className="brand"><img src="/turbine-tech-logo-dark.png" alt="Turbine Tech"/><div><strong>Auto Encarte</strong><span>por Turbine Tech</span></div></div><span className="market">MERCADO PADRÃO</span><span className="account-chip">{data?.user.email||'Conectando…'}</span></header><SidebarProvider className="workspace"><Sidebar collapsible="none" className="app-sidebar"><SidebarContent><Button className="new" onClick={()=>dirty?setDiscard(true):newEdition()}><Plus/> Novo encarte</Button><SidebarMenu>{[['history','Meus encartes',FolderOpen],['molds','Moldes',LayoutGrid],['library','Biblioteca',Images]].map(([key,label,Icon])=>{const I=Icon as typeof Images;return <SidebarMenuItem key={String(key)}><SidebarMenuButton isActive={view===key} onClick={()=>{setView(String(key));setEditingMold(null)}}><I/><span>{String(label)}</span></SidebarMenuButton></SidebarMenuItem>})}</SidebarMenu><div className="aside-note"><p className="aside-title">Biblioteca</p><button onClick={()=>{setView('library');setProductStatus('all')}}><span>Produtos</span><strong>{productCounts.all}</strong></button><button onClick={()=>{setView('library');setProductStatus('ready')}}><span>Com imagem</span><strong>{productCounts.ready}</strong></button><button onClick={()=>{setView('library');setProductStatus('pending')}}><span>Pendentes</span><strong>{productCounts.pending}</strong></button><button onClick={()=>{setView('library');setProductStatus('archived')}}><span>Arquivados</span><strong>{productCounts.archived}</strong></button><button onClick={()=>{setView('library');setProductStatus('trash')}}><span>Lixeira</span><strong>{productCounts.trash}</strong></button><div className="aside-meta"><span>{data?.molds.length||0} moldes</span></div><Button variant="outline" disabled={loading||busy} onClick={()=>void load()}>Atualizar dados</Button><a href="/signout-with-chatgpt?return_to=/" target="_top">Sair da conta</a></div></SidebarContent></Sidebar><main>{editingMold?<MoldEditor initial={editingMold.mold} edition={editingMold.edition} products={products} onClose={()=>setEditingMold(null)} onSave={async m=>{if(editingMold.edition){setEdition(e=>e?{...e,mold:m}:e);setDirty(true)}else await saveMold(m)}}/>:<><div className="page-title"><div><p className="eyebrow">{view==='new'?'MONTAGEM':'ÁREA DE TRABALHO'}</p><h1>{title}</h1><p>{view==='new'?'Sua lista de ofertas, no molde certo.':view==='molds'?'Cadastre uma vez. Reutilize todos os dias.':view==='library'?'As imagens certas para cada oferta.':'Continue uma edição ou reutilize uma montagem anterior.'}</p></div><span className={'save-state '+(dirty?'pending':'saved')}>{busy?'Salvando…':dirty?'Alterações pendentes':'Salvo'}</span></div>{loading?<div className="panel"><Skeleton className="h-8 w-48"/><Skeleton className="h-60 w-full mt-5"/></div>:null}{error&&<div className="notice" role="alert">{error} <Button variant="outline" onClick={()=>void load()}>Atualizar dados</Button>{conflict&&<Button onClick={()=>saveEdition(true)}>Salvar cópia</Button>}</div>}{recovered&&<div className="success toast-message" role="status">Rascunho recuperado neste computador.</div>}{data?.warnings?.length?<div className="notice">{data.warnings.length} registro(s) inválido(s) foram isolados.</div>:null}{status&&<div className="success toast-message" role="status">{status}</div>}
- {view==='new'&&!loading&&<><div className="steps" aria-label="Progresso da montagem"><b className={!edition?'current':'complete'}><span>1</span> Preparar</b><b className={edition?.stage==='catalog'?'current':edition?'complete':'muted'}><span>2</span> Conferir catálogo</b><b className={edition?.stage==='layout'?'current':'muted'}><span>3</span> Montar e exportar</b></div>{edition?.stage==='catalog'?<><div className="panel two-fields"><TextField label="Nome da edição" value={name} onChange={v=>{setName(v);setDirty(true)}}/><TextField label="Validade das ofertas" value={validity} onChange={v=>{setValidity(v);setDirty(true)}}/></div><CatalogReview offers={edition.offers} products={products} busy={busy} onCreate={createForOffer} onChoose={chooseCatalog} onSearch={id=>{setPicker(edition.offers.findIndex(o=>o.id===id));setQuery('')}} onRemember={id=>remember(edition.offers.findIndex(o=>o.id===id))} onSave={()=>saveEdition()} onContinue={()=>{setEdition({...edition,stage:'layout'});setDirty(true);setPage(0)}}/></>:<div className="work-grid"><section className="panel"><div className="two-fields"><TextField label="Nome da edição" value={name} onChange={v=>{setName(v);setDirty(true)}}/><TextField label="Validade das ofertas" value={validity} onChange={v=>{setValidity(v);setDirty(true)}}/></div>{!edition?<><h2>Sua lista de ofertas</h2><p>Cole a mensagem recebida no WhatsApp.</p><Textarea aria-label="Lista de ofertas" className="offer-input" value={text} onChange={e=>{setText(e.target.value);setDirty(true);setRecovered(false)}} placeholder={'Arroz Tio José 5kg — R$ 15,95\nFeijão preto Tio Lano kg — R$ 4,99'}/><div className="panel-footer"><Button variant="ghost" onClick={()=>{setText(sample);setDirty(true);setRecovered(false)}}>Usar lista de exemplo</Button><Button disabled={!currentMold||!text.trim()} onClick={()=>void run(async()=>{await review()})}>Analisar catálogo <ArrowRight/></Button></div></>:<><Button variant="outline" onClick={()=>{setEdition({...edition,stage:'catalog'});setDirty(true)}}>Voltar à conferência do catálogo</Button><div className="review-summary"><strong>{edition.offers.length} ofertas</strong><span className={unresolved?'warning-text':'ok-text'}>{unresolved?unresolved+' para conferir':'Todas conferidas'}</span></div><details><summary>Lista original recebida</summary><pre className="original">{edition.original}</pre></details><div className="offer-list">{currentOffers.map((o,local)=>{const index=page*edition.mold.slots.length+local;return <article key={o.id} className={'offer-card '+(pending(o)?'pending':'')}><div className="offer-head"><span className="number">{index+1}</span><span className="small">{pending(o)?'Conferir oferta':'Conferida'}</span><Button variant="ghost" size="icon" disabled={index===0} aria-label="Mover oferta para cima" onClick={()=>moveOffer(index,-1)}><ArrowUp/></Button><Button variant="ghost" size="icon" disabled={index===edition.offers.length-1} aria-label="Mover oferta para baixo" onClick={()=>moveOffer(index,1)}><ArrowDown/></Button></div><Input aria-label={'Descrição da oferta '+(index+1)} value={o.description} onChange={e=>patchOffer(index,{description:e.target.value,confirmed:false})}/><div className="offer-body"><div className="offer-images">{o.assets.length?o.assets.map(a=><img key={a.id} src={'/api/assets/'+a.id} alt={a.name}/>):<span>Imagem pendente</span>}</div><div className="price-fields"><label className="field"><span>Preço R$</span><Input aria-label={'Preço da oferta '+(index+1)} key={o.id+'price'+o.cents} defaultValue={price(o.cents)} onBlur={e=>patchOffer(index,{cents:parsePrice(e.target.value)})}/></label><TextField label="Unidade" value={o.unit} onChange={unit=>patchOffer(index,{unit})}/></div></div><div className="button-row"><Button variant="outline" onClick={()=>{setPicker(index);setQuery('')}}><Images/> Escolher imagens</Button><Button variant={o.confirmed?'secondary':'default'} disabled={!o.assets.length||o.cents===null} onClick={()=>patchOffer(index,{confirmed:!o.confirmed})}><Check/>{o.confirmed?'Conferida':'Conferir'}</Button>{o.confirmed&&o.productId&&<Button variant="ghost" disabled={busy} onClick={()=>remember(index)}>Lembrar associação</Button>}<Button variant="ghost" onClick={()=>{setEdition({...edition,offers:edition.offers.filter((_,i)=>i!==index)});setPage(0);setDirty(true)}}>Remover oferta</Button></div></article>})}</div><div className="button-row"><Button variant="outline" disabled={page===0} onClick={()=>setPage(page-1)}>Anterior</Button><span>Página {page+1} de {chunks.length}</span><Button variant="outline" disabled={page>=chunks.length-1} onClick={()=>setPage(page+1)}>Próxima</Button></div><Button variant="outline" onClick={()=>{setEdition({...edition,offers:[...edition.offers,{id:uid(),description:'',original:'',cents:null,assets:[],unit:'CADA',confirmed:false}]});setDirty(true)}}>Adicionar oferta</Button></>}</section><section className="panel mold-preview sticky-preview"><div className="preview-title"><h2>{edition?'Prévia da página':'Molde da edição'}</h2>{currentMold&&<span className="tag">{currentMold.slots.length} espaços</span>}</div>{!edition&&<MoldSelection molds={data?.molds||[]} day={moldDay} capacity={capacity} value={selectedMold?.id||''} onDay={d=>{setMoldDay(d);setMoldId('')}} onCapacity={c=>{setCapacity(c);setMoldId('')}} onSelect={setMoldId} onAdd={()=>{setProfile(moldDay);setView('molds')}}/>} {currentMold?<CanvasPreview mold={currentMold} offers={currentOffers} validity={validity} onWarnings={onWarnings}/>:<div className="empty-state">Cadastre um molde para começar.<Button onClick={()=>setView('molds')}>Ir para Moldes</Button></div>}{warnings.length>0&&<details className="notice"><summary>{warnings.length} observações de impressão</summary>{warnings.slice(0,8).map(w=><p key={w}>{w}</p>)}</details>}{edition&&<><div className="button-row"><Button onClick={()=>saveEdition()} disabled={busy}><Save/> Salvar encarte</Button><Button variant="outline" onClick={()=>setEditingMold({mold:edition.mold,edition:true})}><Settings2/> Ajustar esta edição</Button></div><h2>Exportar</h2><p className="small">PDF A4 vertical com margens. PNG/JPG em arquivos por página.</p><div className="button-row">{(['png','jpg','pdf'] as const).map(format=><Button key={format} variant="outline" disabled={busy||unresolved>0||!edition.offers.length} onClick={()=>run(async()=>{const ws=await exportEdition(edition.mold,edition.offers,validity,format,(name||edition.name).replace(/[^\p{L}\p{N} _-]/gu,'').slice(0,100)||'encarte');setWarnings(ws);setStatus('Exportação concluída. Confira os arquivos baixados.');})}><Download/> {format.toUpperCase()}</Button>)}</div>{unresolved>0&&<p className="small">Resolva as {unresolved} pendências para liberar a exportação.</p>}</>}</section></div>}</>}
- {view==='molds'&&!loading&&<><div className="toolbar"><label className="upload-label">Importar pasta de moldes<input type="file" multiple {...{webkitdirectory:''}} disabled={busy} onChange={e=>{void importFolder(e.target.files,'molds');e.target.value=''}}/></label><Button variant="outline" onClick={()=>setView('new')}>Voltar à montagem</Button></div><MoldProfiles molds={data?.molds||[]} day={profile} onDay={setProfile} busy={busy} onUpload={(file,day,n)=>void run(async()=>{const bg=await upload(file);setEditingMold({mold:createVariant(bg,file.name.replace(/\.[^.]+$/,''),day,n),edition:false})})} onEdit={mold=>setEditingMold({mold,edition:false})} onMove={async m=>{await saveMold(m);setStatus('Molde movido para '+(m.day==='Sem dia fixo'?'Sem dia definido':m.day)+'. Fundo e ajustes preservados.')}} onArchive={m=>void run(()=>saveMold({...m,archived:!m.archived}))}/></>}
- {view==='library'&&!loading&&<ProductLibrary key={productStatus} counts={productCounts} initialStatus={productStatus} busy={busy} revision={revision} onStatusChange={setProductStatus} onEdit={setEditingProduct} onNew={()=>setEditingProduct('new')} onArchive={p=>void run(async()=>updateProduct(await save<Product>('products',{...p,archived:!p.archived})))} onChanged={(p,message,id)=>{if(p)updateProduct(p);else{setData(d=>d?{...d,products:d.products.filter(x=>x.id!==id)}:d);setRevision(v=>v+1)}setStatus(message)}} onImport={files=>void importFolder(files,'products')}/>}
- {view==='history'&&!loading&&<HistoryView revision={revision} onNew={newEdition} onOpen={e=>{setEdition(structuredClone(e));setName(e.name);setValidity(e.validity);setText(e.original);setPage(0);setView('new');setDirty(false)}} onDuplicate={e=>{setEdition({...structuredClone(e),id:uid(),version:0});setName(e.name+' — cópia');setValidity('');setText(e.original);setPage(0);setView('new');setDirty(true)}} onChanged={message=>{setRevision(v=>v+1);setStatus(message)}}/>}</>}
- </main></SidebarProvider><AlertDialog open={discard} onOpenChange={setDiscard}><AlertDialogContent><AlertDialogTitle>Começar outro encarte?</AlertDialogTitle><AlertDialogDescription>As alterações ainda não salvas serão descartadas. Você pode voltar e salvar a edição primeiro.</AlertDialogDescription><AlertDialogFooter><AlertDialogCancel>Continuar editando</AlertDialogCancel><AlertDialogAction onClick={()=>{setDiscard(false);newEdition()}}>Descartar e começar</AlertDialogAction></AlertDialogFooter></AlertDialogContent></AlertDialog>{editingProduct&&<ProductEditor initial={editingProduct==='new'?undefined:editingProduct} useForOffer={Boolean(productOrigin)} onClose={()=>{setEditingProduct(null);setProductOrigin(null)}} onSaved={productSaved} onSavedNext={()=>{const next=(products).find(p=>!p.archived&&!p.assets.length&&p.id!==(editingProduct==='new'?'':editingProduct.id));setProductOrigin(null);setEditingProduct(next||null);if(!next)setStatus('Todos os produtos pendentes foram revisados.')}}/>}{picker!==null&&edition&&<Dialog open onOpenChange={v=>!v&&setPicker(null)}><DialogContent className="max-w-2xl"><DialogTitle>Imagens da oferta {picker+1}</DialogTitle><DialogDescription>{edition.offers[picker].description}. Confira marca e embalagem antes de confirmar.</DialogDescription><div className="asset-row">{edition.offers[picker].assets.map(a=><div key={a.id}><img src={'/api/assets/'+a.id} alt={a.name}/><Button variant="ghost" onClick={()=>patchOffer(picker,{assets:edition.offers[picker].assets.filter(x=>x.id!==a.id),confirmed:false})}>Remover</Button></div>)}</div><Command shouldFilter={false}><CommandInput placeholder="Buscar em toda a biblioteca…" value={query} onValueChange={setQuery}/><CommandList><CommandEmpty>Nenhum produto encontrado. Cadastre a imagem na biblioteca.</CommandEmpty>{candidates.slice(0,40).map(p=><CommandItem key={p.id} value={p.id} onSelect={()=>pick(p)} className="candidate"><img src={'/api/assets/'+p.assets[0]?.id} alt=""/><span>{p.name}<small>{p.pack}</small></span><Button variant="outline" onClick={e=>{e.stopPropagation();pick(p,true)}}>Adicionar</Button></CommandItem>)}</CommandList></Command><Button variant="outline" onClick={()=>createForOffer(edition.offers[picker].id)}>Cadastrar produto com nova imagem</Button></DialogContent></Dialog>}</div>
+  useEffect(() => {
+    const context = (
+      document as unknown as {
+        modelContext?: {
+          registerTool: (t: unknown, o: { signal: AbortSignal }) => Promise<void> | void;
+        };
+      }
+    ).modelContext;
+    if (!context || !data) return;
+    const controller = new AbortController();
+    const definitions = [
+      {
+        name: 'list_catalog_products',
+        description:
+          'Consulta produtos cadastrados no Auto Encarte. Aceita busca, status e paginação; sem parâmetros mantém a consulta ampla.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            q: { type: 'string' },
+            status: { type: 'string', enum: ['all', 'ready', 'pending', 'archived', 'trash'] },
+            cursor: { type: 'number', minimum: 0 },
+            limit: { type: 'number', minimum: 1, maximum: 100 },
+          },
+          additionalProperties: false,
+        },
+        annotations: { readOnlyHint: true },
+        execute: async (input: unknown) => {
+          const value = (input && typeof input === 'object' ? input : {}) as {
+            q?: string;
+            status?: string;
+            cursor?: number;
+            limit?: number;
+          };
+          const params = new URLSearchParams({
+            q: value.q || '',
+            status: value.status || 'all',
+            cursor: String(value.cursor || 0),
+            limit: String(value.limit || 100),
+            sort: 'updated',
+          });
+          const current = await request<{
+            items: Product[];
+            total: number;
+            nextCursor: string | null;
+          }>('/api/products?' + params);
+          return {
+            products: current.items.map((p) => ({
+              id: p.id,
+              name: p.name,
+              brand: p.brand,
+              pack: p.pack,
+              unit: p.unit,
+              aliases: p.aliases,
+              notes: p.notes || '',
+              images: p.assets.length,
+              archived: !!p.archived,
+              inTrash: !!p.deletedAt,
+            })),
+            total: current.total,
+            nextCursor: current.nextCursor,
+          };
+        },
+      },
+      {
+        name: 'add_catalog_without_images',
+        description:
+          'Cadastra nomes e informações de produtos sem imagens, apenas quando o usuário pedir para adicionar produtos. Não altera existentes nem define preços. Repetições de nome exato são ignoradas.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            products: {
+              type: 'array',
+              maxItems: 100,
+              items: {
+                type: 'object',
+                properties: {
+                  name: { type: 'string' },
+                  brand: { type: 'string' },
+                  pack: { type: 'string' },
+                  unit: { type: 'string' },
+                  notes: { type: 'string' },
+                },
+                required: ['name', 'brand', 'pack', 'unit', 'notes'],
+                additionalProperties: false,
+              },
+            },
+          },
+          required: ['products'],
+          additionalProperties: false,
+        },
+        annotations: { readOnlyHint: false },
+        execute: async (input: unknown) => {
+          if (
+            !input ||
+            typeof input !== 'object' ||
+            !('products' in input) ||
+            !Array.isArray(input.products) ||
+            input.products.length > 100
+          )
+            throw Error('Lista inválida.');
+          const current = await request<Data>('/api/data');
+          const added: string[] = [],
+            skipped: string[] = [],
+            failed: { name: string; error: string }[] = [];
+          for (const raw of input.products) {
+            if (!raw || typeof raw.name !== 'string' || !raw.name.trim())
+              throw Error('Nome inválido.');
+            const same = current.products.find((p) => normalize(p.name) === normalize(raw.name));
+            if (same) {
+              skipped.push(same.name);
+              continue;
+            }
+            try {
+              const normalized = normalize(raw.name);
+              const hash = Array.from(
+                new Uint8Array(
+                  await crypto.subtle.digest('SHA-256', new TextEncoder().encode(normalized)),
+                ),
+              )
+                .map((x) => x.toString(16).padStart(2, '0'))
+                .join('');
+              const saved = await save<Product>('products', {
+                id: 'text-' + hash,
+                name: raw.name.trim(),
+                brand: raw.brand,
+                pack: raw.pack,
+                unit: raw.unit,
+                notes: raw.notes,
+                aliases: [],
+                assets: [],
+                version: 0,
+              });
+              current.products.push(saved);
+              added.push(saved.name);
+            } catch (e) {
+              failed.push({ name: raw.name, error: (e as Error).message });
+            }
+          }
+          setData(current);
+          setStatus(added.length + ' produtos cadastrados com imagem pendente.');
+          return { added, skipped, failed };
+        },
+      },
+    ];
+    for (const definition of definitions)
+      void Promise.resolve(context.registerTool(definition, { signal: controller.signal })).catch(
+        () => {},
+      );
+    return () => controller.abort();
+  }, [data]);
+  function patchOffer(index: number, patch: Partial<Offer>) {
+    setEdition((prev) =>
+      prev
+        ? { ...prev, offers: prev.offers.map((o, i) => (i === index ? { ...o, ...patch } : o)) }
+        : prev,
+    );
+    setDirty(true);
+  }
+  function moveOffer(index: number, delta: number) {
+    if (!edition) return;
+    const offers = [...edition.offers];
+    const j = index + delta;
+    if (j < 0 || j >= offers.length) return;
+    [offers[index], offers[j]] = [offers[j], offers[index]];
+    setEdition({ ...edition, offers });
+    setDirty(true);
+  }
+  async function run(action: () => Promise<void>) {
+    setBusy(true);
+    setError('');
+    setStatus('');
+    try {
+      await action();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function importFolder(files: FileList | null, kind: 'products' | 'molds') {
+    if (!files || !data) return;
+    const selected = Array.from(files).filter((f) => /\.(png|jpe?g)$/i.test(f.name));
+    await run(async () => {
+      let count = 0;
+      for (const file of selected) {
+        const slug = file.name
+          .replace(/\.[^.]+$/, '')
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '-');
+        if (data[kind].some((x) => x.id === 'seed-' + slug)) continue;
+        setStatus('Importando ' + (count + 1) + ' de ' + selected.length + ': ' + file.name);
+        const asset = await upload(file);
+        if (kind === 'products') {
+          const product: Product = {
+            id: 'seed-' + slug,
+            name: slug.replaceAll('-', ' '),
+            brand: '',
+            pack: '',
+            unit: saleUnit(slug.replaceAll('-', ' ')),
+            aliases: [],
+            assets: [asset],
+            version: 0,
+          };
+          updateProduct(await save('products', product));
+        } else {
+          await saveMold(importedMold(asset, slug));
+        }
+        count++;
+      }
+      setStatus(
+        count + ' ' + (kind === 'products' ? 'produtos importados.' : 'moldes importados.'),
+      );
+    });
+  }
+  function chooseCatalog(id: string, p: Product) {
+    setEdition((e) => (e ? { ...e, offers: applyCatalogProduct(e.offers, id, p) } : e));
+    setDirty(true);
+  }
+  function createForOffer(id: string, p?: Product) {
+    const o = edition?.offers.find((o) => o.id === id);
+    if (!o) return;
+    setProductOrigin(id);
+    setEditingProduct(
+      p || {
+        id: uid(),
+        name: o.description.slice(0, 250),
+        brand: '',
+        pack: '',
+        unit: o.unit,
+        assets: [],
+        aliases: [],
+        version: 0,
+      },
+    );
+    setPicker(null);
+  }
+  function productSaved(p: Product) {
+    updateProduct(p);
+    if (productOrigin) {
+      setEdition((e) =>
+        e
+          ? {
+              ...e,
+              offers: refreshCatalog(applyCatalogProduct(e.offers, productOrigin, p), [
+                p,
+                ...products.filter((x) => x.id !== p.id),
+              ]),
+            }
+          : e,
+      );
+      setDirty(true);
+      setStatus(
+        'Produto salvo na biblioteca e aplicado à lista. Salve o rascunho para guardar a montagem.',
+      );
+    } else setStatus('Produto salvo na biblioteca.');
+  }
+  function updateProduct(p: Product) {
+    setData((d) => (d ? { ...d, products: [p, ...d.products.filter((x) => x.id !== p.id)] } : d));
+    setRevision((v) => v + 1);
+  }
+  async function saveMold(m: Mold) {
+    const saved = await save('molds', m);
+    setData((d) => (d ? { ...d, molds: [saved, ...d.molds.filter((x) => x.id !== saved.id)] } : d));
+    setMoldId(saved.id);
+    setMoldDay(profileDay(saved));
+    setProfile(profileDay(saved));
+    setCapacity([16, 20, 24].includes(saved.slots.length) ? String(saved.slots.length) : 'other');
+    setStatus('Molde salvo. Configurações disponíveis nas próximas montagens.');
+  }
+  async function saveEdition(copy = false) {
+    if (!edition) return;
+    await run(async () => {
+      try {
+        const saved = await save<Edition>('editions', {
+          ...edition,
+          name: name.trim() || edition.name,
+          validity,
+          ...(copy ? { id: uid(), version: 0, name: (name || edition.name) + ' — cópia' } : {}),
+        });
+        setEdition(saved);
+        setData((d) =>
+          d ? { ...d, editions: [saved, ...d.editions.filter((e) => e.id !== saved.id)] } : d,
+        );
+        setRevision((v) => v + 1);
+        setDirty(false);
+        setConflict(false);
+        localStorage.removeItem('auto-encarte-draft-v1');
+        setStatus('Encarte salvo online.');
+      } catch (e) {
+        if (e instanceof RequestError && e.status === 409) setConflict(true);
+        throw e;
+      }
+    });
+  }
+  async function remember(index: number) {
+    const o = edition?.offers[index];
+    if (!o?.productId) return;
+    const p = products.find((p) => p.id === o.productId);
+    if (!p) return;
+    await run(async () => {
+      const aliases = [...new Set([...p.aliases, o.description])];
+      const saved = await save('products', { ...p, aliases });
+      updateProduct(saved);
+      patchOffer(index, { confirmed: true });
+      setStatus('Associação salva para as próximas listas.');
+    });
+  }
+  function pick(product: Product, append = false) {
+    if (picker === null || !edition) return;
+    const o = edition.offers[picker];
+    if (edition.stage === 'catalog' && !append) {
+      chooseCatalog(o.id, product);
+      setPicker(null);
+      return;
+    }
+    const assets = append
+      ? [...o.assets, ...product.assets]
+          .filter((a, i, all) => all.findIndex((b) => b.id === a.id) === i)
+          .slice(0, 8)
+      : structuredClone(product.assets);
+    patchOffer(picker, {
+      assets,
+      unit: append ? o.unit : product.unit,
+      productId: append ? undefined : product.id,
+      confirmed: false,
+    });
+    setPicker(null);
+  }
+  function newEdition() {
+    setEdition(null);
+    setName('');
+    setValidity('');
+    setText('');
+    setPage(0);
+    setDirty(false);
+    setRecovered(false);
+    localStorage.removeItem('auto-encarte-draft-v1');
+    setView('new');
+    setStatus('');
+    setError('');
+  }
+  const title =
+    view === 'new'
+      ? edition
+        ? edition.stage === 'catalog'
+          ? 'Conferir catálogo'
+          : 'Revisar encarte'
+        : 'Novo encarte'
+      : view === 'molds'
+        ? 'Moldes'
+        : view === 'library'
+          ? 'Biblioteca de produtos'
+          : 'Meus encartes';
+  const suggestions = picker !== null && edition ? suggest(edition.offers[picker], products) : [];
+  const candidates = query
+    ? products.filter(
+        (p) =>
+          !p.archived && normalize(p.name + ' ' + p.aliases.join(' ')).includes(normalize(query)),
+      )
+    : suggestions.map((x) => x.product);
+  if (auth === 401 || auth === 403)
+    return (
+      <div className="login panel">
+        <ShoppingBasket size={42} />
+        <h1>Auto Encarte</h1>
+        <p>
+          {auth === 401
+            ? 'Entre com sua conta do ChatGPT para acessar os moldes e encartes do Mercado Padrão.'
+            : error}
+        </p>
+        <a
+          className="login-link"
+          href={
+            auth === 401 ? '/signin-with-chatgpt?return_to=/' : '/signout-with-chatgpt?return_to=/'
+          }
+          target="_top"
+        >
+          {auth === 401 ? 'Entrar com ChatGPT' : 'Trocar de conta'}
+        </a>
+      </div>
+    );
+  const productCounts = {
+    all: products.length,
+    ready: products.filter((p) => !p.archived && p.assets.length > 0).length,
+    pending: products.filter((p) => !p.archived && !p.assets.length).length,
+    archived: products.filter((p) => p.archived).length,
+    trash: allProducts.filter((p) => p.deletedAt).length,
+  };
+  return (
+    <div className="studio">
+      <header>
+        <div className="brand">
+          <img src="/turbine-tech-logo-dark.png" alt="Turbine Tech" />
+          <div>
+            <strong>Auto Encarte</strong>
+            <span>por Turbine Tech</span>
+          </div>
+        </div>
+        <span className="market">MERCADO PADRÃO</span>
+        <span className="account-chip">{data?.user.email || 'Conectando…'}</span>
+      </header>
+      <SidebarProvider className="workspace">
+        <Sidebar collapsible="none" className="app-sidebar">
+          <SidebarContent>
+            <Button className="new" onClick={() => (dirty ? setDiscard(true) : newEdition())}>
+              <Plus /> Novo encarte
+            </Button>
+            <SidebarMenu>
+              {[
+                ['history', 'Meus encartes', FolderOpen],
+                ['molds', 'Moldes', LayoutGrid],
+                ['library', 'Biblioteca', Images],
+              ].map(([key, label, Icon]) => {
+                const I = Icon as typeof Images;
+                return (
+                  <SidebarMenuItem key={String(key)}>
+                    <SidebarMenuButton
+                      isActive={view === key}
+                      onClick={() => {
+                        setView(String(key));
+                        setEditingMold(null);
+                      }}
+                    >
+                      <I />
+                      <span>{String(label)}</span>
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                );
+              })}
+            </SidebarMenu>
+            <div className="aside-note">
+              <p className="aside-title">Biblioteca</p>
+              <button
+                onClick={() => {
+                  setView('library');
+                  setProductStatus('all');
+                }}
+              >
+                <span>Produtos</span>
+                <strong>{productCounts.all}</strong>
+              </button>
+              <button
+                onClick={() => {
+                  setView('library');
+                  setProductStatus('ready');
+                }}
+              >
+                <span>Com imagem</span>
+                <strong>{productCounts.ready}</strong>
+              </button>
+              <button
+                onClick={() => {
+                  setView('library');
+                  setProductStatus('pending');
+                }}
+              >
+                <span>Pendentes</span>
+                <strong>{productCounts.pending}</strong>
+              </button>
+              <button
+                onClick={() => {
+                  setView('library');
+                  setProductStatus('archived');
+                }}
+              >
+                <span>Arquivados</span>
+                <strong>{productCounts.archived}</strong>
+              </button>
+              <button
+                onClick={() => {
+                  setView('library');
+                  setProductStatus('trash');
+                }}
+              >
+                <span>Lixeira</span>
+                <strong>{productCounts.trash}</strong>
+              </button>
+              <div className="aside-meta">
+                <span>{data?.molds.length || 0} moldes</span>
+              </div>
+              <Button variant="outline" disabled={loading || busy} onClick={() => void load()}>
+                Atualizar dados
+              </Button>
+              <a href="/signout-with-chatgpt?return_to=/" target="_top">
+                Sair da conta
+              </a>
+            </div>
+          </SidebarContent>
+        </Sidebar>
+        <main>
+          {editingMold ? (
+            <MoldEditor
+              initial={editingMold.mold}
+              edition={editingMold.edition}
+              products={products}
+              onClose={() => setEditingMold(null)}
+              onSave={async (m) => {
+                if (editingMold.edition) {
+                  setEdition((e) => (e ? { ...e, mold: m } : e));
+                  setDirty(true);
+                } else await saveMold(m);
+              }}
+            />
+          ) : (
+            <>
+              <div className="page-title">
+                <div>
+                  <p className="eyebrow">{view === 'new' ? 'MONTAGEM' : 'ÁREA DE TRABALHO'}</p>
+                  <h1>{title}</h1>
+                  <p>
+                    {view === 'new'
+                      ? 'Sua lista de ofertas, no molde certo.'
+                      : view === 'molds'
+                        ? 'Cadastre uma vez. Reutilize todos os dias.'
+                        : view === 'library'
+                          ? 'As imagens certas para cada oferta.'
+                          : 'Continue uma edição ou reutilize uma montagem anterior.'}
+                  </p>
+                </div>
+                <span className={'save-state ' + (dirty ? 'pending' : 'saved')}>
+                  {busy ? 'Salvando…' : dirty ? 'Alterações pendentes' : 'Salvo'}
+                </span>
+              </div>
+              {loading ? (
+                <div className="panel">
+                  <Skeleton className="h-8 w-48" />
+                  <Skeleton className="h-60 w-full mt-5" />
+                </div>
+              ) : null}
+              {error && (
+                <div className="notice" role="alert">
+                  {error}{' '}
+                  <Button variant="outline" onClick={() => void load()}>
+                    Atualizar dados
+                  </Button>
+                  {conflict && <Button onClick={() => saveEdition(true)}>Salvar cópia</Button>}
+                </div>
+              )}
+              {recovered && (
+                <div className="success toast-message" role="status">
+                  Rascunho recuperado neste computador.
+                </div>
+              )}
+              {data?.warnings?.length ? (
+                <div className="notice">
+                  {data.warnings.length} registro(s) inválido(s) foram isolados.
+                </div>
+              ) : null}
+              {status && (
+                <div className="success toast-message" role="status">
+                  {status}
+                </div>
+              )}
+              {view === 'new' && !loading && (
+                <>
+                  <div className="steps" aria-label="Progresso da montagem">
+                    <b className={!edition ? 'current' : 'complete'}>
+                      <span>1</span> Preparar
+                    </b>
+                    <b
+                      className={
+                        edition?.stage === 'catalog' ? 'current' : edition ? 'complete' : 'muted'
+                      }
+                    >
+                      <span>2</span> Conferir catálogo
+                    </b>
+                    <b className={edition?.stage === 'layout' ? 'current' : 'muted'}>
+                      <span>3</span> Montar e exportar
+                    </b>
+                  </div>
+                  {edition?.stage === 'catalog' ? (
+                    <>
+                      <div className="panel two-fields">
+                        <TextField
+                          label="Nome da edição"
+                          value={name}
+                          onChange={(v) => {
+                            setName(v);
+                            setDirty(true);
+                          }}
+                        />
+                        <TextField
+                          label="Validade das ofertas"
+                          value={validity}
+                          onChange={(v) => {
+                            setValidity(v);
+                            setDirty(true);
+                          }}
+                        />
+                      </div>
+                      <CatalogReview
+                        offers={edition.offers}
+                        products={products}
+                        busy={busy}
+                        onCreate={createForOffer}
+                        onChoose={chooseCatalog}
+                        onSearch={(id) => {
+                          setPicker(edition.offers.findIndex((o) => o.id === id));
+                          setQuery('');
+                        }}
+                        onRemember={(id) => remember(edition.offers.findIndex((o) => o.id === id))}
+                        onSave={() => saveEdition()}
+                        onContinue={() => {
+                          setEdition({ ...edition, stage: 'layout' });
+                          setDirty(true);
+                          setPage(0);
+                        }}
+                      />
+                    </>
+                  ) : (
+                    <div className="work-grid">
+                      <section className="panel">
+                        <div className="two-fields">
+                          <TextField
+                            label="Nome da edição"
+                            value={name}
+                            onChange={(v) => {
+                              setName(v);
+                              setDirty(true);
+                            }}
+                          />
+                          <TextField
+                            label="Validade das ofertas"
+                            value={validity}
+                            onChange={(v) => {
+                              setValidity(v);
+                              setDirty(true);
+                            }}
+                          />
+                        </div>
+                        {!edition ? (
+                          <>
+                            <h2>Sua lista de ofertas</h2>
+                            <p>Cole a mensagem recebida no WhatsApp.</p>
+                            <Textarea
+                              aria-label="Lista de ofertas"
+                              className="offer-input"
+                              value={text}
+                              onChange={(e) => {
+                                setText(e.target.value);
+                                setDirty(true);
+                                setRecovered(false);
+                              }}
+                              placeholder={
+                                'Arroz Tio José 5kg — R$ 15,95\nFeijão preto Tio Lano kg — R$ 4,99'
+                              }
+                            />
+                            <div className="panel-footer">
+                              <Button
+                                variant="ghost"
+                                onClick={() => {
+                                  setText(sample);
+                                  setDirty(true);
+                                  setRecovered(false);
+                                }}
+                              >
+                                Usar lista de exemplo
+                              </Button>
+                              <Button
+                                disabled={!currentMold || !text.trim()}
+                                onClick={() =>
+                                  void run(async () => {
+                                    await review();
+                                  })
+                                }
+                              >
+                                Analisar catálogo <ArrowRight />
+                              </Button>
+                            </div>
+                          </>
+                        ) : (
+                          <>
+                            <Button
+                              variant="outline"
+                              onClick={() => {
+                                setEdition({ ...edition, stage: 'catalog' });
+                                setDirty(true);
+                              }}
+                            >
+                              Voltar à conferência do catálogo
+                            </Button>
+                            <div className="review-summary">
+                              <strong>{edition.offers.length} ofertas</strong>
+                              <span className={unresolved ? 'warning-text' : 'ok-text'}>
+                                {unresolved ? unresolved + ' para conferir' : 'Todas conferidas'}
+                              </span>
+                            </div>
+                            <details>
+                              <summary>Lista original recebida</summary>
+                              <pre className="original">{edition.original}</pre>
+                            </details>
+                            <div className="offer-list">
+                              {currentOffers.map((o, local) => {
+                                const index = page * edition.mold.slots.length + local;
+                                return (
+                                  <article
+                                    key={o.id}
+                                    className={'offer-card ' + (pending(o) ? 'pending' : '')}
+                                  >
+                                    <div className="offer-head">
+                                      <span className="number">{index + 1}</span>
+                                      <span className="small">
+                                        {pending(o) ? 'Conferir oferta' : 'Conferida'}
+                                      </span>
+                                      <Button
+                                        variant="ghost"
+                                        size="icon"
+                                        disabled={index === 0}
+                                        aria-label="Mover oferta para cima"
+                                        onClick={() => moveOffer(index, -1)}
+                                      >
+                                        <ArrowUp />
+                                      </Button>
+                                      <Button
+                                        variant="ghost"
+                                        size="icon"
+                                        disabled={index === edition.offers.length - 1}
+                                        aria-label="Mover oferta para baixo"
+                                        onClick={() => moveOffer(index, 1)}
+                                      >
+                                        <ArrowDown />
+                                      </Button>
+                                    </div>
+                                    <Input
+                                      aria-label={'Descrição da oferta ' + (index + 1)}
+                                      value={o.description}
+                                      onChange={(e) =>
+                                        patchOffer(index, {
+                                          description: e.target.value,
+                                          confirmed: false,
+                                        })
+                                      }
+                                    />
+                                    <div className="offer-body">
+                                      <div className="offer-images">
+                                        {o.assets.length ? (
+                                          o.assets.map((a) => (
+                                            <img
+                                              key={a.id}
+                                              src={'/api/assets/' + a.id}
+                                              alt={a.name}
+                                            />
+                                          ))
+                                        ) : (
+                                          <span>Imagem pendente</span>
+                                        )}
+                                      </div>
+                                      <div className="price-fields">
+                                        <label className="field">
+                                          <span>Preço R$</span>
+                                          <Input
+                                            aria-label={'Preço da oferta ' + (index + 1)}
+                                            key={o.id + 'price' + o.cents}
+                                            defaultValue={price(o.cents)}
+                                            onBlur={(e) =>
+                                              patchOffer(index, {
+                                                cents: parsePrice(e.target.value),
+                                              })
+                                            }
+                                          />
+                                        </label>
+                                        <TextField
+                                          label="Unidade"
+                                          value={o.unit}
+                                          onChange={(unit) => patchOffer(index, { unit })}
+                                        />
+                                      </div>
+                                    </div>
+                                    <div className="button-row">
+                                      <Button
+                                        variant="outline"
+                                        onClick={() => {
+                                          setPicker(index);
+                                          setQuery('');
+                                        }}
+                                      >
+                                        <Images /> Escolher imagens
+                                      </Button>
+                                      <Button
+                                        variant={o.confirmed ? 'secondary' : 'default'}
+                                        disabled={!o.assets.length || o.cents === null}
+                                        onClick={() =>
+                                          patchOffer(index, { confirmed: !o.confirmed })
+                                        }
+                                      >
+                                        <Check />
+                                        {o.confirmed ? 'Conferida' : 'Conferir'}
+                                      </Button>
+                                      {o.confirmed && o.productId && (
+                                        <Button
+                                          variant="ghost"
+                                          disabled={busy}
+                                          onClick={() => remember(index)}
+                                        >
+                                          Lembrar associação
+                                        </Button>
+                                      )}
+                                      <Button
+                                        variant="ghost"
+                                        onClick={() => {
+                                          setEdition({
+                                            ...edition,
+                                            offers: edition.offers.filter((_, i) => i !== index),
+                                          });
+                                          setPage(0);
+                                          setDirty(true);
+                                        }}
+                                      >
+                                        Remover oferta
+                                      </Button>
+                                    </div>
+                                  </article>
+                                );
+                              })}
+                            </div>
+                            <div className="button-row">
+                              <Button
+                                variant="outline"
+                                disabled={page === 0}
+                                onClick={() => setPage(page - 1)}
+                              >
+                                Anterior
+                              </Button>
+                              <span>
+                                Página {page + 1} de {chunks.length}
+                              </span>
+                              <Button
+                                variant="outline"
+                                disabled={page >= chunks.length - 1}
+                                onClick={() => setPage(page + 1)}
+                              >
+                                Próxima
+                              </Button>
+                            </div>
+                            <Button
+                              variant="outline"
+                              onClick={() => {
+                                setEdition({
+                                  ...edition,
+                                  offers: [
+                                    ...edition.offers,
+                                    {
+                                      id: uid(),
+                                      description: '',
+                                      original: '',
+                                      cents: null,
+                                      assets: [],
+                                      unit: 'CADA',
+                                      confirmed: false,
+                                    },
+                                  ],
+                                });
+                                setDirty(true);
+                              }}
+                            >
+                              Adicionar oferta
+                            </Button>
+                          </>
+                        )}
+                      </section>
+                      <section className="panel mold-preview sticky-preview">
+                        <div className="preview-title">
+                          <h2>{edition ? 'Prévia da página' : 'Molde da edição'}</h2>
+                          {currentMold && (
+                            <span className="tag">{currentMold.slots.length} espaços</span>
+                          )}
+                        </div>
+                        {!edition && (
+                          <MoldSelection
+                            molds={data?.molds || []}
+                            day={moldDay}
+                            capacity={capacity}
+                            value={selectedMold?.id || ''}
+                            onDay={(d) => {
+                              setMoldDay(d);
+                              setMoldId('');
+                            }}
+                            onCapacity={(c) => {
+                              setCapacity(c);
+                              setMoldId('');
+                            }}
+                            onSelect={setMoldId}
+                            onAdd={() => {
+                              setProfile(moldDay);
+                              setView('molds');
+                            }}
+                          />
+                        )}{' '}
+                        {currentMold ? (
+                          <CanvasPreview
+                            mold={currentMold}
+                            offers={currentOffers}
+                            validity={validity}
+                            onWarnings={onWarnings}
+                          />
+                        ) : (
+                          <div className="empty-state">
+                            Cadastre um molde para começar.
+                            <Button onClick={() => setView('molds')}>Ir para Moldes</Button>
+                          </div>
+                        )}
+                        {warnings.length > 0 && (
+                          <details className="notice">
+                            <summary>{warnings.length} observações de impressão</summary>
+                            {warnings.slice(0, 8).map((w) => (
+                              <p key={w}>{w}</p>
+                            ))}
+                          </details>
+                        )}
+                        {edition && (
+                          <>
+                            <div className="button-row">
+                              <Button onClick={() => saveEdition()} disabled={busy}>
+                                <Save /> Salvar encarte
+                              </Button>
+                              <Button
+                                variant="outline"
+                                onClick={() =>
+                                  setEditingMold({ mold: edition.mold, edition: true })
+                                }
+                              >
+                                <Settings2 /> Ajustar esta edição
+                              </Button>
+                            </div>
+                            <h2>Exportar</h2>
+                            <p className="small">
+                              PDF A4 vertical com margens. PNG/JPG em arquivos por página.
+                            </p>
+                            <div className="button-row">
+                              {(['png', 'jpg', 'pdf'] as const).map((format) => (
+                                <Button
+                                  key={format}
+                                  variant="outline"
+                                  disabled={busy || unresolved > 0 || !edition.offers.length}
+                                  onClick={() =>
+                                    run(async () => {
+                                      const ws = await exportEdition(
+                                        edition.mold,
+                                        edition.offers,
+                                        validity,
+                                        format,
+                                        (name || edition.name)
+                                          .replace(/[^\p{L}\p{N} _-]/gu, '')
+                                          .slice(0, 100) || 'encarte',
+                                      );
+                                      setWarnings(ws);
+                                      setStatus(
+                                        'Exportação concluída. Confira os arquivos baixados.',
+                                      );
+                                    })
+                                  }
+                                >
+                                  <Download /> {format.toUpperCase()}
+                                </Button>
+                              ))}
+                            </div>
+                            {unresolved > 0 && (
+                              <p className="small">
+                                Resolva as {unresolved} pendências para liberar a exportação.
+                              </p>
+                            )}
+                          </>
+                        )}
+                      </section>
+                    </div>
+                  )}
+                </>
+              )}
+              {view === 'molds' && !loading && (
+                <>
+                  <div className="toolbar">
+                    <label className="upload-label">
+                      Importar pasta de moldes
+                      <input
+                        type="file"
+                        multiple
+                        {...{ webkitdirectory: '' }}
+                        disabled={busy}
+                        onChange={(e) => {
+                          void importFolder(e.target.files, 'molds');
+                          e.target.value = '';
+                        }}
+                      />
+                    </label>
+                    <Button variant="outline" onClick={() => setView('new')}>
+                      Voltar à montagem
+                    </Button>
+                  </div>
+                  <MoldProfiles
+                    molds={data?.molds || []}
+                    day={profile}
+                    onDay={setProfile}
+                    busy={busy}
+                    onUpload={(file, day, n) =>
+                      void run(async () => {
+                        const bg = await upload(file);
+                        setEditingMold({
+                          mold: createVariant(bg, file.name.replace(/\.[^.]+$/, ''), day, n),
+                          edition: false,
+                        });
+                      })
+                    }
+                    onEdit={(mold) => setEditingMold({ mold, edition: false })}
+                    onMove={async (m) => {
+                      await saveMold(m);
+                      setStatus(
+                        'Molde movido para ' +
+                          (m.day === 'Sem dia fixo' ? 'Sem dia definido' : m.day) +
+                          '. Fundo e ajustes preservados.',
+                      );
+                    }}
+                    onArchive={(m) => void run(() => saveMold({ ...m, archived: !m.archived }))}
+                  />
+                </>
+              )}
+              {view === 'library' && !loading && (
+                <ProductLibrary
+                  key={productStatus}
+                  counts={productCounts}
+                  initialStatus={productStatus}
+                  busy={busy}
+                  revision={revision}
+                  onStatusChange={setProductStatus}
+                  onEdit={setEditingProduct}
+                  onNew={() => setEditingProduct('new')}
+                  onArchive={(p) =>
+                    void run(async () =>
+                      updateProduct(
+                        await save<Product>('products', { ...p, archived: !p.archived }),
+                      ),
+                    )
+                  }
+                  onChanged={(p, message, id) => {
+                    if (p) updateProduct(p);
+                    else {
+                      setData((d) =>
+                        d ? { ...d, products: d.products.filter((x) => x.id !== id) } : d,
+                      );
+                      setRevision((v) => v + 1);
+                    }
+                    setStatus(message);
+                  }}
+                  onImport={(files) => void importFolder(files, 'products')}
+                />
+              )}
+              {view === 'history' && !loading && (
+                <HistoryView
+                  revision={revision}
+                  onNew={newEdition}
+                  onOpen={(e) => {
+                    setEdition(structuredClone(e));
+                    setName(e.name);
+                    setValidity(e.validity);
+                    setText(e.original);
+                    setPage(0);
+                    setView('new');
+                    setDirty(false);
+                  }}
+                  onDuplicate={(e) => {
+                    setEdition({ ...structuredClone(e), id: uid(), version: 0 });
+                    setName(e.name + ' — cópia');
+                    setValidity('');
+                    setText(e.original);
+                    setPage(0);
+                    setView('new');
+                    setDirty(true);
+                  }}
+                  onChanged={(message) => {
+                    setRevision((v) => v + 1);
+                    setStatus(message);
+                  }}
+                />
+              )}
+            </>
+          )}
+        </main>
+      </SidebarProvider>
+      <AlertDialog open={discard} onOpenChange={setDiscard}>
+        <AlertDialogContent>
+          <AlertDialogTitle>Começar outro encarte?</AlertDialogTitle>
+          <AlertDialogDescription>
+            As alterações ainda não salvas serão descartadas. Você pode voltar e salvar a edição
+            primeiro.
+          </AlertDialogDescription>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Continuar editando</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                setDiscard(false);
+                newEdition();
+              }}
+            >
+              Descartar e começar
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+      {editingProduct && (
+        <ProductEditor
+          initial={editingProduct === 'new' ? undefined : editingProduct}
+          useForOffer={Boolean(productOrigin)}
+          onClose={() => {
+            setEditingProduct(null);
+            setProductOrigin(null);
+          }}
+          onSaved={productSaved}
+          onSavedNext={() => {
+            const next = products.find(
+              (p) =>
+                !p.archived &&
+                !p.assets.length &&
+                p.id !== (editingProduct === 'new' ? '' : editingProduct.id),
+            );
+            setProductOrigin(null);
+            setEditingProduct(next || null);
+            if (!next) setStatus('Todos os produtos pendentes foram revisados.');
+          }}
+        />
+      )}
+      {picker !== null && edition && (
+        <Dialog open onOpenChange={(v) => !v && setPicker(null)}>
+          <DialogContent className="max-w-2xl">
+            <DialogTitle>Imagens da oferta {picker + 1}</DialogTitle>
+            <DialogDescription>
+              {edition.offers[picker].description}. Confira marca e embalagem antes de confirmar.
+            </DialogDescription>
+            <div className="asset-row">
+              {edition.offers[picker].assets.map((a) => (
+                <div key={a.id}>
+                  <img src={'/api/assets/' + a.id} alt={a.name} />
+                  <Button
+                    variant="ghost"
+                    onClick={() =>
+                      patchOffer(picker, {
+                        assets: edition.offers[picker].assets.filter((x) => x.id !== a.id),
+                        confirmed: false,
+                      })
+                    }
+                  >
+                    Remover
+                  </Button>
+                </div>
+              ))}
+            </div>
+            <Command shouldFilter={false}>
+              <CommandInput
+                placeholder="Buscar em toda a biblioteca…"
+                value={query}
+                onValueChange={setQuery}
+              />
+              <CommandList>
+                <CommandEmpty>
+                  Nenhum produto encontrado. Cadastre a imagem na biblioteca.
+                </CommandEmpty>
+                {candidates.slice(0, 40).map((p) => (
+                  <CommandItem
+                    key={p.id}
+                    value={p.id}
+                    onSelect={() => pick(p)}
+                    className="candidate"
+                  >
+                    <img src={'/api/assets/' + p.assets[0]?.id} alt="" />
+                    <span>
+                      {p.name}
+                      <small>{p.pack}</small>
+                    </span>
+                    <Button
+                      variant="outline"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        pick(p, true);
+                      }}
+                    >
+                      Adicionar
+                    </Button>
+                  </CommandItem>
+                ))}
+              </CommandList>
+            </Command>
+            <Button variant="outline" onClick={() => createForOffer(edition.offers[picker].id)}>
+              Cadastrar produto com nova imagem
+            </Button>
+          </DialogContent>
+        </Dialog>
+      )}
+    </div>
+  );
 }
-
-
-

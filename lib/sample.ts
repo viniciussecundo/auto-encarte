@@ -1,4 +1,4 @@
-export const sample=`🛒 PROMOÇÃO FIM DE SEMANA
+export const sample = `🛒 PROMOÇÃO FIM DE SEMANA
 1. Arroz Tio José 5kg — R$ 15,95
 2. Feijão preto Tio Lano kg — R$ 4,99
 3. Espaguete Galo kg — R$ 5,99

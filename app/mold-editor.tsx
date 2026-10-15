@@ -1,30 +1,470 @@
 'use client';
-import {useMemo,useState} from 'react';
-import {Button} from '@/components/ui/button';
-import {Input} from '@/components/ui/input';
-import {Choice,TextField} from './fields';
-import CanvasPreview,{type Selection} from './canvas-preview';
-import {days,grid,moldProblems,slotColors,uid,type Box,type Mold,type Offer,type Product,type SlotColors} from '@/lib/encarte';
-const boxKeys=['x','y','w','h'] as const;
-const labels={x:'Esquerda %',y:'Topo %',w:'Largura %',h:'Altura %'};
-export default function MoldEditor({initial,products,onSave,onClose,edition=false}:{initial:Mold;products:Product[];onSave:(m:Mold)=>Promise<void>;onClose:()=>void;edition?:boolean}){
- const [m,setM]=useState<Mold>(structuredClone(initial)),[selection,setSelection]=useState<Selection>({index:0,part:'slot'}),[rows,setRows]=useState(new Set(initial.slots.map(s=>Math.round(s.y*10000))).size),[cols,setCols]=useState(new Set(initial.slots.map(s=>Math.round(s.x*10000))).size),[area,setArea]=useState<Box>({x:.015,y:.09,w:.97,h:.89}),[busy,setBusy]=useState(false),[error,setError]=useState(''),[zoom,setZoom]=useState(100);
- const [selected,setSelected]=useState<string[]>([initial.slots[0]?.id].filter(Boolean));
- const keptIds=selected.filter(id=>m.slots.some(s=>s.id===id));
- const activeIds=keptIds.length?keptIds:[m.slots[selection.index]?.id].filter(Boolean);
- function select(s:Selection){setSelection(s);if(!activeIds.includes(m.slots[s.index]?.id))setSelected([m.slots[s.index]?.id].filter(Boolean))}
- function toggle(id:string,index:number){if(activeIds.includes(id)){const remaining=activeIds.filter(x=>x!==id);if(!remaining.length)return;setSelected(remaining);if(selection.index===index)setSelection({...selection,index:m.slots.findIndex(s=>s.id===remaining[0])})}else{setSelected([...activeIds,id]);setSelection({...selection,index})}}
- const sample=useMemo<Offer[]>(()=>m.slots.map((_,i)=>({id:String(i),original:'',description:products[i%Math.max(products.length,1)]?.name||'PRODUTO DE EXEMPLO',cents:1598,unit:'CADA',assets:products[i%Math.max(products.length,1)]?.assets||[],confirmed:true})),[products,m.slots]);
- const box=selection.part==='validity'?m.validity:selection.part==='slot'?m.slots[selection.index]:m.slots[selection.index]?.[selection.part];
- function updateBox(next:Box){setError('');const n=structuredClone(m);if(selection.part==='validity'){n.validity=next;setM(n);return}const origin=m.slots[selection.index];if(!origin)return;const ids=activeIds.includes(origin.id)?activeIds:[origin.id];for(const slot of n.slots){if(!ids.includes(slot.id))continue;if(selection.part==='slot'){for(const k of boxKeys)slot[k]+=next[k]-origin[k]}else slot[selection.part]={...next};const v=selection.part==='slot'?slot:slot[selection.part];if(v.x<0||v.y<0||v.w<=0||v.h<=0||v.x+v.w>1.001||v.y+v.h>1.001){setError('O ajuste ultrapassa os limites de um dos espaços selecionados. Reduza o deslocamento ou tamanho.');return}}setM(n)}
- function canvasChange(next:Mold){const slot=next.slots[selection.index];updateBox(selection.part==='validity'?next.validity:selection.part==='slot'?slot:slot[selection.part])}
- const boxInputs=(b:Box,change:(v:Box)=>void)=><div className="four-fields">{boxKeys.map(k=><label key={k} className="field"><span>{labels[k]}</span><Input type="number" min={0} max={100} step={.1} value={Math.round(b[k]*10000)/100} onChange={e=>change({...b,[k]:Number(e.target.value)/100})}/></label>)}</div>;
- const colorKeys=[['text','Descrição'],['priceBg','Fundo do preço'],['priceText','Texto do preço']] as const;
- const referenceSlot=m.slots.find(s=>activeIds.includes(s.id))||m.slots[selection.index];
- const selectedColors=referenceSlot?slotColors(m,referenceSlot):{text:m.style.text,priceBg:m.style.priceBg,priceText:m.style.priceText};
- const hasColorOverrides=m.slots.some(s=>activeIds.includes(s.id)&&s.colors&&Object.keys(s.colors).length);
- function applySlotColor(key:keyof SlotColors,value:string){setM({...m,slots:m.slots.map(s=>activeIds.includes(s.id)?{...s,colors:{...s.colors,[key]:value}}:s)})}
- function resetSlotColors(){setM({...m,slots:m.slots.map(s=>activeIds.includes(s.id)?{...s,colors:undefined}:s)})}
- async function submit(copy=false){setError('');const errors=moldProblems(m);if(errors.length){setError(errors.join(' '));return}setBusy(true);try{await onSave(copy?{...m,id:uid(),version:0,name:m.name+' — cópia'}:m);onClose()}catch(e){setError((e as Error).message)}finally{setBusy(false)}}
- return <div><div className="page-title"><div><p className="eyebrow">{edition?'AJUSTE DA EDIÇÃO':'CONFIGURAÇÃO DO MOLDE'}</p><h1>{m.name}</h1><p>{edition?'Esses ajustes ficam somente neste encarte.':'Os espaços e estilos serão reutilizados nas próximas montagens.'}</p></div><Button variant="outline" onClick={onClose}>Voltar</Button></div><div className="editor-grid"><section className="panel editor-controls"><TextField label="Nome" value={m.name} onChange={name=>setM({...m,name})}/><Choice label="Dia da semana" value={m.day} onChange={day=>setM({...m,day})} options={days.map(x=>({value:x,label:x==='Sem dia fixo'?'Sem dia definido':x}))}/><details><summary>Gerar ou substituir grade</summary><p className="small">Substitui os espaços atuais. As divisórias desenhadas no fundo não mudam.</p><div className="two-fields"><label className="field">Linhas<Input type="number" value={rows} min={1} max={20} onChange={e=>setRows(Number(e.target.value))}/></label><label className="field">Colunas<Input type="number" value={cols} min={1} max={10} onChange={e=>setCols(Number(e.target.value))}/></label></div>{boxInputs(area,setArea)}<Button variant="outline" onClick={()=>{if(!Number.isInteger(rows)||!Number.isInteger(cols)||rows<1||cols<1||rows*cols>100){setError('Use de 1 a 100 espaços.');return}setM({...m,slots:grid(rows,cols,area)});setSelected([]);setSelection({index:0,part:'slot'})}}>Aplicar grade</Button></details><p className="eyebrow control-section">ESPAÇOS</p><h2>Espaços de preenchimento</h2><p className="small">Marque os espaços que deseja configurar juntos. O espaço ativo serve de referência.</p><div className="button-row"><Button variant="outline" onClick={()=>setSelected(m.slots.map(s=>s.id))}>Selecionar todos</Button><Button variant="outline" onClick={()=>setSelected([m.slots[selection.index].id])}>Somente o ativo</Button></div><div className="slot-checks">{m.slots.map((s,i)=><label key={s.id} className={s.colors?'customized':''}><input type="checkbox" checked={activeIds.includes(s.id)} onChange={()=>toggle(s.id,i)}/> {i+1}{s.colors&&<span title="Cores personalizadas">●</span>}</label>)}</div><p className="small">{activeIds.length} espaços selecionados</p><Choice label="Espaço" value={String(selection.index)} onChange={v=>select({...selection,index:Number(v)})} options={m.slots.map((s,i)=>({value:String(i),label:'Espaço '+(i+1)}))}/><Choice label="Área para ajustar" value={selection.part} onChange={v=>setSelection({...selection,part:v as Selection['part']})} options={[['slot','Espaço inteiro'],['image','Imagem'],['description','Descrição'],['price','Preço'],['validity','Validade no cabeçalho']].map(([value,label])=>({value,label}))}/>{box&&boxInputs(box,updateBox)}<p className="small">Arraste a área azul ou seus cantos na prévia. Imagem, descrição e preço usam medidas relativas ao espaço.</p><div className="button-row"><Button variant="outline" onClick={()=>{const s=grid(1,1,{x:.05,y:.2,w:.2,h:.15})[0];setM({...m,slots:[...m.slots,s]});setSelected([s.id]);setSelection({index:m.slots.length,part:'slot'})}}>Adicionar espaço</Button><Button variant="outline" disabled={m.slots.length<=1} onClick={()=>{setM({...m,slots:m.slots.filter((_,i)=>i!==selection.index)});setSelection({index:0,part:'slot'})}}>Remover</Button><Button variant="outline" disabled={selection.index===0} onClick={()=>{const n=[...m.slots];[n[selection.index-1],n[selection.index]]=[n[selection.index],n[selection.index-1]];setM({...m,slots:n});setSelection({...selection,index:selection.index-1})}}>Antecipar na ordem</Button></div>{selection.part!=='slot'&&selection.part!=='validity'&&box&&<Button variant="outline" onClick={()=>setM({...m,slots:m.slots.map(s=>activeIds.includes(s.id)?({...s,[selection.part]:{...box}}):s)})}>Aplicar esta área nos selecionados</Button>}<p className="small">Ao ajustar o espaço inteiro, os selecionados se deslocam juntos. Imagem, descrição e preço recebem as mesmas medidas relativas. Salve para manter os ajustes.</p><p className="eyebrow control-section">CORES POR ESPAÇO</p><h2>Cores dos espaços selecionados</h2><p className="small">As cores abaixo serão aplicadas somente aos {activeIds.length} espaços selecionados. As demais células continuam usando as cores gerais do molde.</p><div className="three-fields">{colorKeys.map(([key,label])=><TextField key={key} label={label} type="color" value={selectedColors[key]} onChange={value=>applySlotColor(key,value)}/>)}</div><Button variant="outline" disabled={!hasColorOverrides} onClick={resetSlotColors}>Restaurar cores gerais nos selecionados</Button><p className="eyebrow control-section">ESTILO GERAL</p><h2>Estilo de todo o molde</h2><Choice label="Fonte" value={m.style.font} onChange={font=>setM({...m,style:{...m.style,font}})} options={['Arial','Verdana','Georgia'].map(x=>({value:x,label:x}))}/><TextField label="Tamanho da descrição (base de 1.000 px)" value={String(m.style.size)} type="number" onChange={v=>setM({...m,style:{...m.style,size:Number(v)}})}/><div className="two-fields">{([['text','Texto'],['priceBg','Fundo do preço'],['priceText','Texto do preço'],['validityColor','Validade']] as const).map(([k,label])=><TextField key={k} label={label} type="color" value={m.style[k]} onChange={v=>setM({...m,style:{...m.style,[k]:v}})}/>)}</div>{error&&<p role="alert" className="notice">{error}</p>}<div className="button-row editor-actions"><Button variant="ghost" disabled={busy} onClick={onClose}>Cancelar</Button><Button disabled={busy} onClick={()=>submit()}>{busy?'Salvando…':edition?'Aplicar à edição':'Salvar molde'}</Button>{error.includes('outro computador')&&<Button variant="outline" onClick={()=>submit(true)}>Salvar cópia</Button>}</div></section><section className="panel sticky-preview"><div className="preview-title"><strong>Prévia de configuração</strong><span className="tag">{m.slots.length} espaços</span></div><div className="editor-zoom"><label className="field"><span>Zoom {zoom}%</span><Input type="range" min={60} max={160} step={10} value={zoom} onChange={e=>setZoom(Number(e.target.value))}/></label><Button variant="outline" onClick={()=>setZoom(100)}>100%</Button></div><div className="zoom-viewport"><div style={{width:zoom+'%'}}><CanvasPreview mold={m} offers={sample} validity="10 A 12/09/2026" selection={selection} selectedIds={activeIds} onSelect={select} onChange={canvasChange}/></div></div></section></div></div>
+import { useMemo, useState } from 'react';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Choice, TextField } from './fields';
+import CanvasPreview, { type Selection } from './canvas-preview';
+import {
+  days,
+  grid,
+  moldProblems,
+  slotColors,
+  uid,
+  type Box,
+  type Mold,
+  type Offer,
+  type Product,
+  type SlotColors,
+} from '@/lib/encarte';
+const boxKeys = ['x', 'y', 'w', 'h'] as const;
+const labels = { x: 'Esquerda %', y: 'Topo %', w: 'Largura %', h: 'Altura %' };
+export default function MoldEditor({
+  initial,
+  products,
+  onSave,
+  onClose,
+  edition = false,
+}: {
+  initial: Mold;
+  products: Product[];
+  onSave: (m: Mold) => Promise<void>;
+  onClose: () => void;
+  edition?: boolean;
+}) {
+  const [m, setM] = useState<Mold>(structuredClone(initial)),
+    [selection, setSelection] = useState<Selection>({ index: 0, part: 'slot' }),
+    [rows, setRows] = useState(new Set(initial.slots.map((s) => Math.round(s.y * 10000))).size),
+    [cols, setCols] = useState(new Set(initial.slots.map((s) => Math.round(s.x * 10000))).size),
+    [area, setArea] = useState<Box>({ x: 0.015, y: 0.09, w: 0.97, h: 0.89 }),
+    [busy, setBusy] = useState(false),
+    [error, setError] = useState(''),
+    [zoom, setZoom] = useState(100);
+  const [selected, setSelected] = useState<string[]>([initial.slots[0]?.id].filter(Boolean));
+  const keptIds = selected.filter((id) => m.slots.some((s) => s.id === id));
+  const activeIds = keptIds.length ? keptIds : [m.slots[selection.index]?.id].filter(Boolean);
+  function select(s: Selection) {
+    setSelection(s);
+    if (!activeIds.includes(m.slots[s.index]?.id))
+      setSelected([m.slots[s.index]?.id].filter(Boolean));
+  }
+  function toggle(id: string, index: number) {
+    if (activeIds.includes(id)) {
+      const remaining = activeIds.filter((x) => x !== id);
+      if (!remaining.length) return;
+      setSelected(remaining);
+      if (selection.index === index)
+        setSelection({ ...selection, index: m.slots.findIndex((s) => s.id === remaining[0]) });
+    } else {
+      setSelected([...activeIds, id]);
+      setSelection({ ...selection, index });
+    }
+  }
+  const sample = useMemo<Offer[]>(
+    () =>
+      m.slots.map((_, i) => ({
+        id: String(i),
+        original: '',
+        description: products[i % Math.max(products.length, 1)]?.name || 'PRODUTO DE EXEMPLO',
+        cents: 1598,
+        unit: 'CADA',
+        assets: products[i % Math.max(products.length, 1)]?.assets || [],
+        confirmed: true,
+      })),
+    [products, m.slots],
+  );
+  const box =
+    selection.part === 'validity'
+      ? m.validity
+      : selection.part === 'slot'
+        ? m.slots[selection.index]
+        : m.slots[selection.index]?.[selection.part];
+  function updateBox(next: Box) {
+    setError('');
+    const n = structuredClone(m);
+    if (selection.part === 'validity') {
+      n.validity = next;
+      setM(n);
+      return;
+    }
+    const origin = m.slots[selection.index];
+    if (!origin) return;
+    const ids = activeIds.includes(origin.id) ? activeIds : [origin.id];
+    for (const slot of n.slots) {
+      if (!ids.includes(slot.id)) continue;
+      if (selection.part === 'slot') {
+        for (const k of boxKeys) slot[k] += next[k] - origin[k];
+      } else slot[selection.part] = { ...next };
+      const v = selection.part === 'slot' ? slot : slot[selection.part];
+      if (v.x < 0 || v.y < 0 || v.w <= 0 || v.h <= 0 || v.x + v.w > 1.001 || v.y + v.h > 1.001) {
+        setError(
+          'O ajuste ultrapassa os limites de um dos espaços selecionados. Reduza o deslocamento ou tamanho.',
+        );
+        return;
+      }
+    }
+    setM(n);
+  }
+  function canvasChange(next: Mold) {
+    const slot = next.slots[selection.index];
+    updateBox(
+      selection.part === 'validity'
+        ? next.validity
+        : selection.part === 'slot'
+          ? slot
+          : slot[selection.part],
+    );
+  }
+  const boxInputs = (b: Box, change: (v: Box) => void) => (
+    <div className="four-fields">
+      {boxKeys.map((k) => (
+        <label key={k} className="field">
+          <span>{labels[k]}</span>
+          <Input
+            type="number"
+            min={0}
+            max={100}
+            step={0.1}
+            value={Math.round(b[k] * 10000) / 100}
+            onChange={(e) => change({ ...b, [k]: Number(e.target.value) / 100 })}
+          />
+        </label>
+      ))}
+    </div>
+  );
+  const colorKeys = [
+    ['text', 'Descrição'],
+    ['priceBg', 'Fundo do preço'],
+    ['priceText', 'Texto do preço'],
+  ] as const;
+  const referenceSlot = m.slots.find((s) => activeIds.includes(s.id)) || m.slots[selection.index];
+  const selectedColors = referenceSlot
+    ? slotColors(m, referenceSlot)
+    : { text: m.style.text, priceBg: m.style.priceBg, priceText: m.style.priceText };
+  const hasColorOverrides = m.slots.some(
+    (s) => activeIds.includes(s.id) && s.colors && Object.keys(s.colors).length,
+  );
+  function applySlotColor(key: keyof SlotColors, value: string) {
+    setM({
+      ...m,
+      slots: m.slots.map((s) =>
+        activeIds.includes(s.id) ? { ...s, colors: { ...s.colors, [key]: value } } : s,
+      ),
+    });
+  }
+  function resetSlotColors() {
+    setM({
+      ...m,
+      slots: m.slots.map((s) => (activeIds.includes(s.id) ? { ...s, colors: undefined } : s)),
+    });
+  }
+  async function submit(copy = false) {
+    setError('');
+    const errors = moldProblems(m);
+    if (errors.length) {
+      setError(errors.join(' '));
+      return;
+    }
+    setBusy(true);
+    try {
+      await onSave(copy ? { ...m, id: uid(), version: 0, name: m.name + ' — cópia' } : m);
+      onClose();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div>
+      <div className="page-title">
+        <div>
+          <p className="eyebrow">{edition ? 'AJUSTE DA EDIÇÃO' : 'CONFIGURAÇÃO DO MOLDE'}</p>
+          <h1>{m.name}</h1>
+          <p>
+            {edition
+              ? 'Esses ajustes ficam somente neste encarte.'
+              : 'Os espaços e estilos serão reutilizados nas próximas montagens.'}
+          </p>
+        </div>
+        <Button variant="outline" onClick={onClose}>
+          Voltar
+        </Button>
+      </div>
+      <div className="editor-grid">
+        <section className="panel editor-controls">
+          <TextField label="Nome" value={m.name} onChange={(name) => setM({ ...m, name })} />
+          <Choice
+            label="Dia da semana"
+            value={m.day}
+            onChange={(day) => setM({ ...m, day })}
+            options={days.map((x) => ({
+              value: x,
+              label: x === 'Sem dia fixo' ? 'Sem dia definido' : x,
+            }))}
+          />
+          <details>
+            <summary>Gerar ou substituir grade</summary>
+            <p className="small">
+              Substitui os espaços atuais. As divisórias desenhadas no fundo não mudam.
+            </p>
+            <div className="two-fields">
+              <label className="field">
+                Linhas
+                <Input
+                  type="number"
+                  value={rows}
+                  min={1}
+                  max={20}
+                  onChange={(e) => setRows(Number(e.target.value))}
+                />
+              </label>
+              <label className="field">
+                Colunas
+                <Input
+                  type="number"
+                  value={cols}
+                  min={1}
+                  max={10}
+                  onChange={(e) => setCols(Number(e.target.value))}
+                />
+              </label>
+            </div>
+            {boxInputs(area, setArea)}
+            <Button
+              variant="outline"
+              onClick={() => {
+                if (
+                  !Number.isInteger(rows) ||
+                  !Number.isInteger(cols) ||
+                  rows < 1 ||
+                  cols < 1 ||
+                  rows * cols > 100
+                ) {
+                  setError('Use de 1 a 100 espaços.');
+                  return;
+                }
+                setM({ ...m, slots: grid(rows, cols, area) });
+                setSelected([]);
+                setSelection({ index: 0, part: 'slot' });
+              }}
+            >
+              Aplicar grade
+            </Button>
+          </details>
+          <p className="eyebrow control-section">ESPAÇOS</p>
+          <h2>Espaços de preenchimento</h2>
+          <p className="small">
+            Marque os espaços que deseja configurar juntos. O espaço ativo serve de referência.
+          </p>
+          <div className="button-row">
+            <Button variant="outline" onClick={() => setSelected(m.slots.map((s) => s.id))}>
+              Selecionar todos
+            </Button>
+            <Button variant="outline" onClick={() => setSelected([m.slots[selection.index].id])}>
+              Somente o ativo
+            </Button>
+          </div>
+          <div className="slot-checks">
+            {m.slots.map((s, i) => (
+              <label key={s.id} className={s.colors ? 'customized' : ''}>
+                <input
+                  type="checkbox"
+                  checked={activeIds.includes(s.id)}
+                  onChange={() => toggle(s.id, i)}
+                />{' '}
+                {i + 1}
+                {s.colors && <span title="Cores personalizadas">●</span>}
+              </label>
+            ))}
+          </div>
+          <p className="small">{activeIds.length} espaços selecionados</p>
+          <Choice
+            label="Espaço"
+            value={String(selection.index)}
+            onChange={(v) => select({ ...selection, index: Number(v) })}
+            options={m.slots.map((s, i) => ({ value: String(i), label: 'Espaço ' + (i + 1) }))}
+          />
+          <Choice
+            label="Área para ajustar"
+            value={selection.part}
+            onChange={(v) => setSelection({ ...selection, part: v as Selection['part'] })}
+            options={[
+              ['slot', 'Espaço inteiro'],
+              ['image', 'Imagem'],
+              ['description', 'Descrição'],
+              ['price', 'Preço'],
+              ['validity', 'Validade no cabeçalho'],
+            ].map(([value, label]) => ({ value, label }))}
+          />
+          {box && boxInputs(box, updateBox)}
+          <p className="small">
+            Arraste a área azul ou seus cantos na prévia. Imagem, descrição e preço usam medidas
+            relativas ao espaço.
+          </p>
+          <div className="button-row">
+            <Button
+              variant="outline"
+              onClick={() => {
+                const s = grid(1, 1, { x: 0.05, y: 0.2, w: 0.2, h: 0.15 })[0];
+                setM({ ...m, slots: [...m.slots, s] });
+                setSelected([s.id]);
+                setSelection({ index: m.slots.length, part: 'slot' });
+              }}
+            >
+              Adicionar espaço
+            </Button>
+            <Button
+              variant="outline"
+              disabled={m.slots.length <= 1}
+              onClick={() => {
+                setM({ ...m, slots: m.slots.filter((_, i) => i !== selection.index) });
+                setSelection({ index: 0, part: 'slot' });
+              }}
+            >
+              Remover
+            </Button>
+            <Button
+              variant="outline"
+              disabled={selection.index === 0}
+              onClick={() => {
+                const n = [...m.slots];
+                [n[selection.index - 1], n[selection.index]] = [
+                  n[selection.index],
+                  n[selection.index - 1],
+                ];
+                setM({ ...m, slots: n });
+                setSelection({ ...selection, index: selection.index - 1 });
+              }}
+            >
+              Antecipar na ordem
+            </Button>
+          </div>
+          {selection.part !== 'slot' && selection.part !== 'validity' && box && (
+            <Button
+              variant="outline"
+              onClick={() =>
+                setM({
+                  ...m,
+                  slots: m.slots.map((s) =>
+                    activeIds.includes(s.id) ? { ...s, [selection.part]: { ...box } } : s,
+                  ),
+                })
+              }
+            >
+              Aplicar esta área nos selecionados
+            </Button>
+          )}
+          <p className="small">
+            Ao ajustar o espaço inteiro, os selecionados se deslocam juntos. Imagem, descrição e
+            preço recebem as mesmas medidas relativas. Salve para manter os ajustes.
+          </p>
+          <p className="eyebrow control-section">CORES POR ESPAÇO</p>
+          <h2>Cores dos espaços selecionados</h2>
+          <p className="small">
+            As cores abaixo serão aplicadas somente aos {activeIds.length} espaços selecionados. As
+            demais células continuam usando as cores gerais do molde.
+          </p>
+          <div className="three-fields">
+            {colorKeys.map(([key, label]) => (
+              <TextField
+                key={key}
+                label={label}
+                type="color"
+                value={selectedColors[key]}
+                onChange={(value) => applySlotColor(key, value)}
+              />
+            ))}
+          </div>
+          <Button variant="outline" disabled={!hasColorOverrides} onClick={resetSlotColors}>
+            Restaurar cores gerais nos selecionados
+          </Button>
+          <p className="eyebrow control-section">ESTILO GERAL</p>
+          <h2>Estilo de todo o molde</h2>
+          <Choice
+            label="Fonte"
+            value={m.style.font}
+            onChange={(font) => setM({ ...m, style: { ...m.style, font } })}
+            options={['Arial', 'Verdana', 'Georgia'].map((x) => ({ value: x, label: x }))}
+          />
+          <TextField
+            label="Tamanho da descrição (base de 1.000 px)"
+            value={String(m.style.size)}
+            type="number"
+            onChange={(v) => setM({ ...m, style: { ...m.style, size: Number(v) } })}
+          />
+          <div className="two-fields">
+            {(
+              [
+                ['text', 'Texto'],
+                ['priceBg', 'Fundo do preço'],
+                ['priceText', 'Texto do preço'],
+                ['validityColor', 'Validade'],
+              ] as const
+            ).map(([k, label]) => (
+              <TextField
+                key={k}
+                label={label}
+                type="color"
+                value={m.style[k]}
+                onChange={(v) => setM({ ...m, style: { ...m.style, [k]: v } })}
+              />
+            ))}
+          </div>
+          {error && (
+            <p role="alert" className="notice">
+              {error}
+            </p>
+          )}
+          <div className="button-row editor-actions">
+            <Button variant="ghost" disabled={busy} onClick={onClose}>
+              Cancelar
+            </Button>
+            <Button disabled={busy} onClick={() => submit()}>
+              {busy ? 'Salvando…' : edition ? 'Aplicar à edição' : 'Salvar molde'}
+            </Button>
+            {error.includes('outro computador') && (
+              <Button variant="outline" onClick={() => submit(true)}>
+                Salvar cópia
+              </Button>
+            )}
+          </div>
+        </section>
+        <section className="panel sticky-preview">
+          <div className="preview-title">
+            <strong>Prévia de configuração</strong>
+            <span className="tag">{m.slots.length} espaços</span>
+          </div>
+          <div className="editor-zoom">
+            <label className="field">
+              <span>Zoom {zoom}%</span>
+              <Input
+                type="range"
+                min={60}
+                max={160}
+                step={10}
+                value={zoom}
+                onChange={(e) => setZoom(Number(e.target.value))}
+              />
+            </label>
+            <Button variant="outline" onClick={() => setZoom(100)}>
+              100%
+            </Button>
+          </div>
+          <div className="zoom-viewport">
+            <div style={{ width: zoom + '%' }}>
+              <CanvasPreview
+                mold={m}
+                offers={sample}
+                validity="10 A 12/09/2026"
+                selection={selection}
+                selectedIds={activeIds}
+                onSelect={select}
+                onChange={canvasChange}
+              />
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+  );
 }

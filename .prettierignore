@@ -1,0 +1,13 @@
+node_modules
+dist
+.next
+.vinext
+.wrangler
+package-lock.json
+components/ui
+hooks/use-mobile.ts
+vendor
+drizzle/meta
+build
+public
+*.md

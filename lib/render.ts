@@ -1,30 +1,227 @@
-import {slotColors,type Mold,type Offer,type Box,type Slot} from './encarte';
-const cache=new Map<string,Promise<HTMLImageElement>>();
-export function loadImage(id:string){if(!cache.has(id))cache.set(id,new Promise((resolve,reject)=>{const im=new Image();im.onload=()=>resolve(im);im.onerror=()=>{cache.delete(id);reject(Error('Não foi possível carregar a imagem. Reabra a prévia ou confira a biblioteca.'))};im.src='/api/assets/'+encodeURIComponent(id)}));return cache.get(id)!}
-export function absolute(slot:Slot,box:Box,W:number,H:number){return {x:(slot.x+box.x*slot.w)*W,y:(slot.y+box.y*slot.h)*H,w:box.w*slot.w*W,h:box.h*slot.h*H}}
-export async function compose(container:HTMLDivElement,m:Mold,offers:Offer[],validity:string){
- const K=(await import('konva')).default;const W=m.background.width,H=m.background.height;const stage=new K.Stage({container,width:W,height:H});const layer=new K.Layer();stage.add(layer);const warnings:string[]=[];
- try{
- layer.add(new K.Rect({width:W,height:H,fill:'white'}));layer.add(new K.Image({image:await loadImage(m.background.id),width:W,height:H}));
- const fitText=(text:string,b:Box,size:number,color:string,align='left')=>{const t=new K.Text({x:b.x,y:b.y,width:b.w,text,fontSize:size,fontFamily:m.style.font,fontStyle:'bold',fill:color,lineHeight:1.05,align});while(t.height()>b.h&&t.fontSize()>size*.65)t.fontSize(t.fontSize()-1);if(t.height()>b.h+.5)warnings.push('Texto não cabe: '+text.slice(0,50));t.height(b.h);t.ellipsis(true);layer.add(t);return t};
- if(validity.trim())fitText('OFERTAS VÁLIDAS '+validity.toUpperCase(),{x:m.validity.x*W,y:m.validity.y*H,w:m.validity.w*W,h:m.validity.h*H},W*.017,m.style.validityColor,'center');
- for(let i=0;i<Math.min(m.slots.length,offers.length);i++){
- const s=m.slots[i],o=offers[i],colors=slotColors(m,s);const imbox=absolute(s,s.image,W,H);
- if(!o.assets.length){layer.add(new K.Rect({x:imbox.x,y:imbox.y,width:imbox.w,height:imbox.h,fill:'#fff4de',stroke:'#ddaa40',dash:[8,6]}));fitText('IMAGEM PENDENTE',imbox,W*.013,'#946019','center')}
- for(let j=0;j<o.assets.length;j++){const img=await loadImage(o.assets[j].id);const part=imbox.w/o.assets.length;const ratio=Math.min(part/img.width,imbox.h/img.height);const width=img.width*ratio,height=img.height*ratio;layer.add(new K.Image({image:img,x:imbox.x+j*part+(part-width)/2,y:imbox.y+(imbox.h-height)/2,width,height}));const printWidthMm=width/W*Math.min(200,287*W/H);if(printWidthMm>0&&img.width/(printWidthMm/25.4)<150)warnings.push('Baixa resolução: '+o.description)}
- fitText(o.description.toUpperCase(),absolute(s,s.description,W,H),m.style.size*W/1000,colors.text);
- const p=absolute(s,s.price,W,H);layer.add(new K.Rect({x:p.x,y:p.y,width:p.w,height:p.h,fill:colors.priceBg,cornerRadius:p.h*.38}));
- const main=o.cents===null?'?':String(Math.floor(o.cents/100)),dec=o.cents===null?'??':String(o.cents%100).padStart(2,'0');
- fitText('R$',{x:p.x+p.w*.035,y:p.y+p.h*.4,w:p.w*.12,h:p.h*.35},p.h*.2,colors.priceText);
- const mainSize=Math.min(p.h*.92,p.w*.48/(main.length*.62));fitText(main,{x:p.x+p.w*.16,y:p.y+p.h*.03,w:p.w*.49,h:p.h*.94},mainSize,colors.priceText,'right');
- fitText(','+dec,{x:p.x+p.w*.65,y:p.y+p.h*.08,w:p.w*.33,h:p.h*.49},p.h*.46,colors.priceText);
- fitText(o.unit,{x:p.x+p.w*.61,y:p.y+p.h*.6,w:p.w*.36,h:p.h*.32},p.h*.23,colors.priceText,'center');
- }
- layer.draw();return {stage,layer,K,warnings:[...new Set(warnings)]};
- }catch(e){stage.destroy();throw e}
+import { slotColors, type Mold, type Offer, type Box, type Slot } from './encarte';
+const cache = new Map<string, Promise<HTMLImageElement>>();
+export function loadImage(id: string) {
+  if (!cache.has(id))
+    cache.set(
+      id,
+      new Promise((resolve, reject) => {
+        const im = new Image();
+        im.onload = () => resolve(im);
+        im.onerror = () => {
+          cache.delete(id);
+          reject(
+            Error('Não foi possível carregar a imagem. Reabra a prévia ou confira a biblioteca.'),
+          );
+        };
+        im.src = '/api/assets/' + encodeURIComponent(id);
+      }),
+    );
+  return cache.get(id)!;
 }
-export async function exportEdition(m:Mold,offers:Offer[],validity:string,format:'png'|'jpg'|'pdf',name:string){
- const {pages,pending,moldProblems}=await import('./encarte');if(offers.some(pending)||!offers.length)throw Error('Resolva as pendências antes de exportar.');const errors=moldProblems(m);if(errors.length)throw Error(errors.join(' '));const {jsPDF}=await import('jspdf');const doc=format==='pdf'?new jsPDF({unit:'mm',format:'a4',orientation:'portrait'}):null;const list=pages(offers,m.slots.length);const outputs:{url:string;filename:string}[]=[];const warnings:string[]=[];
- try{for(let i=0;i<list.length;i++){const host=document.createElement('div');host.style.cssText='position:fixed;left:-20000px;top:0';document.body.appendChild(host);let scene:Awaited<ReturnType<typeof compose>>|undefined;try{scene=await compose(host,m,list[i],validity);warnings.push(...scene.warnings);if(scene.warnings.some(x=>x.startsWith('Texto')))throw Error('Há textos que não cabem. Ajuste o molde ou as descrições.');const ratio=Math.min(4,Math.max(1,3390/m.background.height));const data=scene.stage.toDataURL({pixelRatio:ratio,mimeType:format==='jpg'?'image/jpeg':'image/png',quality:.95});if(doc){if(i)doc.addPage();const w=Math.min(200,287*m.background.width/m.background.height),h=w*m.background.height/m.background.width;doc.addImage(data,'PNG',(210-w)/2,(297-h)/2,w,h)}else outputs.push({url:data,filename:name+'-'+(i+1)+'.'+format})}finally{scene?.stage.destroy();host.remove()}}
- if(doc){const blob=doc.output('blob');outputs.push({url:URL.createObjectURL(blob),filename:name+'.pdf'})}for(const out of outputs){const a=document.createElement('a');a.href=out.url;a.download=out.filename;a.click();if(out.url.startsWith('blob:'))setTimeout(()=>URL.revokeObjectURL(out.url),60000)}return [...new Set(warnings)];}catch(e){for(const o of outputs)if(o.url.startsWith('blob:'))URL.revokeObjectURL(o.url);throw e}
+export function absolute(slot: Slot, box: Box, W: number, H: number) {
+  return {
+    x: (slot.x + box.x * slot.w) * W,
+    y: (slot.y + box.y * slot.h) * H,
+    w: box.w * slot.w * W,
+    h: box.h * slot.h * H,
+  };
+}
+export async function compose(
+  container: HTMLDivElement,
+  m: Mold,
+  offers: Offer[],
+  validity: string,
+) {
+  const K = (await import('konva')).default;
+  const W = m.background.width,
+    H = m.background.height;
+  const stage = new K.Stage({ container, width: W, height: H });
+  const layer = new K.Layer();
+  stage.add(layer);
+  const warnings: string[] = [];
+  try {
+    layer.add(new K.Rect({ width: W, height: H, fill: 'white' }));
+    layer.add(new K.Image({ image: await loadImage(m.background.id), width: W, height: H }));
+    const fitText = (text: string, b: Box, size: number, color: string, align = 'left') => {
+      const t = new K.Text({
+        x: b.x,
+        y: b.y,
+        width: b.w,
+        text,
+        fontSize: size,
+        fontFamily: m.style.font,
+        fontStyle: 'bold',
+        fill: color,
+        lineHeight: 1.05,
+        align,
+      });
+      while (t.height() > b.h && t.fontSize() > size * 0.65) t.fontSize(t.fontSize() - 1);
+      if (t.height() > b.h + 0.5) warnings.push('Texto não cabe: ' + text.slice(0, 50));
+      t.height(b.h);
+      t.ellipsis(true);
+      layer.add(t);
+      return t;
+    };
+    if (validity.trim())
+      fitText(
+        'OFERTAS VÁLIDAS ' + validity.toUpperCase(),
+        { x: m.validity.x * W, y: m.validity.y * H, w: m.validity.w * W, h: m.validity.h * H },
+        W * 0.017,
+        m.style.validityColor,
+        'center',
+      );
+    for (let i = 0; i < Math.min(m.slots.length, offers.length); i++) {
+      const s = m.slots[i],
+        o = offers[i],
+        colors = slotColors(m, s);
+      const imbox = absolute(s, s.image, W, H);
+      if (!o.assets.length) {
+        layer.add(
+          new K.Rect({
+            x: imbox.x,
+            y: imbox.y,
+            width: imbox.w,
+            height: imbox.h,
+            fill: '#fff4de',
+            stroke: '#ddaa40',
+            dash: [8, 6],
+          }),
+        );
+        fitText('IMAGEM PENDENTE', imbox, W * 0.013, '#946019', 'center');
+      }
+      for (let j = 0; j < o.assets.length; j++) {
+        const img = await loadImage(o.assets[j].id);
+        const part = imbox.w / o.assets.length;
+        const ratio = Math.min(part / img.width, imbox.h / img.height);
+        const width = img.width * ratio,
+          height = img.height * ratio;
+        layer.add(
+          new K.Image({
+            image: img,
+            x: imbox.x + j * part + (part - width) / 2,
+            y: imbox.y + (imbox.h - height) / 2,
+            width,
+            height,
+          }),
+        );
+        const printWidthMm = (width / W) * Math.min(200, (287 * W) / H);
+        if (printWidthMm > 0 && img.width / (printWidthMm / 25.4) < 150)
+          warnings.push('Baixa resolução: ' + o.description);
+      }
+      fitText(
+        o.description.toUpperCase(),
+        absolute(s, s.description, W, H),
+        (m.style.size * W) / 1000,
+        colors.text,
+      );
+      const p = absolute(s, s.price, W, H);
+      layer.add(
+        new K.Rect({
+          x: p.x,
+          y: p.y,
+          width: p.w,
+          height: p.h,
+          fill: colors.priceBg,
+          cornerRadius: p.h * 0.38,
+        }),
+      );
+      const main = o.cents === null ? '?' : String(Math.floor(o.cents / 100)),
+        dec = o.cents === null ? '??' : String(o.cents % 100).padStart(2, '0');
+      fitText(
+        'R$',
+        { x: p.x + p.w * 0.035, y: p.y + p.h * 0.4, w: p.w * 0.12, h: p.h * 0.35 },
+        p.h * 0.2,
+        colors.priceText,
+      );
+      const mainSize = Math.min(p.h * 0.92, (p.w * 0.48) / (main.length * 0.62));
+      fitText(
+        main,
+        { x: p.x + p.w * 0.16, y: p.y + p.h * 0.03, w: p.w * 0.49, h: p.h * 0.94 },
+        mainSize,
+        colors.priceText,
+        'right',
+      );
+      fitText(
+        ',' + dec,
+        { x: p.x + p.w * 0.65, y: p.y + p.h * 0.08, w: p.w * 0.33, h: p.h * 0.49 },
+        p.h * 0.46,
+        colors.priceText,
+      );
+      fitText(
+        o.unit,
+        { x: p.x + p.w * 0.61, y: p.y + p.h * 0.6, w: p.w * 0.36, h: p.h * 0.32 },
+        p.h * 0.23,
+        colors.priceText,
+        'center',
+      );
+    }
+    layer.draw();
+    return { stage, layer, K, warnings: [...new Set(warnings)] };
+  } catch (e) {
+    stage.destroy();
+    throw e;
+  }
+}
+export async function exportEdition(
+  m: Mold,
+  offers: Offer[],
+  validity: string,
+  format: 'png' | 'jpg' | 'pdf',
+  name: string,
+) {
+  const { pages, pending, moldProblems } = await import('./encarte');
+  if (offers.some(pending) || !offers.length)
+    throw Error('Resolva as pendências antes de exportar.');
+  const errors = moldProblems(m);
+  if (errors.length) throw Error(errors.join(' '));
+  const { jsPDF } = await import('jspdf');
+  const doc =
+    format === 'pdf' ? new jsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait' }) : null;
+  const list = pages(offers, m.slots.length);
+  const outputs: { url: string; filename: string }[] = [];
+  const warnings: string[] = [];
+  try {
+    for (let i = 0; i < list.length; i++) {
+      const host = document.createElement('div');
+      host.style.cssText = 'position:fixed;left:-20000px;top:0';
+      document.body.appendChild(host);
+      let scene: Awaited<ReturnType<typeof compose>> | undefined;
+      try {
+        scene = await compose(host, m, list[i], validity);
+        warnings.push(...scene.warnings);
+        if (scene.warnings.some((x) => x.startsWith('Texto')))
+          throw Error('Há textos que não cabem. Ajuste o molde ou as descrições.');
+        const ratio = Math.min(4, Math.max(1, 3390 / m.background.height));
+        const data = scene.stage.toDataURL({
+          pixelRatio: ratio,
+          mimeType: format === 'jpg' ? 'image/jpeg' : 'image/png',
+          quality: 0.95,
+        });
+        if (doc) {
+          if (i) doc.addPage();
+          const w = Math.min(200, (287 * m.background.width) / m.background.height),
+            h = (w * m.background.height) / m.background.width;
+          doc.addImage(data, 'PNG', (210 - w) / 2, (297 - h) / 2, w, h);
+        } else outputs.push({ url: data, filename: name + '-' + (i + 1) + '.' + format });
+      } finally {
+        scene?.stage.destroy();
+        host.remove();
+      }
+    }
+    if (doc) {
+      const blob = doc.output('blob');
+      outputs.push({ url: URL.createObjectURL(blob), filename: name + '.pdf' });
+    }
+    for (const out of outputs) {
+      const a = document.createElement('a');
+      a.href = out.url;
+      a.download = out.filename;
+      a.click();
+      if (out.url.startsWith('blob:')) setTimeout(() => URL.revokeObjectURL(out.url), 60000);
+    }
+    return [...new Set(warnings)];
+  } catch (e) {
+    for (const o of outputs) if (o.url.startsWith('blob:')) URL.revokeObjectURL(o.url);
+    throw e;
+  }
 }

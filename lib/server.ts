@@ -1,16 +1,128 @@
-import {env} from 'cloudflare:workers';
-import {getChatGPTUser} from '@/app/chatgpt-auth';
-import {z} from 'zod';
-export async function authorize(){const user=await getChatGPTUser();if(!user)throw new ApiError(401,'Entre com sua conta do ChatGPT.');const local=process.env.NODE_ENV==='development'&&user.email==='seedy@sites.test';if(!local&&user.email.toLowerCase()!=='agencia.turbinetech@gmail.com')throw new ApiError(403,'Sua conta não está autorizada neste Auto Encarte.');return user;}
-export class ApiError extends Error{constructor(public status:number,message:string){super(message)}}
-export function db(){if(!env.DB)throw new ApiError(503,'Armazenamento indisponível. Tente novamente.');return env.DB}
-export function bucket(){if(!env.BUCKET)throw new ApiError(503,'Biblioteca indisponível. Tente novamente.');return env.BUCKET}
-export function sameOrigin(request:Request){const origin=request.headers.get('origin');if(origin&&origin!==new URL(request.url).origin)throw new ApiError(403,'Origem não autorizada.');}
-export function fail(error:unknown){if(error instanceof ApiError)return Response.json({error:error.message},{status:error.status});if(error instanceof z.ZodError)return Response.json({error:'Confira os dados informados.',details:error.issues.map(i=>i.path.join('.')+': '+i.message)},{status:400});console.error('Auto Encarte:',error);return Response.json({error:'Não foi possível concluir. Seu conteúdo continua na tela; tente novamente.'},{status:500})}
-const box=z.object({x:z.number().min(0).max(1),y:z.number().min(0).max(1),w:z.number().positive().max(1),h:z.number().positive().max(1)});
-const asset=z.object({id:z.string().min(1).max(150),name:z.string().max(250),width:z.number().int().positive().max(12000),height:z.number().int().positive().max(12000)});
-const color=z.string().regex(/^#[0-9a-f]{6}$/i);
-const slot=box.extend({id:z.string(),image:box,description:box,price:box,colors:z.object({text:color.optional(),priceBg:color.optional(),priceText:color.optional()}).optional()});
-const mold=z.object({id:z.string().min(1).max(150),name:z.string().min(1).max(150),day:z.string().max(40),background:asset,slots:z.array(slot).min(1).max(100),validity:box,style:z.object({font:z.enum(['Arial','Verdana','Georgia']),size:z.number().min(8).max(80),text:color,priceBg:color,priceText:color,validityColor:color}),archived:z.boolean().optional(),version:z.number().int().min(0)});
-const offer=z.object({id:z.string(),original:z.string().max(2000),description:z.string().max(500),cents:z.number().int().min(1).max(99999999).nullable(),unit:z.string().max(25),assets:z.array(asset).max(8),productId:z.string().optional(),confirmed:z.boolean(),note:z.string().max(500).optional()});
-export const schemas={products:z.object({id:z.string().min(1).max(150),name:z.string().min(1).max(250),brand:z.string().max(100),pack:z.string().max(100),unit:z.string().max(25),aliases:z.array(z.string().max(500)).max(100),assets:z.array(asset).max(8),notes:z.string().max(2000).optional(),archived:z.boolean().optional(),deletedAt:z.string().datetime().optional(),version:z.number().int().min(0)}),molds:mold,editions:z.object({id:z.string().min(1).max(150),name:z.string().min(1).max(150),validity:z.string().max(200),original:z.string().max(100000),stage:z.enum(['catalog','layout']).optional(),mold,offers:z.array(offer).max(500),deletedAt:z.string().datetime().optional(),version:z.number().int().min(0),updatedAt:z.string().optional()})};
+import { env } from 'cloudflare:workers';
+import { getChatGPTUser } from '@/app/chatgpt-auth';
+import { z } from 'zod';
+export async function authorize() {
+  const user = await getChatGPTUser();
+  if (!user) throw new ApiError(401, 'Entre com sua conta do ChatGPT.');
+  const local = process.env.NODE_ENV === 'development' && user.email === 'seedy@sites.test';
+  if (!local && user.email.toLowerCase() !== 'agencia.turbinetech@gmail.com')
+    throw new ApiError(403, 'Sua conta não está autorizada neste Auto Encarte.');
+  return user;
+}
+export class ApiError extends Error {
+  constructor(
+    public status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+export function db() {
+  if (!env.DB) throw new ApiError(503, 'Armazenamento indisponível. Tente novamente.');
+  return env.DB;
+}
+export function bucket() {
+  if (!env.BUCKET) throw new ApiError(503, 'Biblioteca indisponível. Tente novamente.');
+  return env.BUCKET;
+}
+export function sameOrigin(request: Request) {
+  const origin = request.headers.get('origin');
+  if (origin && origin !== new URL(request.url).origin)
+    throw new ApiError(403, 'Origem não autorizada.');
+}
+export function fail(error: unknown) {
+  if (error instanceof ApiError)
+    return Response.json({ error: error.message }, { status: error.status });
+  if (error instanceof z.ZodError)
+    return Response.json(
+      {
+        error: 'Confira os dados informados.',
+        details: error.issues.map((i) => i.path.join('.') + ': ' + i.message),
+      },
+      { status: 400 },
+    );
+  console.error('Auto Encarte:', error);
+  return Response.json(
+    { error: 'Não foi possível concluir. Seu conteúdo continua na tela; tente novamente.' },
+    { status: 500 },
+  );
+}
+const box = z.object({
+  x: z.number().min(0).max(1),
+  y: z.number().min(0).max(1),
+  w: z.number().positive().max(1),
+  h: z.number().positive().max(1),
+});
+const asset = z.object({
+  id: z.string().min(1).max(150),
+  name: z.string().max(250),
+  width: z.number().int().positive().max(12000),
+  height: z.number().int().positive().max(12000),
+});
+const color = z.string().regex(/^#[0-9a-f]{6}$/i);
+const slot = box.extend({
+  id: z.string(),
+  image: box,
+  description: box,
+  price: box,
+  colors: z
+    .object({ text: color.optional(), priceBg: color.optional(), priceText: color.optional() })
+    .optional(),
+});
+const mold = z.object({
+  id: z.string().min(1).max(150),
+  name: z.string().min(1).max(150),
+  day: z.string().max(40),
+  background: asset,
+  slots: z.array(slot).min(1).max(100),
+  validity: box,
+  style: z.object({
+    font: z.enum(['Arial', 'Verdana', 'Georgia']),
+    size: z.number().min(8).max(80),
+    text: color,
+    priceBg: color,
+    priceText: color,
+    validityColor: color,
+  }),
+  archived: z.boolean().optional(),
+  version: z.number().int().min(0),
+});
+const offer = z.object({
+  id: z.string(),
+  original: z.string().max(2000),
+  description: z.string().max(500),
+  cents: z.number().int().min(1).max(99999999).nullable(),
+  unit: z.string().max(25),
+  assets: z.array(asset).max(8),
+  productId: z.string().optional(),
+  confirmed: z.boolean(),
+  note: z.string().max(500).optional(),
+});
+export const schemas = {
+  products: z.object({
+    id: z.string().min(1).max(150),
+    name: z.string().min(1).max(250),
+    brand: z.string().max(100),
+    pack: z.string().max(100),
+    unit: z.string().max(25),
+    aliases: z.array(z.string().max(500)).max(100),
+    assets: z.array(asset).max(8),
+    notes: z.string().max(2000).optional(),
+    archived: z.boolean().optional(),
+    deletedAt: z.string().datetime().optional(),
+    version: z.number().int().min(0),
+  }),
+  molds: mold,
+  editions: z.object({
+    id: z.string().min(1).max(150),
+    name: z.string().min(1).max(150),
+    validity: z.string().max(200),
+    original: z.string().max(100000),
+    stage: z.enum(['catalog', 'layout']).optional(),
+    mold,
+    offers: z.array(offer).max(500),
+    deletedAt: z.string().datetime().optional(),
+    version: z.number().int().min(0),
+    updatedAt: z.string().optional(),
+  }),
+};
