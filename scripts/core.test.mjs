@@ -57,3 +57,29 @@ assert.deepEqual(slotColors(colored, colored.slots[0]), {
 console.log(
   'PASS: 48 ofertas, preços, paginação, correspondência conservadora, snapshots e limites dos moldes.',
 );
+
+// Ajuste por produto: caixas crescem a partir do centro sem sair do espaço.
+{
+  const { scaleBox, adjustment } = await import('../lib/encarte.ts');
+  const slot = { x: 0, y: 0, w: 100, h: 100 };
+  assert.deepEqual(scaleBox({ x: 25, y: 25, w: 50, h: 50 }, 1.5, slot), {
+    x: 12.5,
+    y: 12.5,
+    w: 75,
+    h: 75,
+  });
+  assert.deepEqual(scaleBox({ x: 10, y: 60, w: 40, h: 40 }, 1.5, slot), {
+    x: 0,
+    y: 40,
+    w: 60,
+    h: 60,
+  });
+  assert.deepEqual(scaleBox({ x: 0, y: 0, w: 80, h: 80 }, 2, slot), { x: 0, y: 0, w: 100, h: 100 });
+  assert.deepEqual(adjustment({}), { image: 1, name: 1, price: 1 });
+  assert.deepEqual(adjustment({ adjust: { image: 5, name: 0.1 } }), {
+    image: 1.8,
+    name: 0.5,
+    price: 1,
+  });
+  console.log('PASS: ajuste por produto (escala, limites e valores padrão).');
+}

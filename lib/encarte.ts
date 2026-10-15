@@ -49,7 +49,12 @@ export type Offer = {
   productId?: string;
   confirmed: boolean;
   note?: string;
+  /** Ajuste de tamanho só desta oferta (1 = tamanho do molde). */
+  adjust?: OfferAdjust;
 };
+export type OfferAdjust = { image?: number; name?: number; price?: number };
+export const ADJUST_MIN = 0.5;
+export const ADJUST_MAX = 1.8;
 export type Edition = {
   id: string;
   name: string;
@@ -127,6 +132,23 @@ export function quantities(s: string) {
     })
     .sort()
     .join(',');
+}
+/** Fatores de tamanho da oferta, limitados ao intervalo permitido. */
+export function adjustment(o: Pick<Offer, 'adjust'>) {
+  const f = (v?: number) =>
+    v === undefined || !Number.isFinite(v) ? 1 : Math.min(ADJUST_MAX, Math.max(ADJUST_MIN, v));
+  return { image: f(o.adjust?.image), name: f(o.adjust?.name), price: f(o.adjust?.price) };
+}
+/**
+ * Aumenta ou reduz uma caixa a partir do centro, sem sair dos limites (o espaço do produto).
+ * Quando encosta numa borda, desliza para dentro em vez de cortar.
+ */
+export function scaleBox(b: Box, factor: number, bounds: Box): Box {
+  const w = Math.min(b.w * factor, bounds.w);
+  const h = Math.min(b.h * factor, bounds.h);
+  const x = Math.min(Math.max(b.x + (b.w - w) / 2, bounds.x), bounds.x + bounds.w - w);
+  const y = Math.min(Math.max(b.y + (b.h - h) / 2, bounds.y), bounds.y + bounds.h - h);
+  return { x, y, w, h };
 }
 export function price(cents: number | null) {
   return cents === null ? '' : (cents / 100).toFixed(2).replace('.', ',');

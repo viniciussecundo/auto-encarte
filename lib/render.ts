@@ -1,4 +1,12 @@
-import { slotColors, type Mold, type Offer, type Box, type Slot } from './encarte';
+import {
+  adjustment,
+  scaleBox,
+  slotColors,
+  type Mold,
+  type Offer,
+  type Box,
+  type Slot,
+} from './encarte';
 const cache = new Map<string, Promise<HTMLImageElement>>();
 export function loadImage(id: string) {
   if (!cache.has(id))
@@ -73,8 +81,11 @@ export async function compose(
     for (let i = 0; i < Math.min(m.slots.length, offers.length); i++) {
       const s = m.slots[i],
         o = offers[i],
-        colors = slotColors(m, s);
-      const imbox = absolute(s, s.image, W, H);
+        colors = slotColors(m, s),
+        size = adjustment(o);
+      // Ajustes por produto crescem a partir do centro, sem sair do espaço.
+      const area = { x: s.x * W, y: s.y * H, w: s.w * W, h: s.h * H };
+      const imbox = scaleBox(absolute(s, s.image, W, H), size.image, area);
       if (!o.assets.length) {
         layer.add(
           new K.Rect({
@@ -110,11 +121,11 @@ export async function compose(
       }
       fitText(
         o.description.toUpperCase(),
-        absolute(s, s.description, W, H),
-        (m.style.size * W) / 1000,
+        scaleBox(absolute(s, s.description, W, H), size.name, area),
+        ((m.style.size * W) / 1000) * size.name,
         colors.text,
       );
-      const p = absolute(s, s.price, W, H);
+      const p = scaleBox(absolute(s, s.price, W, H), size.price, area);
       layer.add(
         new K.Rect({
           x: p.x,

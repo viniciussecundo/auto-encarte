@@ -45,6 +45,7 @@ import {
 } from 'lucide-react';
 import { TextField } from './fields';
 import CanvasPreview from './canvas-preview';
+import OfferAdjustPanel from './offer-adjust';
 import MoldEditor from './mold-editor';
 import MoldProfiles, { MoldSelection } from './mold-profiles';
 import { profileDay, profileMolds, createVariant } from '@/lib/mold-profiles';
@@ -104,6 +105,7 @@ export default function Studio() {
     [busy, setBusy] = useState(false),
     [dirty, setDirty] = useState(false),
     [editingMold, setEditingMold] = useState<{ mold: Mold; edition: boolean } | null>(null),
+    [adjusting, setAdjusting] = useState<number | null>(null),
     [editingProduct, setEditingProduct] = useState<Product | 'new' | null>(null),
     [picker, setPicker] = useState<number | null>(null),
     [query, setQuery] = useState(''),
@@ -203,6 +205,14 @@ export default function Studio() {
     [edition],
   );
   const currentOffers = chunks[Math.min(page, chunks.length - 1)] || emptyOffers;
+  // Ajuste por produto: só na montagem, e só para produtos da página exibida.
+  const layoutStage = Boolean(edition && edition.stage !== 'catalog');
+  const pageStart = Math.min(page, chunks.length - 1) * (edition?.mold.slots.length || 0);
+  const adjustingOffer =
+    adjusting !== null && adjusting >= pageStart && adjusting < pageStart + currentOffers.length
+      ? edition?.offers[adjusting]
+      : undefined;
+  const activeLocal = adjustingOffer ? (adjusting ?? 0) - pageStart : null;
   const allProducts = data?.products || [];
   const products = allProducts.filter((p) => !p.deletedAt);
   const unresolved = edition?.offers.filter(pending).length || 0;
@@ -450,6 +460,9 @@ export default function Studio() {
     if (j < 0 || j >= offers.length) return;
     [offers[index], offers[j]] = [offers[j], offers[index]];
     setEdition({ ...edition, offers });
+    // O painel de ajuste acompanha o produto, não a posição.
+    if (adjusting === index) setAdjusting(j);
+    else if (adjusting === j) setAdjusting(index);
     setDirty(true);
   }
   async function run(action: () => Promise<void>) {
@@ -782,6 +795,7 @@ export default function Studio() {
               initial={editingMold.mold}
               edition={editingMold.edition}
               products={products}
+              offers={editingMold.edition ? currentOffers : undefined}
               onClose={() => setEditingMold(null)}
               onSave={async (m) => {
                 if (editingMold.edition) {
@@ -1066,6 +1080,13 @@ export default function Studio() {
                                         <Images /> Escolher imagens
                                       </Button>
                                       <Button
+                                        variant={adjusting === index ? 'secondary' : 'outline'}
+                                        onClick={() => setAdjusting(index)}
+                                      >
+                                        <Settings2 /> Ajustar tamanho
+                                        {o.adjust ? ' •' : ''}
+                                      </Button>
+                                      <Button
                                         variant={o.confirmed ? 'secondary' : 'default'}
                                         disabled={!o.assets.length || o.cents === null}
                                         onClick={() =>
@@ -1091,6 +1112,7 @@ export default function Studio() {
                                             ...edition,
                                             offers: edition.offers.filter((_, i) => i !== index),
                                           });
+                                          setAdjusting(null);
                                           setPage(0);
                                           setDirty(true);
                                         }}
@@ -1150,10 +1172,37 @@ export default function Studio() {
                       <section className="panel mold-preview sticky-preview">
                         <div className="preview-title">
                           <h2>{edition ? 'Prévia da página' : 'Molde da edição'}</h2>
-                          {currentMold && (
-                            <span className="tag">{currentMold.slots.length} espaços</span>
-                          )}
+                          <div className="preview-actions">
+                            {currentMold && (
+                              <span className="tag">{currentMold.slots.length} espaços</span>
+                            )}
+                            {edition && (
+                              <Button
+                                size="sm"
+                                onClick={() => {
+                                  setAdjusting(null);
+                                  setEditingMold({ mold: edition.mold, edition: true });
+                                }}
+                              >
+                                <Settings2 /> Editar layout
+                              </Button>
+                            )}
+                          </div>
                         </div>
+                        {layoutStage &&
+                          (adjustingOffer ? (
+                            <OfferAdjustPanel
+                              offer={adjustingOffer}
+                              number={(adjusting ?? 0) + 1}
+                              onChange={(adjust) => patchOffer(adjusting ?? 0, { adjust })}
+                              onClose={() => setAdjusting(null)}
+                            />
+                          ) : (
+                            <p className="small hint">
+                              Clique num produto da prévia para ajustar o tamanho da foto, do nome e
+                              do preço.
+                            </p>
+                          ))}
                         {!edition && (
                           <MoldSelection
                             molds={data?.molds || []}
@@ -1181,6 +1230,10 @@ export default function Studio() {
                             offers={currentOffers}
                             validity={validity}
                             onWarnings={onWarnings}
+                            activeOffer={activeLocal}
+                            onOfferSelect={
+                              layoutStage ? (local) => setAdjusting(pageStart + local) : undefined
+                            }
                           />
                         ) : (
                           <div className="empty-state">
@@ -1201,14 +1254,6 @@ export default function Studio() {
                             <div className="button-row">
                               <Button onClick={() => saveEdition()} disabled={busy}>
                                 <Save /> Salvar encarte
-                              </Button>
-                              <Button
-                                variant="outline"
-                                onClick={() =>
-                                  setEditingMold({ mold: edition.mold, edition: true })
-                                }
-                              >
-                                <Settings2 /> Ajustar esta edição
                               </Button>
                             </div>
                             <h2>Exportar</h2>

@@ -24,9 +24,12 @@ export default function MoldEditor({
   onSave,
   onClose,
   edition = false,
+  offers,
 }: {
   initial: Mold;
   products: Product[];
+  /** Produtos reais da página do encarte, para a prévia mostrar o resultado de verdade. */
+  offers?: Offer[];
   onSave: (m: Mold) => Promise<void>;
   onClose: () => void;
   edition?: boolean;
@@ -61,16 +64,18 @@ export default function MoldEditor({
   }
   const sample = useMemo<Offer[]>(
     () =>
-      m.slots.map((_, i) => ({
-        id: String(i),
-        original: '',
-        description: products[i % Math.max(products.length, 1)]?.name || 'PRODUTO DE EXEMPLO',
-        cents: 1598,
-        unit: 'CADA',
-        assets: products[i % Math.max(products.length, 1)]?.assets || [],
-        confirmed: true,
-      })),
-    [products, m.slots],
+      offers?.length
+        ? offers
+        : m.slots.map((_, i) => ({
+            id: String(i),
+            original: '',
+            description: products[i % Math.max(products.length, 1)]?.name || 'PRODUTO DE EXEMPLO',
+            cents: 1598,
+            unit: 'CADA',
+            assets: products[i % Math.max(products.length, 1)]?.assets || [],
+            confirmed: true,
+          })),
+    [products, m.slots, offers],
   );
   const box =
     selection.part === 'validity'

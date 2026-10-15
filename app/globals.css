@@ -975,6 +975,49 @@ summary {
   justify-content: space-between;
   gap: 10px;
 }
+.preview-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.hint {
+  margin: 10px 0 0;
+}
+.offer-adjust {
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px solid #2f4fd855;
+  border-radius: 10px;
+  background: #2f4fd80d;
+}
+.offer-adjust-head,
+.offer-adjust-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.offer-adjust-head strong {
+  overflow: hidden;
+  font-size: 0.9rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.offer-adjust-row {
+  display: grid;
+  grid-template-columns: 52px 1fr 44px;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+  font-size: 0.85rem;
+}
+.offer-adjust-row output {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.offer-adjust-foot {
+  margin-top: 8px;
+}
 .editor-zoom {
   display: flex;
   align-items: center;

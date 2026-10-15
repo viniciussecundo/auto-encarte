@@ -15,6 +15,8 @@ export default function CanvasPreview({
   onSelect,
   onChange,
   onWarnings,
+  activeOffer,
+  onOfferSelect,
 }: {
   mold: Mold;
   offers?: Offer[];
@@ -24,14 +26,19 @@ export default function CanvasPreview({
   onSelect?: (s: Selection) => void;
   onChange?: (m: Mold) => void;
   onWarnings?: (w: string[]) => void;
+  /** Posição (nesta página) do produto em destaque na montagem. */
+  activeOffer?: number | null;
+  /** Torna cada produto clicável na prévia da montagem. */
+  onOfferSelect?: (local: number) => void;
 }) {
   const host = useRef<HTMLDivElement>(null),
     wrapper = useRef<HTMLDivElement>(null);
   const [error, setError] = useState('');
-  const callbacks = useRef({ onSelect, onChange, onWarnings });
+  const callbacks = useRef({ onSelect, onChange, onWarnings, onOfferSelect });
   useEffect(() => {
-    callbacks.current = { onSelect, onChange, onWarnings };
-  }, [onSelect, onChange, onWarnings]);
+    callbacks.current = { onSelect, onChange, onWarnings, onOfferSelect };
+  }, [onSelect, onChange, onWarnings, onOfferSelect]);
+  const clickable = Boolean(onOfferSelect);
   useEffect(() => {
     let disposed = false;
     let destroy = () => {};
@@ -62,6 +69,35 @@ export default function CanvasPreview({
         const observer = new ResizeObserver(scale);
         if (wrapper.current) observer.observe(wrapper.current);
         scale();
+        if (clickable && !selection) {
+          const hits = new K.Layer();
+          stage.add(hits);
+          mold.slots.slice(0, offers.length).forEach((s, i) => {
+            const active = i === activeOffer;
+            const r = new K.Rect({
+              x: s.x * W,
+              y: s.y * H,
+              width: s.w * W,
+              height: s.h * H,
+              stroke: active ? '#2f4fd8' : 'transparent',
+              strokeWidth: active ? 6 : 0,
+              fill: active ? '#2f4fd812' : 'transparent',
+            });
+            r.on('mouseenter', () => {
+              stage.container().style.cursor = 'pointer';
+              if (!active) r.stroke('#2f4fd880').strokeWidth(4);
+              hits.batchDraw();
+            });
+            r.on('mouseleave', () => {
+              stage.container().style.cursor = '';
+              if (!active) r.stroke('transparent').strokeWidth(0);
+              hits.batchDraw();
+            });
+            r.on('click tap', () => callbacks.current.onOfferSelect?.(i));
+            hits.add(r);
+          });
+          hits.draw();
+        }
         if (selection) {
           const outlines = new K.Layer();
           stage.add(outlines);
@@ -171,7 +207,7 @@ export default function CanvasPreview({
       disposed = true;
       destroy();
     };
-  }, [mold, offers, validity, selection, selectedIds]);
+  }, [mold, offers, validity, selection, selectedIds, clickable, activeOffer]);
   return (
     <div ref={wrapper} className="canvas-wrap">
       {error && (

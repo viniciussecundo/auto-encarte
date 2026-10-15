@@ -106,6 +106,13 @@ const offer = z.object({
   productId: z.string().optional(),
   confirmed: z.boolean(),
   note: z.string().max(500).optional(),
+  adjust: z
+    .object({
+      image: z.number().min(0.5).max(1.8).optional(),
+      name: z.number().min(0.5).max(1.8).optional(),
+      price: z.number().min(0.5).max(1.8).optional(),
+    })
+    .optional(),
 });
 export const schemas = {
   products: z.object({
