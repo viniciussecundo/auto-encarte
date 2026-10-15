@@ -211,6 +211,14 @@ export async function exportEdition(
     if (doc) {
       const blob = doc.output('blob');
       outputs.push({ url: URL.createObjectURL(blob), filename: name + '.pdf' });
+    } else if (outputs.length > 1) {
+      const { zip, dataUrlBytes } = await import('./zip');
+      const archive = zip(outputs.map((o) => ({ name: o.filename, data: dataUrlBytes(o.url) })));
+      const blob = new Blob([archive as BlobPart], { type: 'application/zip' });
+      outputs.splice(0, outputs.length, {
+        url: URL.createObjectURL(blob),
+        filename: name + '-' + format + '.zip',
+      });
     }
     for (const out of outputs) {
       const a = document.createElement('a');
