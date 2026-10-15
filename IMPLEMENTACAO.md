@@ -1,3 +1,7 @@
+# Notas de implementação
+
+Este arquivo preserva observações da primeira implementação. Consulte o [README](README.md) e a pasta [`docs`](docs/) para a documentação atual.
+
 # Auto Encarte
 
 Aplicação em React/TypeScript para montar ofertas com moldes reutilizáveis. D1 guarda produtos, moldes e edições; R2 guarda os arquivos imutáveis. Cada edição salva uma cópia do molde e das referências das imagens. As atualizações usam comparação de versão e retornam 409 em caso de conflito.
