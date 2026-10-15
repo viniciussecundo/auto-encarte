@@ -4,7 +4,7 @@ Ferramenta web privada para transformar listas de ofertas recebidas pelo WhatsAp
 
 **Produção:** [auto-encarte-padrao.agencia-turbinetech.chatgpt.site](https://auto-encarte-padrao.agencia-turbinetech.chatgpt.site/)
 
-**Acesso autorizado:** `agencia.turbinetech@gmail.com`
+**Acesso autorizado:** `agencia.turbinetech@gmail.com` (ou a lista em `AUTHORIZED_EMAILS`)
 
 ## Recursos
 
@@ -15,7 +15,7 @@ Ferramenta web privada para transformar listas de ofertas recebidas pelo WhatsAp
 - Moldes organizados por dia da semana e capacidade.
 - Configuração de imagem, descrição, preço, validade, fonte e cores por célula.
 - Paginação automática e revisão manual da montagem.
-- Exportação em PNG/JPG por página e PDF A4 vertical.
+- Exportação em PNG/JPG (várias páginas em um ZIP) e PDF A4 vertical.
 - Histórico, rascunhos, arquivamento, lixeira e controle de conflitos.
 
 ```mermaid
@@ -46,10 +46,11 @@ A prévia abre em `http://localhost:5173`. Use `/signin-with-chatgpt?return_to=/
 npm run lint
 npx tsc --noEmit
 npm run build
-node --experimental-strip-types scripts/core.test.mjs
-node --experimental-strip-types scripts/catalog.test.mjs
-node scripts/mold-profiles.test.mjs
+npm run format:check
+npm test
 ```
+
+Depois de criar uma migração, aplique-a ao D1 local com `npm run db:migrate:local` (com o `npm run dev` parado).
 
 O teste de integração exige `npm run dev` ativo em outro terminal:
 

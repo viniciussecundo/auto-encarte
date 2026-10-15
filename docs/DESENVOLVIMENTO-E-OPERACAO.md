@@ -17,9 +17,8 @@ Não versione `.env`, `.wrangler`, `.sites-runtime`, `dist`, `node_modules`, tok
 npm run lint
 npx tsc --noEmit
 npm run build
-node --experimental-strip-types scripts/core.test.mjs
-node --experimental-strip-types scripts/catalog.test.mjs
-node scripts/mold-profiles.test.mjs
+npm run format:check
+npm test
 ```
 
 Para integração, mantenha `npm run dev` em outro terminal e execute `node scripts/integration.test.mjs`. O teste usa apenas D1/R2 locais e cobre autenticação, origem, persistência, conflito, lixeira e preservação de imagens.
@@ -32,7 +31,9 @@ O schema está em `db/schema.ts`. Após alterações:
 npm run db:generate
 ```
 
-Revise o SQL em `drizzle/`. Migrações devem ser incrementais e preservar registros existentes.
+Revise o SQL em `drizzle/`. Migrações devem ser incrementais e preservar registros existentes. Em produção o Sites aplica as migrações copiadas para `dist/.openai/drizzle`; no D1 local, pare o `npm run dev` e rode `npm run db:migrate:local` (uma cópia `.bak` do banco é criada).
+
+A tabela `records` guarda o JSON em `data` e colunas derivadas (`search`, `sort_name`, `archived`, `deleted`, `ready`) usadas para filtrar e paginar no SQL. Toda escrita deve mantê-las via `indexColumns()` em `lib/records.ts`; linhas sem `search` são indexadas na primeira leitura.
 
 ## Importação em lote
 
@@ -54,7 +55,7 @@ O script recebe URL, pasta raiz e manifesto. Em produção usa `AUTO_ENCARTE_IMP
 
 ## Segurança
 
-O Sites injeta a identidade ChatGPT. `authorize()` exige login e permite em produção somente `agencia.turbinetech@gmail.com`; `seedy@sites.test` é aceito apenas em desenvolvimento.
+O Sites injeta a identidade ChatGPT. `authorize()` exige login e permite em produção os e-mails da variável `AUTHORIZED_EMAILS` (separados por vírgula), ou `agencia.turbinetech@gmail.com` se ela não existir; `seedy@sites.test` é aceito apenas em desenvolvimento.
 
 Proteções: Zod, limites de corpo/upload, assinatura PNG/JPG, origem nas escritas, `nosniff`, concorrência por versão, isolamento de dados inválidos e exclusão definitiva somente pela lixeira.
 
@@ -77,7 +78,6 @@ Rascunhos iniciais ficam no `localStorage`; registros persistidos ficam no D1; i
 
 ## Evoluções recomendadas
 
-- allowlist administrável sem mudança de código;
 - trilha de auditoria;
 - exportação de backup;
 - auditoria somente leitura de arquivos sem referência;
