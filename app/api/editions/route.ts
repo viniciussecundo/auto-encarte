@@ -15,22 +15,20 @@ export async function GET(request: Request) {
         (status === 'trash' ? Boolean(e.deletedAt) : !e.deletedAt) &&
         (!q || normalize([e.name, e.validity, e.mold.name].join(' ')).includes(q)),
     );
-    const items = all
-      .slice(cursor, cursor + limit)
-      .map((e) => ({
-        id: e.id,
-        name: e.name,
-        validity: e.validity,
-        stage: e.stage || 'layout',
-        updatedAt: e.updatedAt,
-        deletedAt: e.deletedAt,
-        version: e.version,
-        moldName: e.mold.name,
-        moldBackground: e.mold.background,
-        offers: e.offers.length,
-        pageCount: pages(e.offers, e.mold.slots.length).length,
-        pending: e.offers.filter(pending).length,
-      }));
+    const items = all.slice(cursor, cursor + limit).map((e) => ({
+      id: e.id,
+      name: e.name,
+      validity: e.validity,
+      stage: e.stage || 'layout',
+      updatedAt: e.updatedAt,
+      deletedAt: e.deletedAt,
+      version: e.version,
+      moldName: e.mold.name,
+      moldBackground: e.mold.background,
+      offers: e.offers.length,
+      pageCount: pages(e.offers, e.mold.slots.length).length,
+      pending: e.offers.filter(pending).length,
+    }));
     return Response.json(
       {
         items,
