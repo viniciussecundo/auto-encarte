@@ -45,3 +45,6 @@ next-env.d.ts
 /outputs/
 /work/
 tsconfig.tsbuildinfo
+
+# Dados da importação do Canva (páginas exportadas, recortes, catálogo).
+/canva-import/
