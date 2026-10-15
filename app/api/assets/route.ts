@@ -1,4 +1,5 @@
 import { authorize, bucket, db, fail, sameOrigin, ApiError } from '@/lib/server';
+import { imageSize } from '@/lib/image-size';
 export async function POST(request: Request) {
   try {
     await authorize();
@@ -13,8 +14,10 @@ export async function POST(request: Request) {
     const png = bytes[0] === 137 && bytes[1] === 80 && bytes[2] === 78 && bytes[3] === 71;
     const jpg = bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255;
     if (!png && !jpg) throw new ApiError(400, 'Formato inválido. Use PNG ou JPG.');
-    const width = Number(form.get('width')),
-      height = Number(form.get('height'));
+    // As dimensões vêm do próprio arquivo; o valor enviado pelo navegador é só um fallback.
+    const size = imageSize(bytes);
+    const width = size?.width ?? Number(form.get('width')),
+      height = size?.height ?? Number(form.get('height'));
     if (
       !Number.isInteger(width) ||
       !Number.isInteger(height) ||
@@ -32,10 +35,18 @@ export async function POST(request: Request) {
     const name = file.name.slice(0, 250);
     const mime = png ? 'image/png' : 'image/jpeg';
     await bucket().put(id, bytes, { httpMetadata: { contentType: mime } });
-    await db()
-      .prepare('INSERT INTO assets (id,name,mime,width,height) VALUES (?,?,?,?,?)')
-      .bind(id, name, mime, width, height)
-      .run();
+    try {
+      await db()
+        .prepare('INSERT INTO assets (id,name,mime,width,height) VALUES (?,?,?,?,?)')
+        .bind(id, name, mime, width, height)
+        .run();
+    } catch (e) {
+      // Sem o registro no D1 o arquivo ficaria órfão no R2.
+      await bucket()
+        .delete(id)
+        .catch(() => {});
+      throw e;
+    }
     return Response.json({ id, name, width, height });
   } catch (e) {
     return fail(e);

@@ -1,11 +1,20 @@
 import { env } from 'cloudflare:workers';
 import { getChatGPTUser } from '@/app/chatgpt-auth';
 import { z } from 'zod';
+const DEFAULT_AUTHORIZED = 'agencia.turbinetech@gmail.com';
+export function authorizedEmails(raw = env.AUTHORIZED_EMAILS || process.env.AUTHORIZED_EMAILS) {
+  return new Set(
+    (raw || DEFAULT_AUTHORIZED)
+      .split(',')
+      .map((e) => e.trim().toLowerCase())
+      .filter(Boolean),
+  );
+}
 export async function authorize() {
   const user = await getChatGPTUser();
   if (!user) throw new ApiError(401, 'Entre com sua conta do ChatGPT.');
   const local = process.env.NODE_ENV === 'development' && user.email === 'seedy@sites.test';
-  if (!local && user.email.toLowerCase() !== 'agencia.turbinetech@gmail.com')
+  if (!local && !authorizedEmails().has(user.email.toLowerCase()))
     throw new ApiError(403, 'Sua conta não está autorizada neste Auto Encarte.');
   return user;
 }
