@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { authorize, db, fail, sameOrigin, ApiError, schemas } from '@/lib/server';
-import { parseStored, type StoredRow } from '@/lib/records';
+import { indexColumns, parseStored, type StoredRow } from '@/lib/records';
 
 const command = z.object({ version: z.number().int().min(1) });
 const patchCommand = command.extend({ action: z.enum(['trash', 'restore']) });
@@ -49,9 +49,9 @@ export async function PATCH(
       now = new Date().toISOString();
     const result = await db()
       .prepare(
-        'UPDATE records SET data=?,version=version+1,updated=? WHERE id=? AND kind=? AND version=?',
+        'UPDATE records SET data=?,version=version+1,updated=?,deleted=? WHERE id=? AND kind=? AND version=?',
       )
-      .bind(JSON.stringify(parsed), now, id, kind, input.version)
+      .bind(JSON.stringify(parsed), now, indexColumns(parsed).deleted, id, kind, input.version)
       .run();
     if (result.meta.changes !== 1)
       throw new ApiError(
