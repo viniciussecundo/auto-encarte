@@ -70,3 +70,21 @@ node scripts/canva/serve.mjs
 515 produtos únicos. Foram criados 405 produtos novos e adicionadas 7 fotos a produtos que
 estavam sem imagem; a Biblioteca passou de 165 para 571 produtos. O design "ENCARTES FEED"
 ficou de fora por limite de exportação do Canva.
+
+## Moldes a partir das páginas vazias
+
+`molds.mjs` transforma as páginas A4 vazias dos encartes em moldes do Auto Encarte
+(lista de páginas no topo do script). O fundo é a própria página exportada; os espaços
+vêm das linhas da grade do Canva (ou de cada cartão, quando não há linhas); as cores
+saem das páginas preenchidas com o mesmo cabeçalho, com contraste mínimo garantido no
+preço; a validade vai para o cabeçalho se cair sobre algum espaço. Gera
+`canva-import/molds.json`, os fundos em `molds/<n>.jpg` e prévias com os espaços
+desenhados (`molds/preview-<n>.jpg`).
+
+```bash
+node scripts/canva/molds.mjs
+```
+
+Em 15/10/2026 foram importados 12 moldes (nome com "(Canva)" e ID `canva-mold-<design>-<página>`),
+enviando cada fundo para `/api/assets` e o molde para `/api/records/molds` pelo navegador
+logado, como na importação de produtos.
