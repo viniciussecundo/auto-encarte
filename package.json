@@ -13,7 +13,8 @@
     "lint": "eslint . --ignore-pattern dist --ignore-pattern .next",
     "db:generate": "drizzle-kit generate",
     "format": "prettier --write .",
-    "format:check": "prettier --check ."
+    "format:check": "prettier --check .",
+    "test": "node --experimental-strip-types --test scripts/parser.test.mjs scripts/core.test.mjs scripts/catalog.test.mjs scripts/mold-profiles.test.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.7.0",
