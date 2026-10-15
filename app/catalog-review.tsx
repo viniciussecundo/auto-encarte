@@ -160,8 +160,7 @@ export default function CatalogReview({
         <Button onClick={onContinue}>Montar encarte</Button>
       </div>
       <p className="small">
-        Você pode montar com pendências e resolvê-las na revisão. A exportação exige todas as
-        ofertas conferidas.
+        Você pode montar e exportar com pendências: no arquivo, o que faltar sai em branco.
       </p>
     </section>
   );

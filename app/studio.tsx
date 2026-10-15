@@ -1265,7 +1265,7 @@ export default function Studio() {
                                 <Button
                                   key={format}
                                   variant="outline"
-                                  disabled={busy || unresolved > 0 || !edition.offers.length}
+                                  disabled={busy || !edition.offers.length}
                                   onClick={() =>
                                     run(async () => {
                                       const ws = await exportEdition(
@@ -1289,8 +1289,11 @@ export default function Studio() {
                               ))}
                             </div>
                             {unresolved > 0 && (
-                              <p className="small">
-                                Resolva as {unresolved} pendências para liberar a exportação.
+                              <p className="small warning-text">
+                                {unresolved === 1
+                                  ? '1 oferta incompleta'
+                                  : unresolved + ' ofertas incompletas'}
+                                : no arquivo, o que faltar (foto, nome ou preço) sai em branco.
                               </p>
                             )}
                           </>

@@ -39,6 +39,8 @@ export async function compose(
   m: Mold,
   offers: Offer[],
   validity: string,
+  /** Arquivo final: o que estiver incompleto fica em branco, sem avisos na arte. */
+  print = false,
 ) {
   const K = (await import('konva')).default;
   const W = m.background.width,
@@ -86,7 +88,7 @@ export async function compose(
       // Ajustes por produto crescem a partir do centro, sem sair do espaço.
       const area = { x: s.x * W, y: s.y * H, w: s.w * W, h: s.h * H };
       const imbox = scaleBox(absolute(s, s.image, W, H), size.image, area);
-      if (!o.assets.length) {
+      if (!o.assets.length && !print) {
         layer.add(
           new K.Rect({
             x: imbox.x,
@@ -119,12 +121,14 @@ export async function compose(
         if (printWidthMm > 0 && img.width / (printWidthMm / 25.4) < 150)
           warnings.push('Baixa resolução: ' + o.description);
       }
-      fitText(
-        o.description.toUpperCase(),
-        scaleBox(absolute(s, s.description, W, H), size.name, area),
-        ((m.style.size * W) / 1000) * size.name,
-        colors.text,
-      );
+      if (!print || o.description.trim())
+        fitText(
+          o.description.toUpperCase(),
+          scaleBox(absolute(s, s.description, W, H), size.name, area),
+          ((m.style.size * W) / 1000) * size.name,
+          colors.text,
+        );
+      if (print && o.cents === null) continue;
       const p = scaleBox(absolute(s, s.price, W, H), size.price, area);
       layer.add(
         new K.Rect({
@@ -180,9 +184,9 @@ export async function exportEdition(
   format: 'png' | 'jpg' | 'pdf',
   name: string,
 ) {
-  const { pages, pending, moldProblems } = await import('./encarte');
-  if (offers.some(pending) || !offers.length)
-    throw Error('Resolva as pendências antes de exportar.');
+  const { pages, moldProblems } = await import('./encarte');
+  // Ofertas incompletas não bloqueiam: o espaço sai só com o que estiver preenchido.
+  if (!offers.length) throw Error('Adicione pelo menos uma oferta para exportar.');
   const errors = moldProblems(m);
   if (errors.length) throw Error(errors.join(' '));
   const { jsPDF } = await import('jspdf');
@@ -198,7 +202,7 @@ export async function exportEdition(
       document.body.appendChild(host);
       let scene: Awaited<ReturnType<typeof compose>> | undefined;
       try {
-        scene = await compose(host, m, list[i], validity);
+        scene = await compose(host, m, list[i], validity, true);
         warnings.push(...scene.warnings);
         if (scene.warnings.some((x) => x.startsWith('Texto')))
           throw Error('Há textos que não cabem. Ajuste o molde ou as descrições.');
