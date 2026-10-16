@@ -48,3 +48,6 @@ tsconfig.tsbuildinfo
 
 # Dados da importação do Canva (páginas exportadas, recortes, catálogo).
 /canva-import/
+
+# Dados gerados no tratamento de fotos do Canva (não versionar).
+/polish/
