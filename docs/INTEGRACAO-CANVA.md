@@ -25,7 +25,18 @@ O preço vem dividido para reproduzir o selo com o valor inteiro grande e os cen
 
 ## OAuth e armazenamento
 
-Os helpers locais preparam Authorization Code + PKCE com `S256`, state aleatório de uso único, validade de dez minutos, identidade do usuário (`userId` + e-mail), cookie de vínculo de navegador `HttpOnly; Secure; SameSite=Lax` e URL de retorno exatamente igual à cadastrada no app. O verificador PKCE e o conjunto de tokens são cifrados com AES-GCM, usando chave de runtime de 32 bytes. D1 armazena somente os ciphertexts, identidade do proprietário, escopos e expiração. O refresh token rotativo é renovado no backend e gravado cifrado, com lease D1 para evitar renovações concorrentes. Não há endpoints OAuth nesta versão.
+Os helpers locais preparam Authorization Code + PKCE com `S256`, state aleatório de uso único, validade de dez minutos, identidade do usuário (`userId` + e-mail), cookie de vínculo de navegador `HttpOnly; Secure; SameSite=Lax` e URL de retorno exatamente igual à cadastrada no app. O verificador PKCE e o conjunto de tokens são cifrados com AES-GCM, usando chave de runtime de 32 bytes. D1 armazena somente os ciphertexts, identidade do proprietário, escopos e expiração. O refresh token rotativo é renovado no backend e gravado cifrado, com lease D1 para evitar renovações concorrentes. As rotas de conexão são:
+
+| Rota | Função |
+| --- | --- |
+| `GET /api/canva/oauth/start` | Grava o state e redireciona para a autorização da Canva. |
+| `GET /api/canva/oauth/callback` | Consome o state uma única vez, troca o código pelos tokens e volta para `/?canva=conectado`, `cancelado` ou `erro`. |
+| `GET /api/canva/status` | Informa se a integração está ligada, se a conta está conectada e qual modelo está configurado. |
+| `POST /api/canva/disconnect` | Revoga a autorização na Canva e apaga tokens, vínculos de imagem e trabalhos do usuário. |
+
+O retorno chega por navegação vinda de canva.com, por isso não exige `Referer` do próprio site; a proteção é o state de uso único, o cookie de vínculo do navegador e o mesmo usuário autenticado. Cadastre no app da Canva a URL de retorno exatamente igual a `CANVA_REDIRECT_URI`.
+
+Na tela de montagem, o painel Canva só aparece com a integração ligada. Ele gera um design novo por bloco de até 24 ofertas confirmadas e mostra os links para abrir na Canva.
 
 `sameOrigin` exige uma origem igual em mutações, aceitando `Origin` ou `Referer` same-origin; origens divergentes ou ausentes são rejeitadas. Leituras GET sem ambos continuam permitidas por serem operações de leitura; um `Referer` estrangeiro é rejeitado. Corpos JSON das rotas de autofill e vínculo de imagem têm limite de bytes mesmo sem `Content-Length`.
 

@@ -53,6 +53,7 @@ import ProductEditor from './product-editor';
 import ProductLibrary from './product-library';
 import HistoryView from './history-view';
 import CatalogReview from './catalog-review';
+import CanvaPanel from './canva-panel';
 import { request, save, upload, RequestError } from '@/lib/client';
 import {
   associate,
@@ -1296,6 +1297,13 @@ export default function Studio() {
                                 : no arquivo, o que faltar (foto, nome ou preço) sai em branco.
                               </p>
                             )}
+                            <CanvaPanel
+                              edition={edition}
+                              dirty={dirty}
+                              busy={busy}
+                              run={run}
+                              onStatus={setStatus}
+                            />
                           </>
                         )}
                       </section>
