@@ -72,6 +72,7 @@ import {
   type Edition,
 } from '@/lib/encarte';
 import { exportEdition } from '@/lib/render';
+import { downloadBackup } from '@/lib/backup';
 import { sample } from '@/lib/sample';
 import { importedMold } from '@/lib/import';
 import { saleUnit } from '@/lib/encarte';
@@ -782,6 +783,21 @@ export default function Studio() {
               </div>
               <Button variant="outline" disabled={loading || busy} onClick={() => void load()}>
                 Atualizar dados
+              </Button>
+              <Button
+                variant="outline"
+                disabled={loading || busy}
+                onClick={() =>
+                  void run(async () => {
+                    const r = await downloadBackup(setStatus);
+                    setStatus(
+                      `Backup baixado: ${r.produtos} produtos, ${r.moldes} moldes, ${r.edicoes} edições e ${r.imagensBaixadas} imagens` +
+                        (r.falhas.length ? ` (${r.falhas.length} com falha).` : '.'),
+                    );
+                  })
+                }
+              >
+                Baixar backup
               </Button>
               <a href="/signout-with-chatgpt?return_to=/" target="_top">
                 Sair da conta
