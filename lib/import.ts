@@ -36,7 +36,7 @@ export function importedMold(asset: Asset, slug: string) {
     // Medido na arte preenchida: o nome e o selo ficam a uma distância fixa do pé de cada bloco.
     for (const s of m.slots) {
       const h = s.h * asset.height;
-      s.image = { x: 0.05, y: 0.04, w: 0.9, h: 1 - 0.06 - 118 / h };
+      s.image = { x: 0.03, y: 0.03, w: 0.94, h: 1 - 0.03 - 116 / h };
       s.description = { x: 0.07, y: 1 - 112 / h, w: 0.72, h: 40 / h };
       s.price = { x: 0.44, y: 1 - 80 / h, w: 0.55, h: 74 / h };
     }
