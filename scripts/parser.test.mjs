@@ -37,6 +37,8 @@ test('unidade de venda', () => {
   assert.equal(saleUnit('Coxa de frango kg'), 'KG');
   assert.equal(saleUnit('Linguiça 1kg'), 'CADA');
   assert.equal(saleUnit('Feijão preto kg'), 'CADA');
+  assert.equal(saleUnit('File de peito Jaguá BDJ kg'), 'CADA');
+  assert.equal(saleUnit('Coxa bandeja kg'), 'CADA');
 });
 
 test('quantidades com decimais', () => {

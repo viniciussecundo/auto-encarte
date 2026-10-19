@@ -78,9 +78,11 @@ test('mapeia quatro ofertas confirmadas para nomes, centavos, KG/CADA e assets C
     userEmail: 'OWNER@example.test',
   });
   assert.equal(payload.type, 'create_from_design');
-  assert.equal(Object.keys(payload.data).length, 16);
-  assert.equal(payload.data.produto_01_preco.text, 'R$ 12,90');
-  assert.equal(payload.data.produto_02_preco.text, 'R$ 6,59');
+  assert.equal(Object.keys(payload.data).length, 20);
+  assert.equal(payload.data.produto_01_preco_inteiro.text, '12');
+  assert.equal(payload.data.produto_01_preco_centavos.text, ',90');
+  assert.equal(payload.data.produto_02_preco_inteiro.text, '6');
+  assert.equal(payload.data.produto_02_preco_centavos.text, ',59');
   assert.equal(payload.data.produto_02_unidade.text, 'KG');
   assert.equal(payload.data.produto_01_unidade.text, 'CADA');
   assert.equal(payload.data.produto_04_imagem.asset_id, 'canva-image-4');
@@ -140,7 +142,7 @@ test('bloqueia imagem ausente, asset Canva não aprovado e imagem local de outro
 
 test('confere campos faltantes, renomeados e com tipo errado; escala até 24 produtos', () => {
   assert.throws(
-    () => validateCanvaDataset({ ...dataset, produto_02_preco: undefined }, 4),
+    () => validateCanvaDataset({ ...dataset, produto_02_preco_inteiro: undefined }, 4),
     /campos ausentes/,
   );
   const renamed = { ...dataset, produto_01_nome_novo: dataset.produto_01_nome };
@@ -150,8 +152,40 @@ test('confere campos faltantes, renomeados e com tipo errado; escala até 24 pro
     () => validateCanvaDataset({ ...dataset, produto_01_imagem: { type: 'text' } }, 4),
     /tipos incompatíveis/,
   );
-  assert.equal(Object.keys(expectedCanvaDataset(24)).length, 96);
+  assert.equal(Object.keys(expectedCanvaDataset(24)).length, 120);
   assert.throws(() => expectedCanvaDataset(25), /1 a 24/);
+  assert.throws(() => validateCanvaDataset(dataset, 5), /comporta 4 produtos/);
+});
+
+test('página incompleta usa modelo maior e deixa os espaços restantes em branco', () => {
+  const payload = buildCanvaAutofillPayload({
+    designId: 'design-test-24',
+    title: 'Última página',
+    offers: offers.slice(0, 2),
+    products,
+    dataset: expectedCanvaDataset(24),
+    approvedAssets: links,
+    userEmail: 'owner@example.test',
+  });
+  assert.equal(payload.data.produto_02_preco_inteiro.text, '6');
+  assert.equal(payload.data.produto_03_nome.text, ' ');
+  assert.equal(payload.data.produto_24_preco_centavos.text, ' ');
+  assert.equal(payload.data.produto_03_imagem, undefined);
+  assert.equal(Object.keys(payload.data).length, 2 * 5 + 22 * 4);
+});
+
+test('preço acima de mil mantém o separador de milhar', () => {
+  const payload = buildCanvaAutofillPayload({
+    designId: 'design-test-4',
+    title: 'Milhar',
+    offers: offers.map((offer, index) => (index ? offer : { ...offer, cents: 123456 })),
+    products,
+    dataset,
+    approvedAssets: links,
+    userEmail: 'owner@example.test',
+  });
+  assert.equal(payload.data.produto_01_preco_inteiro.text, '1.234');
+  assert.equal(payload.data.produto_01_preco_centavos.text, ',56');
 });
 
 test('descrições longas são mantidas sem truncamento, acima do limite são recusadas', () => {

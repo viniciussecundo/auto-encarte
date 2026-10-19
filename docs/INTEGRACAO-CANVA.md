@@ -11,7 +11,17 @@ Este checkout contém a estrutura local do Canva Autofill, mas não tem app, cre
 5. Exige um vínculo aprovado entre a imagem local vinculada ao produto e um asset de imagem pertencente à conta Canva conectada.
 6. Envia um job `create_from_design`, registra o job para o mesmo usuário e permite consultar seu status. Nenhuma rota usa `update_design`.
 
-O app da Canva deve ter campos únicos de texto para nome/preço/unidade e imagem por posição. Para a primeira lâmina, configure os quatro grupos `produto_01_*` a `produto_04_*`. O motor aceita futuras páginas com até 24 ofertas, desde que o design tenha exatamente os grupos correspondentes.
+Cada posição do modelo Canva tem cinco campos de Autofill:
+
+| Campo | Tipo | Exemplo |
+| --- | --- | --- |
+| `produto_01_nome` | texto | FILE DE PEITO JAGUÁ BDJ |
+| `produto_01_preco_inteiro` | texto | 16 |
+| `produto_01_preco_centavos` | texto | ,95 |
+| `produto_01_unidade` | texto | KG ou CADA |
+| `produto_01_imagem` | imagem | foto vinculada ao produto |
+
+O preço vem dividido para reproduzir o selo com o valor inteiro grande e os centavos pequenos. As posições vão de `produto_01` até `produto_24`, sem pular números. O modelo pode comportar mais produtos que a página (por exemplo, a última página de uma lista): as posições que sobram recebem textos em branco e mantêm a imagem padrão do modelo, por isso use uma imagem transparente como padrão em cada posição.
 
 ## OAuth e armazenamento
 

@@ -47,7 +47,8 @@ export class CanvaIntegrationError extends Error {
   }
 }
 
-const fieldKey = (position: number, suffix: 'nome' | 'preco' | 'unidade' | 'imagem') =>
+type FieldSuffix = 'nome' | 'preco_inteiro' | 'preco_centavos' | 'unidade' | 'imagem';
+const fieldKey = (position: number, suffix: FieldSuffix) =>
   `produto_${String(position).padStart(2, '0')}_${suffix}`;
 
 export function expectedCanvaDataset(productCount: number): CanvaDataset {
@@ -56,7 +57,8 @@ export function expectedCanvaDataset(productCount: number): CanvaDataset {
   const dataset: CanvaDataset = {};
   for (let position = 1; position <= productCount; position++) {
     dataset[fieldKey(position, 'nome')] = { type: 'text' };
-    dataset[fieldKey(position, 'preco')] = { type: 'text' };
+    dataset[fieldKey(position, 'preco_inteiro')] = { type: 'text' };
+    dataset[fieldKey(position, 'preco_centavos')] = { type: 'text' };
     dataset[fieldKey(position, 'unidade')] = { type: 'text' };
     dataset[fieldKey(position, 'imagem')] = { type: 'image' };
   }
@@ -83,8 +85,18 @@ export function parseCanvaDataset(value: unknown): CanvaDataset {
   return dataset;
 }
 
+/** Valida o modelo e devolve quantos produtos ele comporta (pode ser mais que a página). */
 export function validateCanvaDataset(dataset: CanvaDataset, productCount: number) {
-  const expected = expectedCanvaDataset(productCount);
+  const capacity = Math.max(
+    0,
+    ...Object.keys(dataset).map((key) => Number(/^produto_(\d{2})_/.exec(key)?.[1] || 0)),
+  );
+  if (capacity < productCount)
+    throw new CanvaIntegrationError(
+      `O modelo Canva comporta ${capacity} produtos, mas a página tem ${productCount}.`,
+      'invalid_data',
+    );
+  const expected = expectedCanvaDataset(capacity);
   const keys = Object.keys(dataset).sort();
   const expectedKeys = Object.keys(expected).sort();
   const missing = expectedKeys.filter((key) => !dataset[key]);
@@ -105,10 +117,15 @@ export function validateCanvaDataset(dataset: CanvaDataset, productCount: number
       'invalid_data',
     );
   }
+  return capacity;
 }
 
-function centsToBRL(cents: number) {
-  return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(cents / 100);
+/** Preço no formato do selo: "16" grande e ",95" pequeno. */
+function priceParts(cents: number) {
+  return {
+    whole: new Intl.NumberFormat('pt-BR').format(Math.floor(cents / 100)),
+    decimal: ',' + String(cents % 100).padStart(2, '0'),
+  };
 }
 
 function selectedCatalogAsset(offer: Offer, product: Product): Asset {
@@ -146,7 +163,7 @@ export function buildCanvaAutofillPayload(input: {
     );
   if (!offers.length || offers.length > CANVA_PRODUCT_LIMIT)
     throw new CanvaIntegrationError('A página deve conter de 1 a 24 ofertas.', 'invalid_data');
-  validateCanvaDataset(dataset, offers.length);
+  const capacity = validateCanvaDataset(dataset, offers.length);
   const productMap = new Map(products.map((product) => [product.id, product]));
   const approved = new Map(
     approvedAssets
@@ -199,10 +216,17 @@ export function buildCanvaAutofillPayload(input: {
         'invalid_data',
       );
     data[fieldKey(position, 'nome')] = { type: 'text', text: offer.description };
-    data[fieldKey(position, 'preco')] = { type: 'text', text: centsToBRL(offer.cents!) };
+    const { whole, decimal } = priceParts(offer.cents!);
+    data[fieldKey(position, 'preco_inteiro')] = { type: 'text', text: whole };
+    data[fieldKey(position, 'preco_centavos')] = { type: 'text', text: decimal };
     data[fieldKey(position, 'unidade')] = { type: 'text', text: offer.unit };
     data[fieldKey(position, 'imagem')] = { type: 'image', asset_id: canvaAssetId };
   }
+  // Espaços que sobram numa página incompleta: textos em branco; a imagem fica a padrão do modelo
+  // (use uma imagem transparente no modelo para o espaço sair vazio).
+  for (let position = offers.length + 1; position <= capacity; position++)
+    for (const suffix of ['nome', 'preco_inteiro', 'preco_centavos', 'unidade'] as const)
+      data[fieldKey(position, suffix)] = { type: 'text', text: ' ' };
   return { type: 'create_from_design', design_id: designId, title, data };
 }
 
