@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX `canva_asset_links_unique` ON `canva_asset_links` (`user_email`,`product_id`,`local_asset_id`);

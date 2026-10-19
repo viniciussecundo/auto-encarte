@@ -15,6 +15,48 @@
       "when": 1792071667926,
       "tag": "0001_indexed_columns",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1792228921864,
+      "tag": "0002_mighty_supernaut",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1792231338973,
+      "tag": "0003_canva_autofill",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1792231424251,
+      "tag": "0004_canva_asset_link_unique",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1792231496176,
+      "tag": "0005_canva_refresh_lock",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1792232697042,
+      "tag": "0006_canva_usage_limits",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1792232702952,
+      "tag": "0007_canva_oauth_browser_binding",
+      "breakpoints": true
     }
   ]
 }
