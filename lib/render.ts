@@ -26,6 +26,31 @@ export function loadImage(id: string) {
     );
   return cache.get(id)!;
 }
+/** Fontes servidas pelo próprio site (public/fonts), carregadas antes de desenhar no canvas. */
+const FONT_FILES: Record<string, string> = {
+  Poppins: '/fonts/poppins-latin-700-normal.woff2',
+};
+/** Entrelinha medida nas artes da Canva para cada fonte. */
+const LINE_HEIGHT: Record<string, number> = { Poppins: 0.95 };
+const fonts = new Map<string, Promise<void>>();
+function loadFont(name: string) {
+  const file = FONT_FILES[name];
+  if (!file || typeof FontFace === 'undefined') return Promise.resolve();
+  if (!fonts.has(name))
+    fonts.set(
+      name,
+      new FontFace(name, `url(${file})`, { weight: '700' })
+        .load()
+        .then((face) => {
+          document.fonts.add(face);
+        })
+        .catch(() => {
+          fonts.delete(name);
+          throw Error('Não foi possível carregar a fonte ' + name + '. Tente novamente.');
+        }),
+    );
+  return fonts.get(name)!;
+}
 export function absolute(slot: Slot, box: Box, W: number, H: number) {
   return {
     x: (slot.x + box.x * slot.w) * W,
@@ -43,6 +68,7 @@ export async function compose(
   print = false,
 ) {
   const K = (await import('konva')).default;
+  await loadFont(m.style.font);
   const W = m.background.width,
     H = m.background.height;
   const stage = new K.Stage({ container, width: W, height: H });
@@ -52,7 +78,15 @@ export async function compose(
   try {
     layer.add(new K.Rect({ width: W, height: H, fill: 'white' }));
     layer.add(new K.Image({ image: await loadImage(m.background.id), width: W, height: H }));
-    const fitText = (text: string, b: Box, size: number, color: string, align = 'left') => {
+    /** `line`: texto de uma linha só (partes do preço), reduz até caber na largura. */
+    const fitText = (
+      text: string,
+      b: Box,
+      size: number,
+      color: string,
+      align = 'left',
+      line = false,
+    ) => {
       const t = new K.Text({
         x: b.x,
         y: b.y,
@@ -62,13 +96,18 @@ export async function compose(
         fontFamily: m.style.font,
         fontStyle: 'bold',
         fill: color,
-        lineHeight: 1.05,
+        lineHeight: LINE_HEIGHT[m.style.font] || 1.05,
         align,
+        ...(line ? { wrap: 'none' } : {}),
       });
-      while (t.height() > b.h && t.fontSize() > size * 0.65) t.fontSize(t.fontSize() - 1);
+      while (
+        (t.height() > b.h || (line && t.measureSize(text).width > b.w)) &&
+        t.fontSize() > size * (line ? 0.4 : 0.65)
+      )
+        t.fontSize(t.fontSize() - 1);
       if (t.height() > b.h + 0.5) warnings.push('Texto não cabe: ' + text.slice(0, 50));
       t.height(b.h);
-      t.ellipsis(true);
+      if (!line) t.ellipsis(true);
       layer.add(t);
       return t;
     };
@@ -142,32 +181,61 @@ export async function compose(
       );
       const main = o.cents === null ? '?' : String(Math.floor(o.cents / 100)),
         dec = o.cents === null ? '??' : String(o.cents % 100).padStart(2, '0');
+      // Proporções medidas no selo das artes da Canva (altura do selo = 1).
       fitText(
         'R$',
-        { x: p.x + p.w * 0.035, y: p.y + p.h * 0.4, w: p.w * 0.12, h: p.h * 0.35 },
-        p.h * 0.2,
+        { x: p.x + p.w * 0.035, y: p.y + p.h * 0.38, w: p.w * 0.16, h: p.h * 0.3 },
+        p.h * 0.22,
         colors.priceText,
+        'left',
+        true,
       );
-      const mainSize = Math.min(p.h * 0.92, (p.w * 0.48) / (main.length * 0.62));
+      // Valor e centavos formam um bloco: o número começa logo após o "R$" e os centavos
+      // vêm colados nele, como no selo da Canva.
+      const measure = (text: string, size: number) =>
+        new K.Text({ text, fontSize: size, fontFamily: m.style.font, fontStyle: 'bold' }).width();
+      const start = p.x + p.w * 0.14,
+        limit = p.x + p.w * 0.97;
+      let mainSize = p.h * 0.95,
+        centsSize = p.h * 0.56;
+      while (
+        start + measure(main, mainSize) + measure(',' + dec, centsSize) > limit &&
+        mainSize > p.h * 0.5
+      ) {
+        mainSize *= 0.96;
+        centsSize *= 0.96;
+      }
+      const mainWidth = measure(main, mainSize),
+        centsX = start + mainWidth,
+        centsWidth = Math.max(measure(',' + dec, centsSize), p.w * 0.3);
       fitText(
         main,
-        { x: p.x + p.w * 0.16, y: p.y + p.h * 0.03, w: p.w * 0.49, h: p.h * 0.94 },
+        { x: start, y: p.y + p.h * 0.5 - mainSize * 0.5, w: mainWidth + 2, h: mainSize * 1.1 },
         mainSize,
         colors.priceText,
-        'right',
+        'left',
+        true,
       );
       fitText(
         ',' + dec,
-        { x: p.x + p.w * 0.65, y: p.y + p.h * 0.08, w: p.w * 0.33, h: p.h * 0.49 },
-        p.h * 0.46,
+        {
+          x: centsX,
+          y: p.y + p.h * 0.03,
+          w: Math.min(centsWidth, limit - centsX + 4),
+          h: p.h * 0.6,
+        },
+        centsSize,
         colors.priceText,
+        'left',
+        true,
       );
       fitText(
         o.unit,
-        { x: p.x + p.w * 0.61, y: p.y + p.h * 0.6, w: p.w * 0.36, h: p.h * 0.32 },
-        p.h * 0.23,
+        { x: centsX, y: p.y + p.h * 0.6, w: Math.min(centsWidth, limit - centsX), h: p.h * 0.32 },
+        p.h * 0.26,
         colors.priceText,
         'center',
+        true,
       );
     }
     layer.draw();

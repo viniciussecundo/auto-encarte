@@ -37,12 +37,14 @@ export function importedMold(asset: Asset, slug: string) {
     for (const s of m.slots) {
       const h = s.h * asset.height;
       s.image = { x: 0.05, y: 0.04, w: 0.9, h: 1 - 0.06 - 118 / h };
-      s.description = { x: 0.04, y: 1 - 112 / h, w: 0.92, h: 40 / h };
-      s.price = { x: 0.5, y: 1 - 78 / h, w: 0.48, h: 74 / h };
+      s.description = { x: 0.07, y: 1 - 112 / h, w: 0.72, h: 40 / h };
+      s.price = { x: 0.44, y: 1 - 80 / h, w: 0.55, h: 74 / h };
     }
     m.style = {
       ...m.style,
-      text: '#111111',
+      font: 'Poppins',
+      size: 12.9,
+      text: '#000000',
       priceBg: '#ED1516',
       priceText: '#FFDE59',
       validityColor: '#FFFFFF',

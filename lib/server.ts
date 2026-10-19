@@ -86,7 +86,7 @@ const mold = z.object({
   slots: z.array(slot).min(1).max(100),
   validity: box,
   style: z.object({
-    font: z.enum(['Arial', 'Verdana', 'Georgia']),
+    font: z.enum(['Arial', 'Verdana', 'Georgia', 'Poppins']),
     size: z.number().min(8).max(80),
     text: color,
     priceBg: color,
