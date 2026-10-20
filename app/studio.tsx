@@ -1,5 +1,5 @@
 'use client';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -83,6 +83,9 @@ type Data = {
   user: { email: string; name: string };
 };
 const emptyOffers: Offer[] = [];
+type ExportFormat = 'png' | 'jpg' | 'pdf';
+const formats: ExportFormat[] = ['pdf', 'png', 'jpg'];
+const formatKey = 'auto-encarte:formato';
 export default function Studio() {
   const [moldDay, setMoldDay] = useState('Sábado'),
     [capacity, setCapacity] = useState('24'),
@@ -110,6 +113,7 @@ export default function Studio() {
     [picker, setPicker] = useState<number | null>(null),
     [query, setQuery] = useState(''),
     [warnings, setWarnings] = useState<string[]>([]),
+    [format, setFormat] = useState<ExportFormat>('pdf'),
     [conflict, setConflict] = useState(false),
     [revision, setRevision] = useState(0),
     [recovered, setRecovered] = useState(false);
@@ -217,9 +221,12 @@ export default function Studio() {
   const products = allProducts.filter((p) => !p.deletedAt);
   const unresolved = edition?.offers.filter(pending).length || 0;
   const onWarnings = useCallback((w: string[]) => setWarnings(w), []);
+  const listCount = useMemo(() => (text.trim() ? parseList(text).length : 0), [text]);
+  const canReview = Boolean(currentMold && text.trim() && validity.trim());
   const review = async (value = text) => {
     if (!currentMold) throw Error('Cadastre ou escolha um molde.');
     if (!value.trim()) throw Error('Cole a lista de ofertas.');
+    if (!validity.trim()) throw Error('Informe a validade das ofertas.');
     const offers = associate(parseList(value), products);
     if (offers.length > 500) throw Error('Use até 500 ofertas por edição.');
     const draft: Edition = {
@@ -465,6 +472,73 @@ export default function Studio() {
     else if (adjusting === j) setAdjusting(index);
     setDirty(true);
   }
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(formatKey);
+      if (formats.includes(saved as ExportFormat)) setFormat(saved as ExportFormat);
+    } catch {}
+  }, []);
+  function chooseFormat(f: ExportFormat) {
+    setFormat(f);
+    try {
+      localStorage.setItem(formatKey, f);
+    } catch {}
+  }
+  function exportNow() {
+    if (!edition || busy || !edition.offers.length) return;
+    void run(async () => {
+      const ws = await exportEdition(
+        edition.mold,
+        edition.offers,
+        validity,
+        format,
+        (name || edition.name).replace(/[^\p{L}\p{N} _-]/gu, '').slice(0, 100) || 'encarte',
+      );
+      setWarnings(ws);
+      const total = chunks.length;
+      setStatus(
+        format.toUpperCase() +
+          ' exportado: ' +
+          (total === 1 ? '1 página' : total + ' páginas') +
+          ', ' +
+          edition.offers.length +
+          ' ofertas' +
+          (unresolved ? ', ' + unresolved + ' incompletas.' : '.'),
+      );
+    });
+  }
+  function showPending() {
+    if (!edition) return;
+    const index = edition.offers.findIndex(pending);
+    if (index < 0) return;
+    setPage(Math.floor(index / (edition.mold.slots.length || 1)));
+    setTimeout(() =>
+      document
+        .getElementById('offer-' + edition.offers[index].id)
+        ?.scrollIntoView({ block: 'center', behavior: 'smooth' }),
+    );
+  }
+  const shortcuts = useRef<(e: KeyboardEvent) => void>(() => {});
+  const onShortcut = (e: KeyboardEvent) => {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey || !edition || view !== 'new') return;
+    if (document.querySelector('[role="dialog"]')) return;
+    const key = e.key.toLowerCase();
+    if (key === 's') {
+      e.preventDefault();
+      if (!busy) void saveEdition();
+    } else if (key === 'e' && edition.stage !== 'catalog') {
+      e.preventDefault();
+      exportNow();
+    }
+  };
+  useEffect(() => {
+    shortcuts.current = onShortcut;
+  });
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => shortcuts.current(e);
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
+  }, []);
   async function run(action: () => Promise<void>) {
     setBusy(true);
     setError('');
@@ -719,6 +793,8 @@ export default function Studio() {
                     <SidebarMenuButton
                       isActive={view === key}
                       onClick={() => {
+                        // Moldes abre no dia escolhido para a edição.
+                        if (key === 'molds' && view !== 'molds') setProfile(moldDay);
                         setView(String(key));
                         setEditingMold(null);
                       }}
@@ -778,7 +854,9 @@ export default function Studio() {
                 <strong>{productCounts.trash}</strong>
               </button>
               <div className="aside-meta">
-                <span>{data?.molds.length || 0} moldes</span>
+                <span>
+                  {data?.molds.length === 1 ? '1 molde' : (data?.molds.length || 0) + ' moldes'}
+                </span>
               </div>
               <Button variant="outline" disabled={loading || busy} onClick={() => void load()}>
                 Atualizar dados
@@ -925,6 +1003,10 @@ export default function Studio() {
                           <TextField
                             label="Validade das ofertas"
                             value={validity}
+                            placeholder="Ex.: 10 a 12/09"
+                            error={
+                              validity.trim() ? undefined : 'Obrigatória: sai impressa no encarte.'
+                            }
                             onChange={(v) => {
                               setValidity(v);
                               setDirty(true);
@@ -944,6 +1026,14 @@ export default function Studio() {
                                 setDirty(true);
                                 setRecovered(false);
                               }}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && canReview) {
+                                  e.preventDefault();
+                                  void run(async () => {
+                                    await review();
+                                  });
+                                }
+                              }}
                               placeholder={
                                 'Arroz Tio José 5kg — R$ 15,95\nFeijão preto Tio Lano kg — R$ 4,99'
                               }
@@ -960,7 +1050,8 @@ export default function Studio() {
                                 Usar lista de exemplo
                               </Button>
                               <Button
-                                disabled={!currentMold || !text.trim()}
+                                disabled={!canReview}
+                                title="Ctrl+Enter"
                                 onClick={() =>
                                   void run(async () => {
                                     await review();
@@ -998,6 +1089,7 @@ export default function Studio() {
                                 return (
                                   <article
                                     key={o.id}
+                                    id={'offer-' + o.id}
                                     className={'offer-card ' + (pending(o) ? 'pending' : '')}
                                   >
                                     <div className="offer-head">
@@ -1222,6 +1314,7 @@ export default function Studio() {
                               setProfile(moldDay);
                               setView('molds');
                             }}
+                            offerCount={listCount}
                           />
                         )}{' '}
                         {currentMold ? (
@@ -1251,51 +1344,63 @@ export default function Studio() {
                         )}
                         {edition && (
                           <>
-                            <div className="button-row">
-                              <Button onClick={() => saveEdition()} disabled={busy}>
-                                <Save /> Salvar encarte
+                            {unresolved > 0 && (
+                              <div className="export-pending">
+                                <p>
+                                  {unresolved === 1
+                                    ? '1 oferta incompleta'
+                                    : unresolved + ' ofertas incompletas'}
+                                  : o que faltar (foto, nome ou preço) sai em branco.
+                                </p>
+                                <Button variant="outline" size="sm" onClick={showPending}>
+                                  Ver pendentes
+                                </Button>
+                              </div>
+                            )}
+                            <div className="export-bar">
+                              <div
+                                className="format-choice"
+                                role="radiogroup"
+                                aria-label="Formato de exportação"
+                              >
+                                {formats.map((f) => (
+                                  <button
+                                    key={f}
+                                    type="button"
+                                    role="radio"
+                                    aria-checked={format === f}
+                                    onClick={() => chooseFormat(f)}
+                                  >
+                                    {f.toUpperCase()}
+                                  </button>
+                                ))}
+                              </div>
+                              <Button
+                                disabled={busy || !edition.offers.length}
+                                title="Ctrl+E"
+                                onClick={exportNow}
+                              >
+                                <Download /> Exportar {format.toUpperCase()}
                               </Button>
                             </div>
-                            <h2>Exportar</h2>
                             <p className="small">
-                              PDF A4 vertical com margens. PNG/JPG em arquivos por página.
+                              {format === 'pdf'
+                                ? 'PDF A4 vertical com margens, todas as páginas num arquivo.'
+                                : 'Um arquivo por página; várias páginas saem num ZIP.'}
                             </p>
                             <div className="button-row">
-                              {(['png', 'jpg', 'pdf'] as const).map((format) => (
-                                <Button
-                                  key={format}
-                                  variant="outline"
-                                  disabled={busy || !edition.offers.length}
-                                  onClick={() =>
-                                    run(async () => {
-                                      const ws = await exportEdition(
-                                        edition.mold,
-                                        edition.offers,
-                                        validity,
-                                        format,
-                                        (name || edition.name)
-                                          .replace(/[^\p{L}\p{N} _-]/gu, '')
-                                          .slice(0, 100) || 'encarte',
-                                      );
-                                      setWarnings(ws);
-                                      setStatus(
-                                        'Exportação concluída. Confira os arquivos baixados.',
-                                      );
-                                    })
-                                  }
-                                >
-                                  <Download /> {format.toUpperCase()}
-                                </Button>
-                              ))}
+                              <Button
+                                variant="outline"
+                                onClick={() => saveEdition()}
+                                disabled={busy}
+                              >
+                                <Save /> Salvar encarte
+                              </Button>
+                              <span className="small shortcut-hint">
+                                <kbd>Ctrl</kbd>+<kbd>S</kbd> salva · <kbd>Ctrl</kbd>+<kbd>E</kbd>{' '}
+                                exporta
+                              </span>
                             </div>
-                            {unresolved > 0 && (
-                              <p className="small warning-text">
-                                {unresolved === 1
-                                  ? '1 oferta incompleta'
-                                  : unresolved + ' ofertas incompletas'}
-                                : no arquivo, o que faltar (foto, nome ou preço) sai em branco.
-                              </p>
-                            )}
                           </>
                         )}
                       </section>

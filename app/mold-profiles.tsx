@@ -22,6 +22,7 @@ export function MoldSelection({
   onCapacity,
   onSelect,
   onAdd,
+  offerCount = 0,
 }: {
   molds: Mold[];
   day: string;
@@ -31,8 +32,22 @@ export function MoldSelection({
   onCapacity: (s: string) => void;
   onSelect: (s: string) => void;
   onAdd: () => void;
+  offerCount?: number;
 }) {
   const matches = profileMolds(molds, day, capacity);
+  const fit = (cap: number) => {
+    const pages = Math.ceil(offerCount / cap);
+    return { cap, pages, empty: pages * cap - offerCount };
+  };
+  // Menos páginas primeiro; depois menos espaços vazios na última.
+  const best = [16, 20, 24]
+    .filter((cap) => profileMolds(molds, day, String(cap)).length)
+    .map(fit)
+    .sort((a, b) => a.pages - b.pages || a.empty - b.empty)[0];
+  const current = Number(capacity) ? fit(Number(capacity)) : null;
+  const describe = (f: { pages: number; empty: number }) =>
+    (f.pages === 1 ? '1 página' : f.pages + ' páginas') +
+    (f.empty ? ' · ' + (f.empty === 1 ? '1 espaço vazio' : f.empty + ' espaços vazios') : '');
   return (
     <div className="mold-selection">
       <Choice
@@ -67,6 +82,26 @@ export function MoldSelection({
           </Button>
         </div>
       )}
+      {offerCount > 0 &&
+        current &&
+        matches.length > 0 &&
+        (best && best.cap !== current.cap && best.empty < current.empty ? (
+          <div className="mold-hint warn">
+            <p>
+              {offerCount} ofertas em {current.cap} espaços: {describe(current)}. Com {best.cap}:{' '}
+              {describe(best)}.
+            </p>
+            <Button size="sm" variant="outline" onClick={() => onCapacity(String(best.cap))}>
+              Usar {best.cap} espaços
+            </Button>
+          </div>
+        ) : (
+          <div className="mold-hint">
+            <p>
+              {offerCount} ofertas: {describe(current)}.
+            </p>
+          </div>
+        ))}
     </div>
   );
 }
