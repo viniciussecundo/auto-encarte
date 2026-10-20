@@ -72,6 +72,8 @@ export default function CanvasPreview({
   /** Parte em edição (foto, nome, selo ou peça do selo); persiste enquanto a cena é refeita. */
   const part = useRef<EditPart>('photo');
   const zoomRef = useRef(zoom);
+  /** Telas de toque: alças maiores para o dedo. */
+  const coarse = typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches;
   const rescale = useRef<(() => void) | null>(null);
   useEffect(() => {
     zoomRef.current = zoom;
@@ -273,7 +275,7 @@ export default function CanvasPreview({
                 enabledAnchors: ['top-left', 'top-right', 'bottom-left', 'bottom-right'],
                 borderStroke: '#2f4fd8',
                 anchorStroke: '#2f4fd8',
-                anchorSize: 9,
+                anchorSize: coarse ? 22 : 9,
                 boundBoxFunc: (old, next) => (next.width < 40 || next.height < 10 ? old : next),
               }),
             );
@@ -324,7 +326,7 @@ export default function CanvasPreview({
             enabledAnchors: ['top-left', 'top-right', 'bottom-left', 'bottom-right'],
             borderStroke: '#2f4fd8',
             anchorStroke: '#2f4fd8',
-            anchorSize: 9,
+            anchorSize: coarse ? 22 : 9,
             boundBoxFunc: (old, next) => (next.width < 14 || next.height < 10 ? old : next),
           });
           const rects = targets.map((t) => {
@@ -516,6 +518,7 @@ export default function CanvasPreview({
     activeOffer,
     validityActive,
     editsValidity,
+    coarse,
   ]);
   return (
     <div ref={wrapper} className={'canvas-wrap' + (zoom > 1 ? ' zoomed' : '')}>

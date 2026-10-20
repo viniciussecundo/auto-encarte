@@ -1,5 +1,6 @@
 'use client';
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -42,6 +43,9 @@ import {
   ArrowUp,
   ArrowDown,
   Settings2,
+  Maximize2,
+  Hand,
+  X,
 } from 'lucide-react';
 import { Choice, TextField } from './fields';
 import CanvasPreview from './canvas-preview';
@@ -114,6 +118,9 @@ export default function Studio() {
     [editingMold, setEditingMold] = useState<{ mold: Mold; edition: boolean } | null>(null),
     [adjusting, setAdjusting] = useState<number | null>(null),
     [zoom, setZoom] = useState(1),
+    [fullscreen, setFullscreen] = useState(false),
+    [fsZoom, setFsZoom] = useState(1),
+    [panning, setPanning] = useState(false),
     [validityActive, setValidityActive] = useState(false),
     [theme, setTheme] = useState<Theme>('light'),
     [editingProduct, setEditingProduct] = useState<Product | 'new' | null>(null),
@@ -227,6 +234,19 @@ export default function Studio() {
   const allProducts = data?.products || [];
   const products = allProducts.filter((p) => !p.deletedAt);
   const unresolved = edition?.offers.filter(pending).length || 0;
+  useEffect(() => {
+    if (!fullscreen) return;
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const key = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !(e.target instanceof HTMLInputElement)) setFullscreen(false);
+    };
+    window.addEventListener('keydown', key);
+    return () => {
+      document.body.style.overflow = previous;
+      window.removeEventListener('keydown', key);
+    };
+  }, [fullscreen]);
   const onWarnings = useCallback((w: string[]) => setWarnings(w), []);
   const review = async (value = text) => {
     if (!currentMold) throw Error('Cadastre ou escolha um molde.');
@@ -706,6 +726,113 @@ export default function Studio() {
     archived: products.filter((p) => p.archived).length,
     trash: allProducts.filter((p) => p.deletedAt).length,
   };
+  const renderStage = (z: number, setZ: (n: number) => void) =>
+    currentMold ? (
+      <div className="preview-stage">
+        <CanvasPreview
+          mold={currentMold}
+          offers={currentOffers}
+          validity={validity}
+          onWarnings={onWarnings}
+          activeOffer={activeLocal}
+          onOfferSelect={
+            layoutStage
+              ? (local) => {
+                  setValidityActive(false);
+                  setAdjusting((now) =>
+                    local === null || now === pageStart + local ? null : pageStart + local,
+                  );
+                }
+              : undefined
+          }
+          zoom={z}
+          onZoom={setZ}
+          validityActive={validityActive && layoutStage}
+          onValiditySelect={
+            layoutStage
+              ? (on) => {
+                  setValidityActive(on);
+                  if (on) setAdjusting(null);
+                }
+              : undefined
+          }
+          onValidityChange={(v) => {
+            setEdition((e) =>
+              e
+                ? {
+                    ...e,
+                    mold: {
+                      ...e.mold,
+                      validity: { x: v.x, y: v.y, w: v.w, h: v.h },
+                      style: {
+                        ...e.mold.style,
+                        validitySize: Math.round(v.size),
+                      },
+                    },
+                  }
+                : e,
+            );
+            setDirty(true);
+          }}
+          onAdjust={(local, patch) =>
+            patchOffer(pageStart + local, {
+              adjust: cleanAdjust(fullAdjust({ adjust: patch })),
+            })
+          }
+        />
+        {layoutStage && validityActive && edition && (
+          <div className="adjust-overlay bottom validity-edit">
+            <div className="offer-adjust-head">
+              <strong>Texto da validade</strong>
+              <Button variant="ghost" size="sm" onClick={() => setValidityActive(false)}>
+                Fechar
+              </Button>
+            </div>
+            <div className="validity-fields">
+              <Input
+                aria-label="Texto da validade"
+                value={validityLine(edition.mold.style, validity)}
+                placeholder="Escreva o que quiser aqui"
+                onChange={(e) => patchStyle({ validityText: e.target.value })}
+              />
+              <input
+                type="color"
+                aria-label="Cor do texto da validade"
+                value={edition.mold.style.validityColor}
+                onChange={(e) => patchStyle({ validityColor: e.target.value })}
+              />
+            </div>
+            <div className="offer-adjust-foot">
+              <span className="small">Arraste para mover; puxe os cantos para aumentar.</span>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={edition.mold.style.validityText === undefined}
+                onClick={() => patchStyle({ validityText: undefined })}
+              >
+                Usar data da edição
+              </Button>
+            </div>
+          </div>
+        )}
+        {layoutStage && adjustingOffer && (
+          <div
+            className={
+              'adjust-overlay ' +
+              ((currentMold?.slots[activeLocal ?? 0]?.y ?? 0) > 0.45 ? 'top' : 'bottom')
+            }
+          >
+            <OfferAdjustPanel
+              offer={adjustingOffer}
+              number={(adjusting ?? 0) + 1}
+              onChange={(adjust) => patchOffer(adjusting ?? 0, { adjust })}
+              onClose={() => setAdjusting(null)}
+            />
+          </div>
+        )}
+      </div>
+    ) : null;
+
   return (
     <div className="studio">
       <header>
@@ -1219,6 +1346,20 @@ export default function Studio() {
                               <span className="tag">{currentMold.slots.length} espaços</span>
                             )}
                             {edition && (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                aria-label="Editar em tela cheia"
+                                onClick={() => {
+                                  setFsZoom(1);
+                                  setPanning(false);
+                                  setFullscreen(true);
+                                }}
+                              >
+                                <Maximize2 /> Tela cheia
+                              </Button>
+                            )}
+                            {edition && (
                               <span className="zoom-bar" role="group" aria-label="Zoom da prévia">
                                 <Button
                                   size="sm"
@@ -1332,125 +1473,122 @@ export default function Studio() {
                           />
                         )}{' '}
                         {currentMold ? (
-                          <div className="preview-stage">
-                            <CanvasPreview
-                              mold={currentMold}
-                              offers={currentOffers}
-                              validity={validity}
-                              onWarnings={onWarnings}
-                              activeOffer={activeLocal}
-                              onOfferSelect={
-                                layoutStage
-                                  ? (local) => {
-                                      setValidityActive(false);
-                                      setAdjusting((now) =>
-                                        local === null || now === pageStart + local
-                                          ? null
-                                          : pageStart + local,
-                                      );
-                                    }
-                                  : undefined
-                              }
-                              zoom={zoom}
-                              onZoom={setZoom}
-                              validityActive={validityActive && layoutStage}
-                              onValiditySelect={
-                                layoutStage
-                                  ? (on) => {
-                                      setValidityActive(on);
-                                      if (on) setAdjusting(null);
-                                    }
-                                  : undefined
-                              }
-                              onValidityChange={(v) => {
-                                setEdition((e) =>
-                                  e
-                                    ? {
-                                        ...e,
-                                        mold: {
-                                          ...e.mold,
-                                          validity: { x: v.x, y: v.y, w: v.w, h: v.h },
-                                          style: {
-                                            ...e.mold.style,
-                                            validitySize: Math.round(v.size),
-                                          },
-                                        },
-                                      }
-                                    : e,
-                                );
-                                setDirty(true);
-                              }}
-                              onAdjust={(local, patch) =>
-                                patchOffer(pageStart + local, {
-                                  adjust: cleanAdjust(fullAdjust({ adjust: patch })),
-                                })
-                              }
-                            />
-                            {layoutStage && validityActive && edition && (
-                              <div className="adjust-overlay bottom validity-edit">
-                                <div className="offer-adjust-head">
-                                  <strong>Texto da validade</strong>
-                                  <Button
-                                    variant="ghost"
-                                    size="sm"
-                                    onClick={() => setValidityActive(false)}
-                                  >
-                                    Fechar
-                                  </Button>
-                                </div>
-                                <div className="validity-fields">
-                                  <Input
-                                    aria-label="Texto da validade"
-                                    value={validityLine(edition.mold.style, validity)}
-                                    placeholder="Escreva o que quiser aqui"
-                                    onChange={(e) => patchStyle({ validityText: e.target.value })}
-                                  />
-                                  <input
-                                    type="color"
-                                    aria-label="Cor do texto da validade"
-                                    value={edition.mold.style.validityColor}
-                                    onChange={(e) => patchStyle({ validityColor: e.target.value })}
-                                  />
-                                </div>
-                                <div className="offer-adjust-foot">
-                                  <span className="small">
-                                    Arraste para mover; puxe os cantos para aumentar.
-                                  </span>
-                                  <Button
-                                    variant="outline"
-                                    size="sm"
-                                    disabled={edition.mold.style.validityText === undefined}
-                                    onClick={() => patchStyle({ validityText: undefined })}
-                                  >
-                                    Usar data da edição
-                                  </Button>
-                                </div>
-                              </div>
-                            )}
-                            {layoutStage && adjustingOffer && (
-                              <div
-                                className={
-                                  'adjust-overlay ' +
-                                  ((currentMold?.slots[activeLocal ?? 0]?.y ?? 0) > 0.45
-                                    ? 'top'
-                                    : 'bottom')
-                                }
-                              >
-                                <OfferAdjustPanel
-                                  offer={adjustingOffer}
-                                  number={(adjusting ?? 0) + 1}
-                                  onChange={(adjust) => patchOffer(adjusting ?? 0, { adjust })}
-                                  onClose={() => setAdjusting(null)}
-                                />
-                              </div>
-                            )}
-                          </div>
+                          fullscreen ? (
+                            <div className="empty-state">
+                              Editando em tela cheia.
+                              <Button onClick={() => setFullscreen(false)}>Voltar</Button>
+                            </div>
+                          ) : (
+                            renderStage(zoom, setZoom)
+                          )
                         ) : (
                           <div className="empty-state">
                             Cadastre um molde para começar.
                             <Button onClick={() => setView('molds')}>Ir para Moldes</Button>
                           </div>
                         )}
+                        {fullscreen &&
+                          edition &&
+                          createPortal(
+                            <div
+                              className="fs-editor"
+                              role="dialog"
+                              aria-label="Edição em tela cheia"
+                            >
+                              <div className="fs-bar">
+                                <Button size="sm" onClick={() => setFullscreen(false)}>
+                                  <X /> Fechar
+                                </Button>
+                                <span className="fs-title">
+                                  {edition.name || 'Encarte'}
+                                  {dirty ? ' •' : ''}
+                                </span>
+                                {chunks.length > 1 && (
+                                  <span className="zoom-bar" role="group" aria-label="Página">
+                                    <Button
+                                      size="sm"
+                                      variant="outline"
+                                      aria-label="Página anterior"
+                                      disabled={page === 0}
+                                      onClick={() => {
+                                        setAdjusting(null);
+                                        setPage(page - 1);
+                                      }}
+                                    >
+                                      ‹
+                                    </Button>
+                                    <span className="zoom-value">
+                                      {page + 1}/{chunks.length}
+                                    </span>
+                                    <Button
+                                      size="sm"
+                                      variant="outline"
+                                      aria-label="Próxima página"
+                                      disabled={page >= chunks.length - 1}
+                                      onClick={() => {
+                                        setAdjusting(null);
+                                        setPage(page + 1);
+                                      }}
+                                    >
+                                      ›
+                                    </Button>
+                                  </span>
+                                )}
+                                <span className="zoom-bar" role="group" aria-label="Zoom">
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    aria-label="Diminuir zoom"
+                                    disabled={fsZoom <= 0.5}
+                                    onClick={() =>
+                                      setFsZoom((z) =>
+                                        Math.max(0.5, Math.round((z - 0.25) * 100) / 100),
+                                      )
+                                    }
+                                  >
+                                    −
+                                  </Button>
+                                  <button
+                                    type="button"
+                                    className="zoom-value"
+                                    aria-label="Voltar ao zoom ajustado"
+                                    onClick={() => setFsZoom(1)}
+                                  >
+                                    {Math.round(fsZoom * 100)}%
+                                  </button>
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    aria-label="Aumentar zoom"
+                                    disabled={fsZoom >= 3}
+                                    onClick={() =>
+                                      setFsZoom((z) =>
+                                        Math.min(3, Math.round((z + 0.25) * 100) / 100),
+                                      )
+                                    }
+                                  >
+                                    +
+                                  </Button>
+                                </span>
+                                <Button
+                                  size="sm"
+                                  variant={panning ? 'secondary' : 'outline'}
+                                  aria-pressed={panning}
+                                  aria-label="Mover a tela"
+                                  onClick={() => setPanning((v) => !v)}
+                                >
+                                  <Hand /> Mover tela
+                                </Button>
+                                <Button size="sm" disabled={busy} onClick={() => saveEdition()}>
+                                  <Save /> Salvar
+                                </Button>
+                              </div>
+                              <div className={'fs-body' + (panning ? ' panning' : '')}>
+                                <div className="fs-stage">{renderStage(fsZoom, setFsZoom)}</div>
+                              </div>
+                            </div>,
+                            document.body,
+                          )}
                         {warnings.length > 0 && (
                           <details className="notice">
                             <summary>{warnings.length} observações de impressão</summary>

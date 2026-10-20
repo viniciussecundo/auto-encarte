@@ -1584,3 +1584,90 @@ summary {
   display: block;
   font-size: 0.7rem;
 }
+
+.fs-editor {
+  position: fixed;
+  z-index: 60;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--background);
+}
+.fs-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--card);
+}
+.fs-title {
+  flex: 1;
+  min-width: 80px;
+  overflow: hidden;
+  font-size: 0.9rem;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fs-body {
+  flex: 1;
+  overflow: auto;
+  padding: 12px;
+  background: var(--muted);
+  overscroll-behavior: contain;
+}
+.fs-stage {
+  width: min(100%, 900px);
+  margin: 0 auto;
+}
+.fs-editor .preview-stage {
+  position: static;
+}
+.fs-editor .canvas-wrap,
+.fs-editor .canvas-wrap.zoomed {
+  max-height: none;
+  margin: 0;
+  overflow: visible;
+}
+.fs-editor .konvajs-content {
+  touch-action: none;
+}
+.fs-body.panning .konvajs-content {
+  pointer-events: none;
+}
+.fs-editor .adjust-overlay,
+.fs-editor .adjust-overlay.top,
+.fs-editor .adjust-overlay.bottom {
+  position: fixed;
+  z-index: 70;
+  top: 64px;
+  right: 12px;
+  bottom: auto;
+  left: auto;
+  width: 300px;
+  max-height: calc(100vh - 80px);
+}
+@media (max-width: 720px) {
+  .fs-editor .adjust-overlay,
+  .fs-editor .adjust-overlay.top,
+  .fs-editor .adjust-overlay.bottom {
+    top: auto;
+    right: 8px;
+    bottom: 8px;
+    left: 8px;
+    width: auto;
+    max-height: 45vh;
+  }
+  .fs-body {
+    padding: 6px;
+  }
+}
+.preview-title {
+  flex-wrap: wrap;
+}
+.preview-actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
