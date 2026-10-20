@@ -49,10 +49,11 @@ export default function CatalogReview({
     [offers, products],
   );
   const visible = rows.filter((r) => filter === 'all' || r.status === filter);
-  // Sugestões exatas com imagem: seguras para aceitar em lote.
+  // Em lote, só a correspondência exata única e com imagem: sem ambiguidade de produto.
   const exact = rows.flatMap(({ o, status, candidates }) => {
-    const c = status === 'found' ? undefined : candidates[0];
-    return c?.exact && c.product.assets.length ? [{ id: o.id, product: c.product }] : [];
+    const matches = status === 'found' ? [] : candidates.filter((c) => c.exact);
+    const c = matches.length === 1 ? matches[0] : undefined;
+    return c?.product.assets.length ? [{ id: o.id, product: c.product }] : [];
   });
   const [active, setActive] = useState<string | null>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -87,8 +88,10 @@ export default function CatalogReview({
     if (key === 'j' || e.key === 'ArrowDown') move(1);
     else if (key === 'k' || e.key === 'ArrowUp') move(-1);
     else if (row && e.key === 'Enter' && row.status !== 'found') {
-      const c = row.candidates.find((c) => c.product.assets.length);
-      if (!c) return;
+      // Só a melhor sugestão, e só se for exata ou forte: o atalho não deve confirmar um
+      // palpite fraco (ex.: "Coca cola 2lts" -> "Feijão 2kg" só pelo "2").
+      const c = row.candidates[0];
+      if (!c?.product.assets.length || (!c.exact && c.score < 0.5)) return;
       onChoose(row.o.id, c.product);
       nextPending();
     } else if (row && key === 'n') onCreate(row.o.id);
@@ -146,8 +149,8 @@ export default function CatalogReview({
         </div>
       )}
       <p className="shortcut-hint small">
-        Teclado: <kbd>J</kbd>/<kbd>K</kbd> navega · <kbd>Enter</kbd> confirma a sugestão ·{' '}
-        <kbd>N</kbd> cadastra · <kbd>B</kbd> busca
+        Teclado: <kbd>J</kbd>/<kbd>K</kbd> navega · <kbd>Enter</kbd> confirma a 1ª sugestão (forte e
+        com foto) · <kbd>N</kbd> cadastra · <kbd>B</kbd> busca
       </p>
       <div className="catalog-list" ref={list}>
         {visible.map(({ o, index, status, candidates }) => {
