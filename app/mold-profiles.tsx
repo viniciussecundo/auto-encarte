@@ -10,7 +10,13 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Archive, Copy, MoveRight, MoreHorizontal, Settings2 } from 'lucide-react';
 import { Choice } from './fields';
-import { profileDays, dayLabel, profileMolds, duplicateVariant } from '@/lib/mold-profiles';
+import {
+  profileDays,
+  dayLabel,
+  profileMolds,
+  duplicateVariant,
+  bestCapacity,
+} from '@/lib/mold-profiles';
 import { type Mold } from '@/lib/encarte';
 const capacities = ['16', '20', '24', 'other'];
 export function MoldSelection({
@@ -23,6 +29,7 @@ export function MoldSelection({
   onSelect,
   onAdd,
   offerCount = 0,
+  auto = false,
 }: {
   molds: Mold[];
   day: string;
@@ -33,17 +40,14 @@ export function MoldSelection({
   onSelect: (s: string) => void;
   onAdd: () => void;
   offerCount?: number;
+  auto?: boolean;
 }) {
   const matches = profileMolds(molds, day, capacity);
   const fit = (cap: number) => {
     const pages = Math.ceil(offerCount / cap);
     return { cap, pages, empty: pages * cap - offerCount };
   };
-  // Menos páginas primeiro; depois menos espaços vazios na última.
-  const best = [16, 20, 24]
-    .filter((cap) => profileMolds(molds, day, String(cap)).length)
-    .map(fit)
-    .sort((a, b) => a.pages - b.pages || a.empty - b.empty)[0];
+  const best = bestCapacity(molds, day, offerCount);
   const current = Number(capacity) ? fit(Number(capacity)) : null;
   const describe = (f: { pages: number; empty: number }) =>
     (f.pages === 1 ? '1 página' : f.pages + ' páginas') +
@@ -99,6 +103,7 @@ export function MoldSelection({
           <div className="mold-hint">
             <p>
               {offerCount} ofertas: {describe(current)}.
+              {auto && ' Quantidade de espaços escolhida automaticamente.'}
             </p>
           </div>
         ))}

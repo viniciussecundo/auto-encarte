@@ -48,7 +48,14 @@ import CanvasPreview from './canvas-preview';
 import OfferAdjustPanel from './offer-adjust';
 import MoldEditor from './mold-editor';
 import MoldProfiles, { MoldSelection } from './mold-profiles';
-import { profileDay, profileMolds, createVariant, dayLabel } from '@/lib/mold-profiles';
+import {
+  profileDay,
+  profileMolds,
+  createVariant,
+  dayLabel,
+  todayDay,
+  bestCapacity,
+} from '@/lib/mold-profiles';
 import ProductEditor from './product-editor';
 import ProductLibrary from './product-library';
 import HistoryView from './history-view';
@@ -90,8 +97,10 @@ type ExportFormat = 'png' | 'jpg' | 'pdf';
 const formats: ExportFormat[] = ['pdf', 'png', 'jpg'];
 const formatKey = 'auto-encarte:formato';
 export default function Studio() {
-  const [moldDay, setMoldDay] = useState('Sábado'),
+  const [moldDay, setMoldDay] = useState(todayDay),
     [capacity, setCapacity] = useState('24'),
+    [capacityTouched, setCapacityTouched] = useState(false),
+    [previousValidity, setPreviousValidity] = useState(''),
     [profile, setProfile] = useState('Segunda-feira');
   const [productStatus, setProductStatus] = useState('pending');
   const [productOrigin, setProductOrigin] = useState<string | null>(null);
@@ -190,19 +199,26 @@ export default function Studio() {
         setValidity(draft.validity || '');
         setMoldDay(draft.moldDay || 'Sábado');
         setCapacity(draft.capacity || '24');
+        setCapacityTouched(true);
         setMoldId(draft.moldId || '');
         setDirty(true);
         setRecovered(true);
       }
     } catch {}
   }, []);
+  const listCount = useMemo(() => (text.trim() ? parseList(text).length : 0), [text]);
+  // Sem escolha manual, a quantidade de espaços segue o tamanho da lista.
+  const autoCapacity = capacityTouched
+    ? undefined
+    : bestCapacity(data?.molds || [], moldDay, listCount)?.cap;
+  const effectiveCapacity = autoCapacity ? String(autoCapacity) : capacity;
   useEffect(() => {
     if (edition || !dirty) return;
     localStorage.setItem(
       'auto-encarte-draft-v1',
-      JSON.stringify({ text, name, validity, moldDay, capacity, moldId }),
+      JSON.stringify({ text, name, validity, moldDay, capacity: effectiveCapacity, moldId }),
     );
-  }, [edition, dirty, text, name, validity, moldDay, capacity, moldId]);
+  }, [edition, dirty, text, name, validity, moldDay, effectiveCapacity, moldId]);
   useEffect(() => {
     if (!dirty) return;
     const f = (e: BeforeUnloadEvent) => {
@@ -217,7 +233,7 @@ export default function Studio() {
     const timer = setTimeout(() => setStatus(''), 4500);
     return () => clearTimeout(timer);
   }, [status]);
-  const availableMolds = profileMolds(data?.molds || [], moldDay, capacity);
+  const availableMolds = profileMolds(data?.molds || [], moldDay, effectiveCapacity);
   const selectedMold = availableMolds.find((m) => m.id === moldId) || availableMolds[0];
   const currentMold = edition?.mold || selectedMold;
   const chunks = useMemo(
@@ -240,7 +256,6 @@ export default function Studio() {
   const products = allProducts.filter((p) => !p.deletedAt);
   const unresolved = edition?.offers.filter(pending).length || 0;
   const onWarnings = useCallback((w: string[]) => setWarnings(w), []);
-  const listCount = useMemo(() => (text.trim() ? parseList(text).length : 0), [text]);
   const canReview = Boolean(currentMold && text.trim() && validity.trim());
   const review = async (value = text) => {
     if (!currentMold) throw Error('Cadastre ou escolha um molde.');
@@ -719,6 +734,9 @@ export default function Studio() {
     setEdition(null);
     setName('');
     setValidity('');
+    setPreviousValidity('');
+    setCapacityTouched(false);
+    setMoldDay(todayDay());
     setText('');
     setPage(0);
     setDirty(false);
@@ -997,11 +1015,17 @@ export default function Studio() {
                             <TextField
                               label="Validade das ofertas"
                               value={validity}
-                              placeholder="Ex.: 10 a 12/09"
+                              placeholder={
+                                previousValidity
+                                  ? 'Anterior: ' + previousValidity
+                                  : 'Ex.: 10 a 12/09'
+                              }
                               error={
                                 validity.trim()
                                   ? undefined
-                                  : 'Obrigatória: sai impressa no encarte.'
+                                  : previousValidity
+                                    ? 'Informe a nova validade deste encarte.'
+                                    : 'Obrigatória: sai impressa no encarte.'
                               }
                               onChange={(v) => {
                                 setValidity(v);
@@ -1300,7 +1324,8 @@ export default function Studio() {
                           <MoldSelection
                             molds={data?.molds || []}
                             day={moldDay}
-                            capacity={capacity}
+                            capacity={effectiveCapacity}
+                            auto={Boolean(autoCapacity)}
                             value={selectedMold?.id || ''}
                             onDay={(d) => {
                               setMoldDay(d);
@@ -1308,6 +1333,7 @@ export default function Studio() {
                             }}
                             onCapacity={(c) => {
                               setCapacity(c);
+                              setCapacityTouched(true);
                               setMoldId('');
                             }}
                             onSelect={setMoldId}
@@ -1540,6 +1566,23 @@ export default function Studio() {
                     setPage(0);
                     setView('new');
                     setDirty(true);
+                  }}
+                  onRepeat={(e) => {
+                    newEdition();
+                    setName(e.name);
+                    setPreviousValidity(e.validity);
+                    const original = data?.molds.find((m) => m.id === e.mold.id && !m.archived);
+                    if (original) {
+                      const n = original.slots.length;
+                      setMoldDay(profileDay(original));
+                      setCapacity([16, 20, 24].includes(n) ? String(n) : 'other');
+                      setCapacityTouched(true);
+                      setMoldId(original.id);
+                      setStatus('Cole a lista nova e informe a validade.');
+                    } else
+                      setStatus(
+                        'O molde original não está mais ativo: escolha outro e cole a lista.',
+                      );
                   }}
                   onChanged={(message) => {
                     setRevision((v) => v + 1);
