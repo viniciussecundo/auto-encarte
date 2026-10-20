@@ -36,7 +36,7 @@ Ferramenta interna feita para o fluxo real da agência: parte do texto como o cl
 - O PDF é A4 RGB rasterizado, sem CMYK e sem sangria.
 - A associação usa regras determinísticas, sem IA no servidor.
 - Acesso privado: só os e-mails autorizados entram.
-- Em aberto: a separação de catálogo e moldes por cliente ainda não foi definida. Hoje a biblioteca é única.
+- Decidido (out/2026): não haverá separação de catálogo e moldes por cliente por enquanto. A biblioteca continua única para todos os clientes.
 
 ## Brand Commitments
 

@@ -9,9 +9,8 @@ const source = fs
 const code = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
 }).outputText;
-const { createVariant, duplicateVariant, profileMolds, profileDay } = await import(
-  'data:text/javascript;base64,' + Buffer.from(code).toString('base64')
-);
+const { createVariant, duplicateVariant, profileMolds, profileDay, todayDay, bestCapacity } =
+  await import('data:text/javascript;base64,' + Buffer.from(code).toString('base64'));
 const asset = { id: 'test', name: 'test.png', width: 1000, height: 1600 };
 const molds = [16, 20, 24].map((n) => createVariant(asset, 'Teste ' + n, 'Segunda-feira', n));
 assert.deepEqual(
@@ -43,3 +42,14 @@ assert.equal(
   1,
 );
 console.log('PASS: perfis, grades, cópias isoladas, arquivamento e paginação 48 ofertas.');
+
+// Dia atual: domingo é 0 em getDay.
+assert.equal(todayDay(new Date(2026, 9, 18)), 'Domingo');
+assert.equal(todayDay(new Date(2026, 9, 19)), 'Segunda-feira');
+assert.equal(todayDay(new Date(2026, 9, 24)), 'Sábado');
+// Capacidade automática: menos páginas, depois menos espaços vazios.
+assert.equal(bestCapacity(molds, 'Segunda-feira', 4).cap, 16);
+assert.equal(bestCapacity(molds, 'Segunda-feira', 20).cap, 20);
+assert.equal(bestCapacity(molds, 'Segunda-feira', 48).cap, 24);
+assert.equal(bestCapacity(molds, 'Segunda-feira', 0), undefined);
+assert.equal(bestCapacity(molds, 'Terça-feira', 10), undefined);
