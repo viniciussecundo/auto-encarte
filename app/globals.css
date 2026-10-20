@@ -343,6 +343,26 @@ p {
   margin-top: 14px;
   font-size: 0.82rem;
 }
+.backup-download {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 8px 12px;
+  border: 1px solid var(--primary-soft-border);
+  border-radius: 8px;
+  color: var(--primary);
+  background: var(--primary-soft);
+  font-size: 0.88rem;
+  font-weight: 700;
+  text-align: center;
+  text-decoration: none;
+}
+.backup-download:hover {
+  border-color: var(--primary);
+  background: var(--accent);
+}
 .account-chip {
   max-width: 310px;
   overflow: hidden;

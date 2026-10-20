@@ -74,7 +74,7 @@ import {
   type Edition,
 } from '@/lib/encarte';
 import { exportEdition } from '@/lib/render';
-import { downloadBackup } from '@/lib/backup';
+import { downloadBackup, type BackupDownload } from '@/lib/backup';
 import { sample } from '@/lib/sample';
 import { importedMold } from '@/lib/import';
 import { saleUnit } from '@/lib/encarte';
@@ -107,6 +107,7 @@ export default function Studio() {
     [page, setPage] = useState(0),
     [busy, setBusy] = useState(false),
     [dirty, setDirty] = useState(false),
+    [backupFile, setBackupFile] = useState<BackupDownload | null>(null),
     [editingMold, setEditingMold] = useState<{ mold: Mold; edition: boolean } | null>(null),
     [adjusting, setAdjusting] = useState<number | null>(null),
     [theme, setTheme] = useState<Theme>('light'),
@@ -132,6 +133,9 @@ export default function Studio() {
     }
   }, []);
   useEffect(() => setTheme(savedTheme()), []);
+  useEffect(() => () => {
+    if (backupFile?.url) URL.revokeObjectURL(backupFile.url);
+  }, [backupFile]);
   useEffect(() => {
     let active = true;
     request<Data>('/api/data')
@@ -800,16 +804,25 @@ export default function Studio() {
                 disabled={loading || busy}
                 onClick={() =>
                   void run(async () => {
+                    if (backupFile?.url) URL.revokeObjectURL(backupFile.url);
+                    setBackupFile(null);
                     const r = await downloadBackup(setStatus);
+                    if (!r.saved) setBackupFile(r);
                     setStatus(
-                      `Backup baixado: ${r.produtos} produtos, ${r.moldes} moldes, ${r.edicoes} edições e ${r.imagensBaixadas} imagens` +
-                        (r.falhas.length ? ` (${r.falhas.length} com falha).` : '.'),
+                      r.saved
+                        ? `Backup salvo: ${r.produtos} produtos, ${r.moldes} moldes, ${r.edicoes} edições e ${r.imagensBaixadas} imagens${r.falhas.length ? ` (${r.falhas.length} com falha).` : '.'}`
+                        : `Backup preparado: ${r.produtos} produtos, ${r.moldes} moldes, ${r.edicoes} edições e ${r.imagensBaixadas} imagens${r.falhas.length ? ` (${r.falhas.length} com falha).` : '. Clique em “Salvar arquivo ZIP” para baixar.'}`,
                     );
                   })
                 }
               >
                 Baixar backup
               </Button>
+              {backupFile?.url && (
+                <a className="backup-download" href={backupFile.url} download={backupFile.filename}>
+                  <Download size={16} /> Salvar arquivo ZIP
+                </a>
+              )}
               <a href="/signout-with-chatgpt?return_to=/" target="_top">
                 Sair da conta
               </a>
