@@ -1787,3 +1787,17 @@ summary {
   padding: 0 4px;
   margin-left: 4px;
 }
+
+.bg-check {
+  background: repeating-conic-gradient(#ccc 0 25%, #fff 0 50%) 0 0 / 20px 20px;
+  border-radius: 8px;
+  max-height: 55vh;
+  display: flex;
+  justify-content: center;
+  overflow: auto;
+}
+.bg-check canvas {
+  max-width: 100%;
+  max-height: 55vh;
+  object-fit: contain;
+}
