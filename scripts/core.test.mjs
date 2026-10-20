@@ -60,7 +60,7 @@ console.log(
 
 // Ajuste por produto: caixas crescem a partir do centro sem sair do espaço.
 {
-  const { scaleBox, adjustment } = await import('../lib/encarte.ts');
+  const { scaleBox, adjustment, cleanAdjust } = await import('../lib/encarte.ts');
   const slot = { x: 0, y: 0, w: 100, h: 100 };
   assert.deepEqual(scaleBox({ x: 25, y: 25, w: 50, h: 50 }, 1.5, slot), {
     x: 12.5,
@@ -75,11 +75,16 @@ console.log(
     h: 60,
   });
   assert.deepEqual(scaleBox({ x: 0, y: 0, w: 80, h: 80 }, 2, slot), { x: 0, y: 0, w: 100, h: 100 });
-  assert.deepEqual(adjustment({}), { image: 1, name: 1, price: 1 });
-  assert.deepEqual(adjustment({ adjust: { image: 5, name: 0.1 } }), {
+  const neutral = { image: 1, name: 1, price: 1, imageX: 0, imageY: 0, copies: 1 };
+  assert.deepEqual(adjustment({}), neutral);
+  assert.deepEqual(adjustment({ adjust: { image: 5, name: 0.1, imageX: 2, copies: 9 } }), {
+    ...neutral,
     image: 1.8,
     name: 0.5,
-    price: 1,
+    imageX: 0.5,
+    copies: 3,
   });
+  assert.equal(cleanAdjust(neutral), undefined);
+  assert.deepEqual(cleanAdjust({ ...neutral, copies: 2 }), { ...neutral, copies: 2 });
   console.log('PASS: ajuste por produto (escala, limites e valores padrão).');
 }

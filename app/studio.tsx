@@ -53,6 +53,8 @@ import ProductEditor from './product-editor';
 import ProductLibrary from './product-library';
 import HistoryView from './history-view';
 import CatalogReview from './catalog-review';
+import CanvaPanel from './canva-panel';
+import ThemeSwitch, { savedTheme, type Theme } from './theme-switch';
 import { request, save, upload, RequestError } from '@/lib/client';
 import {
   associate,
@@ -71,7 +73,8 @@ import {
   type Product,
   type Edition,
 } from '@/lib/encarte';
-import { exportEdition } from '@/lib/render';
+import { exportEdition, type ExportDownload } from '@/lib/render';
+import { downloadBackup, type BackupDownload } from '@/lib/backup';
 import { sample } from '@/lib/sample';
 import { importedMold } from '@/lib/import';
 import { saleUnit } from '@/lib/encarte';
@@ -107,8 +110,11 @@ export default function Studio() {
     [page, setPage] = useState(0),
     [busy, setBusy] = useState(false),
     [dirty, setDirty] = useState(false),
+    [backupFile, setBackupFile] = useState<BackupDownload | null>(null),
+    [exportFile, setExportFile] = useState<ExportDownload | null>(null),
     [editingMold, setEditingMold] = useState<{ mold: Mold; edition: boolean } | null>(null),
     [adjusting, setAdjusting] = useState<number | null>(null),
+    [theme, setTheme] = useState<Theme>('light'),
     [editingProduct, setEditingProduct] = useState<Product | 'new' | null>(null),
     [picker, setPicker] = useState<number | null>(null),
     [query, setQuery] = useState(''),
@@ -131,6 +137,19 @@ export default function Studio() {
       setLoading(false);
     }
   }, []);
+  useEffect(() => setTheme(savedTheme()), []);
+  useEffect(
+    () => () => {
+      if (backupFile?.url) URL.revokeObjectURL(backupFile.url);
+    },
+    [backupFile],
+  );
+  useEffect(
+    () => () => {
+      if (exportFile?.url) URL.revokeObjectURL(exportFile.url);
+    },
+    [exportFile],
+  );
   useEffect(() => {
     let active = true;
     request<Data>('/api/data')
@@ -486,25 +505,19 @@ export default function Studio() {
   }
   function exportNow() {
     if (!edition || busy || !edition.offers.length) return;
+    if (exportFile?.url) URL.revokeObjectURL(exportFile.url);
+    setExportFile(null);
     void run(async () => {
-      const ws = await exportEdition(
+      const result = await exportEdition(
         edition.mold,
         edition.offers,
         validity,
         format,
         (name || edition.name).replace(/[^\p{L}\p{N} _-]/gu, '').slice(0, 100) || 'encarte',
       );
-      setWarnings(ws);
-      const total = chunks.length;
-      setStatus(
-        format.toUpperCase() +
-          ' exportado: ' +
-          (total === 1 ? '1 página' : total + ' páginas') +
-          ', ' +
-          edition.offers.length +
-          ' ofertas' +
-          (unresolved ? ', ' + unresolved + ' incompletas.' : '.'),
-      );
+      setWarnings(result.warnings);
+      setExportFile(result);
+      setStatus(`Exportação pronta: ${result.filename}`);
     });
   }
   function showPending() {
@@ -726,7 +739,9 @@ export default function Studio() {
         ? 'Moldes'
         : view === 'library'
           ? 'Biblioteca de produtos'
-          : 'Meus encartes';
+          : view === 'settings'
+            ? 'Configurações'
+            : 'Meus encartes';
   const suggestions = picker !== null && edition ? suggest(edition.offers[picker], products) : [];
   const candidates = query
     ? products.filter(
@@ -766,13 +781,17 @@ export default function Studio() {
     <div className="studio">
       <header>
         <div className="brand">
-          <img src="/turbine-tech-logo-dark.png" alt="Turbine Tech" />
+          <img
+            src={theme === 'light' ? '/turbine-tech-logo-dark.png' : '/turbine-tech-logo-light.png'}
+            alt="Turbine Tech"
+          />
           <div>
             <strong>Auto Encarte</strong>
             <span>por Turbine Tech</span>
           </div>
         </div>
         <span className="market">MERCADO PADRÃO</span>
+        <ThemeSwitch theme={theme} onChange={setTheme} />
         <span className="account-chip">{data?.user.email || 'Conectando…'}</span>
       </header>
       <SidebarProvider className="workspace">
@@ -786,6 +805,7 @@ export default function Studio() {
                 ['history', 'Meus encartes', FolderOpen],
                 ['molds', 'Moldes', LayoutGrid],
                 ['library', 'Biblioteca', Images],
+                ['settings', 'Configurações', Settings2],
               ].map(([key, label, Icon]) => {
                 const I = Icon as typeof Images;
                 return (
@@ -861,6 +881,30 @@ export default function Studio() {
               <Button variant="outline" disabled={loading || busy} onClick={() => void load()}>
                 Atualizar dados
               </Button>
+              <Button
+                variant="outline"
+                disabled={loading || busy}
+                onClick={() =>
+                  void run(async () => {
+                    if (backupFile?.url) URL.revokeObjectURL(backupFile.url);
+                    setBackupFile(null);
+                    const r = await downloadBackup(setStatus);
+                    if (!r.saved) setBackupFile(r);
+                    setStatus(
+                      r.saved
+                        ? `Backup salvo: ${r.produtos} produtos, ${r.moldes} moldes, ${r.edicoes} edições e ${r.imagensBaixadas} imagens${r.falhas.length ? ` (${r.falhas.length} com falha).` : '.'}`
+                        : `Backup preparado: ${r.produtos} produtos, ${r.moldes} moldes, ${r.edicoes} edições e ${r.imagensBaixadas} imagens${r.falhas.length ? ` (${r.falhas.length} com falha).` : '. Clique em “Salvar arquivo ZIP” para baixar.'}`,
+                    );
+                  })
+                }
+              >
+                Baixar backup
+              </Button>
+              {backupFile?.url && (
+                <a className="backup-download" href={backupFile.url} download={backupFile.filename}>
+                  <Download size={16} /> Salvar arquivo ZIP
+                </a>
+              )}
               <a href="/signout-with-chatgpt?return_to=/" target="_top">
                 Sair da conta
               </a>
@@ -895,7 +939,9 @@ export default function Studio() {
                         ? 'Cadastre uma vez. Reutilize todos os dias.'
                         : view === 'library'
                           ? 'As imagens certas para cada oferta.'
-                          : 'Continue uma edição ou reutilize uma montagem anterior.'}
+                          : view === 'settings'
+                            ? 'Personalize a aparência do Auto Encarte.'
+                            : 'Continue uma edição ou reutilize uma montagem anterior.'}
                   </p>
                 </div>
                 <span className={'save-state ' + (dirty ? 'pending' : 'saved')}>
@@ -1388,6 +1434,32 @@ export default function Studio() {
                                 ? 'PDF A4 vertical com margens, todas as páginas num arquivo.'
                                 : 'Um arquivo por página; várias páginas saem num ZIP.'}
                             </p>
+                            {exportFile?.url && (
+                              <div className="export-ready" role="status" aria-live="polite">
+                                <strong>Seu arquivo está pronto</strong>
+                                <p className="small">
+                                  Toque em “Baixar arquivo agora”. Se o navegador não iniciar o
+                                  download, abra o arquivo e use “Salvar” no visualizador.
+                                </p>
+                                <div className="button-row">
+                                  <a
+                                    className="backup-download export-download"
+                                    href={exportFile.url}
+                                    download={exportFile.filename}
+                                  >
+                                    <Download size={16} /> Baixar arquivo agora
+                                  </a>
+                                  <a
+                                    className="backup-download export-download export-open"
+                                    href={exportFile.url}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                  >
+                                    Abrir para salvar
+                                  </a>
+                                </div>
+                              </div>
+                            )}
                             <div className="button-row">
                               <Button
                                 variant="outline"
@@ -1401,6 +1473,13 @@ export default function Studio() {
                                 exporta
                               </span>
                             </div>
+                            <CanvaPanel
+                              edition={edition}
+                              dirty={dirty}
+                              busy={busy}
+                              run={run}
+                              onStatus={setStatus}
+                            />
                           </>
                         )}
                       </section>
@@ -1512,6 +1591,20 @@ export default function Studio() {
                     setStatus(message);
                   }}
                 />
+              )}
+              {view === 'settings' && !loading && (
+                <section className="panel settings-panel" aria-labelledby="appearance-title">
+                  <div>
+                    <p className="eyebrow">PREFERÊNCIAS</p>
+                    <h2 id="appearance-title">Aparência</h2>
+                    <p>Escolha o tema da interface. Sua preferência fica salva neste navegador.</p>
+                  </div>
+                  <ThemeSwitch theme={theme} onChange={setTheme} showLabels />
+                  <p className="settings-footnote">
+                    A escolha do tema muda apenas a interface do aplicativo, não a arte exportada do
+                    encarte.
+                  </p>
+                </section>
               )}
             </>
           )}

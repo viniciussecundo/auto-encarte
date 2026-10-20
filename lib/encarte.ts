@@ -52,7 +52,18 @@ export type Offer = {
   /** Ajuste de tamanho só desta oferta (1 = tamanho do molde). */
   adjust?: OfferAdjust;
 };
-export type OfferAdjust = { image?: number; name?: number; price?: number };
+export type OfferAdjust = {
+  image?: number;
+  name?: number;
+  price?: number;
+  /** Deslocamento da foto dentro do bloco, em fração do bloco (-0,5 a 0,5). */
+  imageX?: number;
+  imageY?: number;
+  /** Quantas vezes a mesma foto aparece lado a lado (1 a 3). */
+  copies?: number;
+};
+export const OFFSET_MAX = 0.5;
+export const COPIES_MAX = 3;
 export const ADJUST_MIN = 0.5;
 export const ADJUST_MAX = 1.8;
 export type Edition = {
@@ -105,6 +116,8 @@ function canonical(s: string) {
 export function saleUnit(s: string) {
   const n = normalize(s);
   // "Linguiça 1kg" é uma embalagem vendida por unidade; só "kg" sem número indica preço por quilo.
+  // Bandeja ("BDJ") é vendida por unidade mesmo quando a lista traz "KG".
+  if (/\b(bdj|bandeja)\b/.test(n)) return 'CADA';
   return /\bkg$/.test(n) &&
     !/\d kg$/.test(n) &&
     !/(feijao|farinha|acucar|creme|arroz|espaguete|macarrao|lava roupa|sabao)/.test(n)
@@ -137,7 +150,26 @@ export function quantities(s: string) {
 export function adjustment(o: Pick<Offer, 'adjust'>) {
   const f = (v?: number) =>
     v === undefined || !Number.isFinite(v) ? 1 : Math.min(ADJUST_MAX, Math.max(ADJUST_MIN, v));
-  return { image: f(o.adjust?.image), name: f(o.adjust?.name), price: f(o.adjust?.price) };
+  const off = (v?: number) =>
+    v === undefined || !Number.isFinite(v) ? 0 : Math.min(OFFSET_MAX, Math.max(-OFFSET_MAX, v));
+  const copies = o.adjust?.copies;
+  return {
+    image: f(o.adjust?.image),
+    name: f(o.adjust?.name),
+    price: f(o.adjust?.price),
+    imageX: off(o.adjust?.imageX),
+    imageY: off(o.adjust?.imageY),
+    copies:
+      copies === undefined || !Number.isFinite(copies)
+        ? 1
+        : Math.min(COPIES_MAX, Math.max(1, Math.round(copies))),
+  };
+}
+/** Ajuste igual ao padrão do molde não precisa ser guardado. */
+export function cleanAdjust(a: ReturnType<typeof adjustment>): OfferAdjust | undefined {
+  const neutral =
+    a.image === 1 && a.name === 1 && a.price === 1 && !a.imageX && !a.imageY && a.copies === 1;
+  return neutral ? undefined : a;
 }
 /**
  * Aumenta ou reduz uma caixa a partir do centro, sem sair dos limites (o espaço do produto).
