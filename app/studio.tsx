@@ -245,6 +245,20 @@ export default function Studio() {
       window.removeEventListener('keydown', key);
     };
   }, [fullscreen]);
+  // Selecionar um produto na prévia leva a lista da esquerda direto ao card dele.
+  useEffect(() => {
+    if (adjusting === null || fullscreen) return;
+    const frame = requestAnimationFrame(() => {
+      const card = document.querySelector<HTMLElement>(`[data-offer-index="${adjusting}"]`);
+      const list = card?.closest<HTMLElement>('.offer-list');
+      if (!card || !list) return;
+      const c = card.getBoundingClientRect(),
+        l = list.getBoundingClientRect();
+      const top = list.scrollTop + (c.top - l.top) - (list.clientHeight - c.height) / 2;
+      list.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [adjusting, fullscreen, page]);
   const onWarnings = useCallback((w: string[]) => setWarnings(w), []);
   const review = async (value = text) => {
     if (!currentMold) throw Error('Cadastre ou escolha um molde.');
@@ -1161,7 +1175,12 @@ export default function Studio() {
                                 return (
                                   <article
                                     key={o.id}
-                                    className={'offer-card ' + (pending(o) ? 'pending' : '')}
+                                    data-offer-index={index}
+                                    className={
+                                      'offer-card ' +
+                                      (pending(o) ? 'pending ' : '') +
+                                      (adjusting === index ? 'selected' : '')
+                                    }
                                   >
                                     <div className="offer-head">
                                       <span className="number">{index + 1}</span>

@@ -1677,3 +1677,8 @@ summary {
   flex-wrap: wrap;
   justify-content: flex-end;
 }
+
+.offer-card.selected {
+  border-color: #2f4fd8;
+  box-shadow: 0 0 0 2px #2f4fd855;
+}
