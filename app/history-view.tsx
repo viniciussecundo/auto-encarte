@@ -42,12 +42,14 @@ export default function HistoryView({
   revision,
   onOpen,
   onDuplicate,
+  onUpdate,
   onNew,
   onChanged,
 }: {
   revision: number;
   onOpen: (e: Edition) => void;
   onDuplicate: (e: Edition) => void;
+  onUpdate: (e: Edition) => void;
   onNew: () => void;
   onChanged: (message: string) => void;
 }) {
@@ -83,12 +85,12 @@ export default function HistoryView({
       controller.abort();
     };
   }, [q, filter, cursor, revision]);
-  async function open(id: string, duplicate = false) {
+  async function open(id: string, mode: 'open' | 'duplicate' | 'update' = 'open') {
     setOpening(id);
     setError('');
     try {
       const edition = await request<Edition>('/api/editions/' + encodeURIComponent(id));
-      (duplicate ? onDuplicate : onOpen)(edition);
+      (mode === 'duplicate' ? onDuplicate : mode === 'update' ? onUpdate : onOpen)(edition);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -218,7 +220,7 @@ export default function HistoryView({
                       <DropdownMenuContent align="end">
                         <DropdownMenuItem
                           disabled={opening === e.id}
-                          onClick={() => void open(e.id, true)}
+                          onClick={() => void open(e.id, 'duplicate')}
                         >
                           <Copy /> Duplicar
                         </DropdownMenuItem>
@@ -271,9 +273,18 @@ export default function HistoryView({
                       </Button>
                     </>
                   ) : (
-                    <Button disabled={opening === e.id} onClick={() => void open(e.id)}>
-                      Abrir encarte
-                    </Button>
+                    <>
+                      <Button disabled={opening === e.id} onClick={() => void open(e.id)}>
+                        Abrir encarte
+                      </Button>
+                      <Button
+                        variant="outline"
+                        disabled={opening === e.id}
+                        onClick={() => void open(e.id, 'update')}
+                      >
+                        Atualizar com mudanças
+                      </Button>
+                    </>
                   )}
                 </div>
               </div>

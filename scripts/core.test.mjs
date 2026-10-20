@@ -137,3 +137,23 @@ console.log(
   assert.equal(b.assets.length, 0);
   console.log('PASS: vários produtos por bloco.');
 }
+{
+  const { parseChanges, applyChanges } = await import('../lib/encarte.ts');
+  const base = parseList(
+    'COCA COLA 2L 9,98\nFanta Laranja 2L 7,49\nDetergente Ypê 500ml 2,49\nPernil suíno kg 12,97',
+  );
+  const ch = parseChanges(
+    'Alterações:\nCoca Cola 2L 8,99\nTirar Fanta Laranja 2L\nPernil suino kg sai\nIncluir Guaraná 2L 6,99\nArroz Tio João 5kg 24,90\nDetergente Ypê 500ml 2,49\nbatata sem preço',
+    base,
+    [],
+  );
+  assert.deepEqual(
+    ch.map((c) => c.kind),
+    ['preco', 'remover', 'remover', 'incluir', 'incluir', 'igual', 'duvida'],
+  );
+  const out = applyChanges(base, ch);
+  assert.equal(out.length, 4);
+  assert.equal(out[0].cents, 899);
+  assert.deepEqual(out.map((o) => o.description).slice(-2), ['Guaraná 2L', 'Arroz Tio João 5kg']);
+  console.log('PASS: mudanças parciais.');
+}

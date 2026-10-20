@@ -428,6 +428,28 @@ export default function MoldEditor({
             }
           />
           <TextField
+            label="Texto da validade (use {data} para a data da edição)"
+            value={m.style.validityText ?? ''}
+            onChange={(v) =>
+              setM({ ...m, style: { ...m.style, validityText: v === '' ? undefined : v } })
+            }
+          />
+          <div className="two-fields">
+            <TextField
+              label="Fundo atrás do nome"
+              type="color"
+              value={m.style.nameBg ?? '#ffffff'}
+              onChange={(v) => setM({ ...m, style: { ...m.style, nameBg: v } })}
+            />
+            <Button
+              variant="outline"
+              disabled={m.style.nameBg === undefined}
+              onClick={() => setM({ ...m, style: { ...m.style, nameBg: undefined } })}
+            >
+              Sem fundo no nome
+            </Button>
+          </div>
+          <TextField
             label="Tamanho do selo de preço (%)"
             value={String(m.style.priceSize ?? 100)}
             type="number"
@@ -486,7 +508,7 @@ export default function MoldEditor({
               <Input
                 type="range"
                 min={60}
-                max={160}
+                max={300}
                 step={10}
                 value={zoom}
                 onChange={(e) => setZoom(Number(e.target.value))}
@@ -497,8 +519,11 @@ export default function MoldEditor({
             </Button>
           </div>
           <div className="zoom-viewport">
-            <div style={{ width: zoom + '%' }}>
+            <div>
               <CanvasPreview
+                zoom={zoom / 100}
+                minZoom={0.6}
+                onZoom={(z) => setZoom(Math.round(z * 100))}
                 mold={m}
                 offers={sample}
                 validity="10 A 12/09/2026"

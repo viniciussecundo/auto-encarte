@@ -49,6 +49,7 @@ import {
 import { Choice, TextField } from './fields';
 import CanvasPreview from './canvas-preview';
 import OfferAdjustPanel from './offer-adjust';
+import ChangesDialog from './changes-dialog';
 import PhotoImport from './photo-import';
 import MoldEditor from './mold-editor';
 import MoldProfiles, { MoldSelection } from './mold-profiles';
@@ -126,6 +127,7 @@ export default function Studio() {
     [theme, setTheme] = useState<Theme>('light'),
     [editingProduct, setEditingProduct] = useState<Product | 'new' | null>(null),
     [picker, setPicker] = useState<number | null>(null),
+    [changesFor, setChangesFor] = useState<Edition | null>(null),
     [query, setQuery] = useState(''),
     [warnings, setWarnings] = useState<string[]>([]),
     [conflict, setConflict] = useState(false),
@@ -1775,6 +1777,7 @@ export default function Studio() {
                     setView('new');
                     setDirty(false);
                   }}
+                  onUpdate={setChangesFor}
                   onDuplicate={(e) => {
                     setEdition({ ...structuredClone(e), id: uid(), version: 0 });
                     setName(e.name + ' — cópia');
@@ -1905,6 +1908,24 @@ export default function Studio() {
             </Button>
           </DialogContent>
         </Dialog>
+      )}
+      {changesFor && data && (
+        <ChangesDialog
+          edition={changesFor}
+          products={products}
+          onClose={() => setChangesFor(null)}
+          onApply={(next, summary) => {
+            setEdition({ ...next, id: uid(), version: 0, deletedAt: undefined });
+            setName(changesFor.name + ' — atualizado');
+            setValidity(changesFor.validity);
+            setText(changesFor.original);
+            setPage(0);
+            setView('new');
+            setDirty(true);
+            setChangesFor(null);
+            setStatus(summary + ' Revise e salve.');
+          }}
+        />
       )}
       {photoImport && data && (
         <PhotoImport

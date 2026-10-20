@@ -627,6 +627,60 @@ export default function CanvasPreview({
             };
             r.on('dragend transformend', change);
           }
+          // Cada parte do espaço (foto, nome, preço) e a validade também se escolhem direto na arte.
+          const pick = (
+            box: { x: number; y: number; w: number; h: number },
+            text: string,
+            next: Selection,
+          ) => {
+            const p = new K.Rect({
+              x: box.x,
+              y: box.y,
+              width: box.w,
+              height: box.h,
+              stroke: '#0089ff',
+              strokeWidth: 1.5,
+              dash: [6, 4],
+              fill: 'transparent',
+            });
+            p.on('mouseenter', () => (stage.container().style.cursor = 'pointer'));
+            p.on('mouseleave', () => (stage.container().style.cursor = 'default'));
+            p.on('click tap', () => callbacks.current.onSelect?.(next));
+            outlines.add(p);
+            outlines.add(
+              new K.Text({
+                x: box.x + 3,
+                y: box.y + 2,
+                text,
+                fontSize: Math.max(10, Math.min(16, box.h * 0.35)),
+                fill: '#0089ff',
+                listening: false,
+              }),
+            );
+          };
+          if (s) {
+            (
+              [
+                ['image', 'Foto'],
+                ['description', 'Nome'],
+                ['price', 'Preço'],
+              ] as const
+            ).forEach(([k, t]) => {
+              if (selection.part !== k)
+                pick(absolute(s, s[k], W, H), t, { index: selection.index, part: k });
+            });
+          }
+          if (selection.part !== 'validity')
+            pick(
+              {
+                x: mold.validity.x * W,
+                y: mold.validity.y * H,
+                w: mold.validity.w * W,
+                h: mold.validity.h * H,
+              },
+              'Validade',
+              { index: selection.index, part: 'validity' },
+            );
           outlines.draw();
         }
         // Troca a cena antiga pela nova no mesmo quadro.

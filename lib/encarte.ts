@@ -510,3 +510,106 @@ export function validityLine(style: Mold['style'], validity: string) {
     return style.validityText.replaceAll('{data}', validity.trim().toUpperCase()).trim();
   return validity.trim() ? 'OFERTAS VÁLIDAS ' + validity.toUpperCase() : '';
 }
+
+export type Change = {
+  id: string;
+  kind: 'preco' | 'remover' | 'incluir' | 'igual' | 'duvida';
+  line: string;
+  /** Posição da oferta atual afetada (preço, remover). */
+  index?: number;
+  from?: number | null;
+  offer?: Offer;
+  note?: string;
+};
+const removeWords =
+  /^(?:(?:favor\s+)?(?:tirar|tire|retirar|retire|remover|remova|excluir|exclua|cortar|corte|sai|saiu|saem|saia|fora)\b[:\s-]*|-\s+|[–—]\s+)/i;
+const removeTail = /\s*[-–—(]?\s*\b(?:sai|saiu|fora|retirar|tirar)\b\)?\s*$/i;
+const addWords = /^(?:(?:incluir|inclui|incluam|inclua|entra|entrou|entram|novo|nova|adicionar|adiciona|add)\b[:\s-]*|\+\s*)/i;
+const noiseHeader = /:\s*$|^(?:altera[çc][õo]es|mudan[çc]as|segue|ol[áa]|oi|bom dia|boa tarde|boa noite|obrigad)/i;
+function overlapScore(a: string, b: string) {
+  const x = normalize(a).split(' ').filter(Boolean);
+  const y = new Set(normalize(b).split(' ').filter(Boolean));
+  if (!x.length || !y.size) return 0;
+  return x.filter((w) => y.has(w)).length / Math.max(x.length, y.size);
+}
+/** Procura a oferta atual que mais se parece com o nome informado (só devolve se for clara). */
+function findOffer(name: string, offers: Offer[]) {
+  const scored = offers
+    .map((o, index) => {
+      const qa = quantities(name),
+        qb = quantities(o.description);
+      const clash = qa && qb && qa !== qb;
+      const canon = canonical(name) === canonical(o.description);
+      return { index, score: canon ? 2 : clash ? 0 : overlapScore(name, o.description) };
+    })
+    .filter((x) => x.score >= 0.5)
+    .sort((a, b) => b.score - a.score);
+  if (!scored.length) return null;
+  if (scored[1] && scored[1].score >= scored[0].score - 0.1 && scored[0].score < 2) return null;
+  return scored[0].index;
+}
+/**
+ * Entende uma lista parcial do cliente sobre um encarte já montado:
+ * "Coca 2L 8,99" (preço novo), "Tirar Fanta" / "Fanta sai" (retirada) e
+ * "Incluir Guaraná 2L 7,49" ou qualquer produto novo com preço (inclusão).
+ */
+export function parseChanges(text: string, offers: Offer[], products: Product[]): Change[] {
+  const out: Change[] = [];
+  const removed = new Set<number>();
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw
+      .trim()
+      .replace(/^\d+[.)]\s*/, '')
+      .replace(/[*`]/g, '')
+      .trim();
+    if (!line || line.startsWith('```') || /^🛒/.test(line)) continue;
+    const id = uid();
+    if (removeWords.test(line) || (removeTail.test(line) && !linePrice.test(line))) {
+      const name = line.replace(removeWords, '').replace(removeTail, '').trim();
+      const index = findOffer(name.replace(linePrice, '').trim() || name, offers);
+      if (index === null || removed.has(index))
+        out.push({ id, kind: 'duvida', line, note: 'Não achei este produto no encarte para tirar.' });
+      else {
+        removed.add(index);
+        out.push({ id, kind: 'remover', line, index });
+      }
+      continue;
+    }
+    const adding = addWords.test(line);
+    const [parsed] = parseList(line.replace(addWords, ''));
+    if (!parsed || !parsed.description) continue;
+    if (parsed.cents === null) {
+      if (noiseHeader.test(line)) continue;
+      out.push({ id, kind: 'duvida', line, note: 'Sem preço. Confira esta linha.' });
+      continue;
+    }
+    const index = adding ? null : findOffer(parsed.description, offers);
+    if (index !== null) {
+      const same = offers[index].cents === parsed.cents;
+      out.push({
+        id,
+        kind: same ? 'igual' : 'preco',
+        line,
+        index,
+        from: offers[index].cents,
+        offer: parsed,
+      });
+    } else out.push({ id, kind: 'incluir', line, offer: associate([parsed], products)[0] });
+  }
+  return out;
+}
+/** Aplica as mudanças aceitas: preço novo, retiradas e inclusões no fim da lista. */
+export function applyChanges(offers: Offer[], changes: Change[]): Offer[] {
+  const next = offers.map((o) => structuredClone(o));
+  const drop = new Set<number>();
+  const add: Offer[] = [];
+  for (const c of changes) {
+    if (c.kind === 'preco' && c.index !== undefined && c.offer) {
+      next[c.index].cents = c.offer.cents;
+      next[c.index].unit = c.offer.unit;
+      if (c.offer.original) next[c.index].original = c.offer.original;
+    } else if (c.kind === 'remover' && c.index !== undefined) drop.add(c.index);
+    else if (c.kind === 'incluir' && c.offer) add.push(c.offer);
+  }
+  return [...next.filter((_, i) => !drop.has(i)), ...add];
+}
