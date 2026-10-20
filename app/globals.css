@@ -649,9 +649,15 @@ main {
 .field > span {
   font-weight: 650;
 }
+.field-error {
+  color: var(--warning);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
 .two-fields {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: start;
   gap: 12px;
 }
 .three-fields {
@@ -1033,7 +1039,52 @@ main {
   background: var(--card);
 }
 .offer-card.pending {
-  border-left: 4px solid #e5aa43;
+  border-color: #efd29a;
+  background: #fffcf4;
+}
+.catalog-list .offer-card {
+  scroll-margin: 8px;
+  transition:
+    box-shadow 0.15s ease-out,
+    border-color 0.15s ease-out;
+}
+.catalog-list .offer-card[data-active='true'] {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px var(--primary-soft);
+}
+.bulk-accept {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 16px;
+  padding: 12px 14px;
+  border: 1px solid #bfe3d3;
+  border-radius: 10px;
+  background: var(--success-soft);
+}
+.bulk-accept p {
+  margin: 0;
+  color: var(--success);
+  font-weight: 600;
+}
+.shortcut-hint {
+  margin-top: 12px;
+}
+kbd {
+  display: inline-block;
+  min-width: 1.5em;
+  padding: 1px 5px;
+  border: 1px solid var(--border);
+  border-bottom-width: 2px;
+  border-radius: 5px;
+  background: #fff;
+  color: #26345d;
+  font-family: inherit;
+  font-size: 0.72rem;
+  font-weight: 600;
+  line-height: 1.4;
+  text-align: center;
 }
 .offer-head {
   display: flex;
@@ -1435,8 +1486,16 @@ summary {
     margin-top: 9px;
     overflow-x: auto;
   }
+  .app-sidebar [data-slot='sidebar-menu'] > * {
+    flex: 1;
+    min-width: 0;
+  }
   .app-sidebar [data-slot='sidebar-menu-button'] {
     height: 39px;
+    justify-content: center;
+    gap: 6px;
+    padding: 0 6px;
+    font-size: 0.8rem;
     white-space: nowrap;
   }
   .theme-switch.labeled {
@@ -1465,15 +1524,16 @@ summary {
     font-size: 0.7rem;
   }
   .steps {
-    display: flex;
-    gap: 5px;
-    overflow-x: auto;
+    gap: 4px;
+    padding: 5px;
   }
   .steps b {
-    flex: none;
-    padding: 8px;
-    font-size: 0.75rem;
-    white-space: nowrap;
+    flex-direction: column;
+    gap: 4px;
+    padding: 7px 4px;
+    font-size: 0.7rem;
+    line-height: 1.2;
+    text-align: center;
   }
   .panel {
     padding: 17px;
@@ -1524,6 +1584,13 @@ summary {
     grid-column: auto;
     width: 100%;
   }
+  .shortcut-hint {
+    display: none;
+  }
+  .bulk-accept {
+    align-items: stretch;
+    flex-direction: column;
+  }
   .offer-body,
   .catalog-candidate,
   .offer-head {
@@ -1565,4 +1632,91 @@ summary {
 .offer-adjust-copies {
   display: flex;
   gap: 6px;
+}
+
+.export-pending {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 18px;
+  padding: 10px 12px;
+  border: 1px solid #efd29a;
+  border-radius: 10px;
+  background: var(--warning-soft);
+}
+.export-pending p {
+  margin: 0;
+  color: var(--warning);
+  font-size: 0.84rem;
+  font-weight: 600;
+}
+.export-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 16px;
+}
+.export-bar > button:last-child {
+  flex: 1;
+  min-width: 170px;
+}
+.format-choice {
+  display: inline-flex;
+  padding: 3px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: #f5f7fb;
+}
+.format-choice button {
+  min-width: 48px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #596680;
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.format-choice button:hover {
+  color: #10257f;
+}
+.format-choice button[aria-checked='true'] {
+  background: #fff;
+  color: #10257f;
+  box-shadow: 0 1px 3px #10257f1f;
+}
+.format-choice button:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+.mold-hint {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 14px 0 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: #f5f7fb;
+}
+.mold-hint p {
+  margin: 0;
+  font-size: 0.84rem;
+}
+.mold-hint.warn {
+  border-color: #efd29a;
+  background: var(--warning-soft);
+}
+.mold-hint.warn p {
+  color: var(--warning);
+}
+@media (max-width: 700px) {
+  .export-pending,
+  .mold-hint {
+    align-items: stretch;
+    flex-direction: column;
+  }
 }

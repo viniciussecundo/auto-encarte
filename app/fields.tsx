@@ -41,16 +41,27 @@ export function TextField({
   value,
   onChange,
   type = 'text',
+  placeholder,
+  error,
 }: {
   label: string;
   value: string;
   onChange: (v: string) => void;
   type?: string;
+  placeholder?: string;
+  error?: string;
 }) {
   return (
     <label className="field">
       <span>{label}</span>
-      <Input type={type} value={value} onChange={(e) => onChange(e.target.value)} />
+      <Input
+        type={type}
+        value={value}
+        placeholder={placeholder}
+        aria-invalid={error ? true : undefined}
+        onChange={(e) => onChange(e.target.value)}
+      />
+      {error && <small className="field-error">{error}</small>}
     </label>
   );
 }

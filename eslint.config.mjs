@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     'out/**',
     'build/**',
     'next-env.d.ts',
+    // Skills de design instaladas pelo Impeccable.
+    '.claude/**',
   ]),
   {
     files: ['app/**/*.{ts,tsx}'],
