@@ -73,7 +73,7 @@ import {
   type Product,
   type Edition,
 } from '@/lib/encarte';
-import { exportEdition } from '@/lib/render';
+import { exportEdition, type ExportDownload } from '@/lib/render';
 import { downloadBackup, type BackupDownload } from '@/lib/backup';
 import { sample } from '@/lib/sample';
 import { importedMold } from '@/lib/import';
@@ -108,6 +108,7 @@ export default function Studio() {
     [busy, setBusy] = useState(false),
     [dirty, setDirty] = useState(false),
     [backupFile, setBackupFile] = useState<BackupDownload | null>(null),
+    [exportFile, setExportFile] = useState<ExportDownload | null>(null),
     [editingMold, setEditingMold] = useState<{ mold: Mold; edition: boolean } | null>(null),
     [adjusting, setAdjusting] = useState<number | null>(null),
     [theme, setTheme] = useState<Theme>('light'),
@@ -136,6 +137,9 @@ export default function Studio() {
   useEffect(() => () => {
     if (backupFile?.url) URL.revokeObjectURL(backupFile.url);
   }, [backupFile]);
+  useEffect(() => () => {
+    if (exportFile?.url) URL.revokeObjectURL(exportFile.url);
+  }, [exportFile]);
   useEffect(() => {
     let active = true;
     request<Data>('/api/data')
@@ -1308,9 +1312,11 @@ export default function Studio() {
                                   key={format}
                                   variant="outline"
                                   disabled={busy || !edition.offers.length}
-                                  onClick={() =>
-                                    run(async () => {
-                                      const ws = await exportEdition(
+                                  onClick={() => {
+                                    if (exportFile?.url) URL.revokeObjectURL(exportFile.url);
+                                    setExportFile(null);
+                                    void run(async () => {
+                                      const result = await exportEdition(
                                         edition.mold,
                                         edition.offers,
                                         validity,
@@ -1319,17 +1325,29 @@ export default function Studio() {
                                           .replace(/[^\p{L}\p{N} _-]/gu, '')
                                           .slice(0, 100) || 'encarte',
                                       );
-                                      setWarnings(ws);
+                                      setWarnings(result.warnings);
+                                      if (!result.saved) setExportFile(result);
                                       setStatus(
-                                        'Exportação concluída. Confira os arquivos baixados.',
+                                        result.saved
+                                          ? `Arquivo salvo: ${result.filename}`
+                                          : `Arquivo pronto: clique em “Baixar ${result.filename}”.`,
                                       );
-                                    })
-                                  }
+                                    });
+                                  }}
                                 >
                                   <Download /> {format.toUpperCase()}
                                 </Button>
                               ))}
                             </div>
+                            {exportFile?.url && (
+                              <a
+                                className="backup-download export-download"
+                                href={exportFile.url}
+                                download={exportFile.filename}
+                              >
+                                <Download size={16} /> Baixar {exportFile.filename}
+                              </a>
+                            )}
                             {unresolved > 0 && (
                               <p className="small warning-text">
                                 {unresolved === 1

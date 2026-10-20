@@ -2,11 +2,19 @@ import {
   adjustment,
   scaleBox,
   slotColors,
+  pages,
+  moldProblems,
   type Mold,
   type Offer,
   type Box,
   type Slot,
 } from './encarte';
+export type ExportDownload = {
+  warnings: string[];
+  filename: string;
+  saved: boolean;
+  url?: string;
+};
 const cache = new Map<string, Promise<HTMLImageElement>>();
 export function loadImage(id: string) {
   if (!cache.has(id))
@@ -323,11 +331,56 @@ export async function exportEdition(
   format: 'png' | 'jpg' | 'pdf',
   name: string,
 ) {
-  const { pages, moldProblems } = await import('./encarte');
   // Ofertas incompletas não bloqueiam: o espaço sai só com o que estiver preenchido.
   if (!offers.length) throw Error('Adicione pelo menos uma oferta para exportar.');
   const errors = moldProblems(m);
   if (errors.length) throw Error(errors.join(' '));
+  const pageCount = Math.ceil(offers.length / m.slots.length);
+  const suggestedName =
+    format === 'pdf'
+      ? name + '.pdf'
+      : pageCount > 1
+        ? name + '-' + format + '.zip'
+        : name + '-1.' + format;
+  type SaveHandle = {
+    createWritable: () => Promise<{
+      write: (data: Blob) => Promise<void>;
+      close: () => Promise<void>;
+    }>;
+  };
+  type WindowWithSavePicker = Window & {
+    showSaveFilePicker?: (options: {
+      suggestedName: string;
+      types: { description: string; accept: Record<string, string[]> }[];
+    }) => Promise<SaveHandle>;
+  };
+  // Solicita o destino durante o clique; a renderização e o carregamento das
+  // imagens podem demorar o bastante para o navegador bloquear um clique tardio.
+  let saveHandle: Promise<SaveHandle | null> | null = null;
+  const picker = (window as WindowWithSavePicker).showSaveFilePicker;
+  if (picker) {
+    try {
+      const extension = suggestedName.slice(suggestedName.lastIndexOf('.'));
+      const mime =
+        extension === '.pdf'
+          ? 'application/pdf'
+          : extension === '.zip'
+            ? 'application/zip'
+            : format === 'jpg'
+              ? 'image/jpeg'
+              : 'image/png';
+      saveHandle = picker
+        .call(window, {
+          suggestedName,
+          types: [
+            { description: extension.slice(1).toUpperCase(), accept: { [mime]: [extension] } },
+          ],
+        })
+        .catch(() => null);
+    } catch {
+      saveHandle = Promise.resolve(null);
+    }
+  }
   const { jsPDF } = await import('jspdf');
   const doc =
     format === 'pdf' ? new jsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait' }) : null;
@@ -362,28 +415,42 @@ export async function exportEdition(
         host.remove();
       }
     }
+    let filename = suggestedName;
+    let blob: Blob;
     if (doc) {
-      const blob = doc.output('blob');
-      outputs.push({ url: URL.createObjectURL(blob), filename: name + '.pdf' });
+      blob = doc.output('blob');
     } else if (outputs.length > 1) {
       const { zip, dataUrlBytes } = await import('./zip');
       const archive = zip(outputs.map((o) => ({ name: o.filename, data: dataUrlBytes(o.url) })));
-      const blob = new Blob([archive as BlobPart], { type: 'application/zip' });
-      outputs.splice(0, outputs.length, {
-        url: URL.createObjectURL(blob),
-        filename: name + '-' + format + '.zip',
-      });
+      blob = new Blob([archive as BlobPart], { type: 'application/zip' });
+    } else {
+      const output = outputs[0];
+      filename = output.filename;
+      const encoded = output.url.slice(output.url.indexOf(',') + 1);
+      const binary = atob(encoded);
+      const bytes = Uint8Array.from(binary, (c) => c.charCodeAt(0));
+      blob = new Blob([bytes], { type: format === 'jpg' ? 'image/jpeg' : 'image/png' });
     }
-    for (const out of outputs) {
-      const a = document.createElement('a');
-      a.href = out.url;
-      a.download = out.filename;
-      a.click();
-      if (out.url.startsWith('blob:')) setTimeout(() => URL.revokeObjectURL(out.url), 60000);
+    if (saveHandle) {
+      const handle = await saveHandle;
+      if (handle) {
+        try {
+          const writable = await handle.createWritable();
+          await writable.write(blob);
+          await writable.close();
+          return { warnings: [...new Set(warnings)], filename, saved: true as const };
+        } catch {
+          // Oferece um link se o navegador não conseguir gravar no destino escolhido.
+        }
+      }
     }
-    return [...new Set(warnings)];
+    return {
+      warnings: [...new Set(warnings)],
+      filename,
+      saved: false as const,
+      url: URL.createObjectURL(blob),
+    };
   } catch (e) {
-    for (const o of outputs) if (o.url.startsWith('blob:')) URL.revokeObjectURL(o.url);
     throw e;
   }
 }
