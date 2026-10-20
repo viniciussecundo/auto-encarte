@@ -337,16 +337,6 @@ p {
   font-weight: 400;
   line-height: 1.35;
 }
-.settings-panel {
-  max-width: 900px;
-}
-.settings-panel .eyebrow {
-  margin-top: 0;
-}
-.settings-footnote {
-  margin-top: 14px;
-  font-size: 0.82rem;
-}
 .backup-download {
   display: inline-flex;
   align-items: center;
