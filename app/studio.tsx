@@ -657,7 +657,9 @@ export default function Studio() {
         ? 'Moldes'
         : view === 'library'
           ? 'Biblioteca de produtos'
-          : 'Meus encartes';
+          : view === 'settings'
+            ? 'Configurações'
+            : 'Meus encartes';
   const suggestions = picker !== null && edition ? suggest(edition.offers[picker], products) : [];
   const candidates = query
     ? products.filter(
@@ -721,6 +723,7 @@ export default function Studio() {
                 ['history', 'Meus encartes', FolderOpen],
                 ['molds', 'Moldes', LayoutGrid],
                 ['library', 'Biblioteca', Images],
+                ['settings', 'Configurações', Settings2],
               ].map(([key, label, Icon]) => {
                 const I = Icon as typeof Images;
                 return (
@@ -841,7 +844,9 @@ export default function Studio() {
                         ? 'Cadastre uma vez. Reutilize todos os dias.'
                         : view === 'library'
                           ? 'As imagens certas para cada oferta.'
-                          : 'Continue uma edição ou reutilize uma montagem anterior.'}
+                          : view === 'settings'
+                            ? 'Personalize a aparência do Auto Encarte.'
+                            : 'Continue uma edição ou reutilize uma montagem anterior.'}
                   </p>
                 </div>
                 <span className={'save-state ' + (dirty ? 'pending' : 'saved')}>
@@ -1438,6 +1443,20 @@ export default function Studio() {
                     setStatus(message);
                   }}
                 />
+              )}
+              {view === 'settings' && !loading && (
+                <section className="panel settings-panel" aria-labelledby="appearance-title">
+                  <div>
+                    <p className="eyebrow">PREFERÊNCIAS</p>
+                    <h2 id="appearance-title">Aparência</h2>
+                    <p>Escolha o tema da interface. Sua preferência fica salva neste navegador.</p>
+                  </div>
+                  <ThemeSwitch theme={theme} onChange={setTheme} showLabels />
+                  <p className="settings-footnote">
+                    A escolha do tema muda apenas a interface do aplicativo, não a arte exportada do
+                    encarte.
+                  </p>
+                </section>
               )}
             </>
           )}
