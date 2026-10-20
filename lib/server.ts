@@ -99,6 +99,13 @@ const mold = z.object({
   archived: z.boolean().optional(),
   version: z.number().int().min(0),
 });
+const part = z
+  .object({
+    x: z.number().min(-3).max(3).optional(),
+    y: z.number().min(-3).max(3).optional(),
+    s: z.number().min(0.4).max(2.5).optional(),
+  })
+  .optional();
 const offer = z.object({
   id: z.string(),
   original: z.string().max(2000),
@@ -118,6 +125,19 @@ const offer = z.object({
       imageX: z.number().min(-0.5).max(0.5).optional(),
       imageY: z.number().min(-0.5).max(0.5).optional(),
       copies: z.number().int().min(1).max(3).optional(),
+      priceX: z.number().min(-0.5).max(0.5).optional(),
+      priceY: z.number().min(-0.5).max(0.5).optional(),
+      nameX: z.number().min(-0.5).max(0.5).optional(),
+      nameY: z.number().min(-0.5).max(0.5).optional(),
+      parts: z
+        .object({
+          cur: part,
+          num: part,
+          dec: part,
+          unit: part,
+        })
+        .partial()
+        .optional(),
     })
     .optional(),
 });

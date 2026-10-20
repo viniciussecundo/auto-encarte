@@ -1,7 +1,17 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
 import { compose, absolute } from '@/lib/render';
-import { adjustment, type Mold, type Offer, type Box } from '@/lib/encarte';
+import {
+  fullAdjust,
+  PART_KEYS,
+  type Mold,
+  type Offer,
+  type Box,
+  type PartKey,
+} from '@/lib/encarte';
+
+type EditPart = 'photo' | 'name' | 'price' | PartKey;
+export type ValidityEdit = { x: number; y: number; w: number; h: number; size: number };
 export type Selection = {
   index: number;
   part: 'slot' | 'image' | 'description' | 'price' | 'validity';
@@ -18,6 +28,11 @@ export default function CanvasPreview({
   activeOffer,
   onOfferSelect,
   onAdjust,
+  zoom = 1,
+  onZoom,
+  validityActive = false,
+  onValiditySelect,
+  onValidityChange,
 }: {
   mold: Mold;
   offers?: Offer[];
@@ -32,21 +47,75 @@ export default function CanvasPreview({
   /** Torna cada produto clicável na prévia da montagem. */
   onOfferSelect?: (local: number | null) => void;
   /** Edição direta do produto em destaque: mover e redimensionar foto, nome e selo. */
-  onAdjust?: (local: number, patch: ReturnType<typeof adjustment>) => void;
+  onAdjust?: (local: number, patch: ReturnType<typeof fullAdjust>) => void;
+  /** Ampliação só da prévia (1 = ajustada à largura). Ctrl + roda do mouse também amplia. */
+  zoom?: number;
+  onZoom?: (zoom: number) => void;
+  /** A validade pode ser selecionada, movida e redimensionada na prévia. */
+  validityActive?: boolean;
+  onValiditySelect?: (on: boolean) => void;
+  onValidityChange?: (v: ValidityEdit) => void;
 }) {
   const host = useRef<HTMLDivElement>(null),
     wrapper = useRef<HTMLDivElement>(null);
   const [error, setError] = useState('');
-  const callbacks = useRef({ onSelect, onChange, onWarnings, onOfferSelect, onAdjust });
-  /** Parte em edição (foto, nome ou selo); persiste enquanto a cena é refeita. */
-  const part = useRef<'photo' | 'name' | 'price'>('photo');
+  const callbacks = useRef({
+    onSelect,
+    onChange,
+    onWarnings,
+    onOfferSelect,
+    onAdjust,
+    onZoom,
+    onValiditySelect,
+    onValidityChange,
+  });
+  /** Parte em edição (foto, nome, selo ou peça do selo); persiste enquanto a cena é refeita. */
+  const part = useRef<EditPart>('photo');
+  const zoomRef = useRef(zoom);
+  const rescale = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    zoomRef.current = zoom;
+    rescale.current?.();
+  }, [zoom]);
+  // Ctrl (ou ⌘) + roda do mouse amplia só o encarte, sem ampliar a página.
+  useEffect(() => {
+    const el = wrapper.current;
+    if (!el) return;
+    const wheel = (e: WheelEvent) => {
+      if (!(e.ctrlKey || e.metaKey)) return;
+      e.preventDefault();
+      const next = Math.min(3, Math.max(1, zoomRef.current * (e.deltaY < 0 ? 1.1 : 1 / 1.1)));
+      callbacks.current.onZoom?.(Math.round(next * 100) / 100);
+    };
+    el.addEventListener('wheel', wheel, { passive: false });
+    return () => el.removeEventListener('wheel', wheel);
+  }, []);
   /** Cena visível: só sai da tela quando a próxima já está desenhada, para não piscar. */
   const shown = useRef<(() => void) | null>(null);
   useEffect(() => () => shown.current?.(), []);
   useEffect(() => {
-    callbacks.current = { onSelect, onChange, onWarnings, onOfferSelect, onAdjust };
-  }, [onSelect, onChange, onWarnings, onOfferSelect, onAdjust]);
-  const clickable = Boolean(onOfferSelect);
+    callbacks.current = {
+      onSelect,
+      onChange,
+      onWarnings,
+      onOfferSelect,
+      onAdjust,
+      onZoom,
+      onValiditySelect,
+      onValidityChange,
+    };
+  }, [
+    onSelect,
+    onChange,
+    onWarnings,
+    onOfferSelect,
+    onAdjust,
+    onZoom,
+    onValiditySelect,
+    onValidityChange,
+  ]);
+  const clickable = Boolean(onOfferSelect),
+    editsValidity = Boolean(onValidityChange);
   useEffect(() => {
     let disposed = false;
     const el = document.createElement('div');
@@ -75,7 +144,7 @@ export default function CanvasPreview({
           H = mold.background.height;
         let lastWidth = 0;
         const scale = () => {
-          const width = wrapper.current?.clientWidth || 500;
+          const width = (wrapper.current?.clientWidth || 500) * zoomRef.current;
           if (Math.abs(width - lastWidth) < 0.5) return;
           lastWidth = width;
           const ratio = width / W;
@@ -86,6 +155,8 @@ export default function CanvasPreview({
         };
         const observer = new ResizeObserver(scale);
         if (wrapper.current) observer.observe(wrapper.current);
+        rescale.current = scale;
+        let buildEdit: () => void = () => {};
         scale();
         if (clickable && !selection) {
           const hits = new K.Layer();
@@ -111,7 +182,13 @@ export default function CanvasPreview({
               if (!active) r.stroke('transparent').strokeWidth(0);
               hits.batchDraw();
             });
-            r.on('click tap', () => callbacks.current.onOfferSelect?.(i));
+            r.on('click tap', () => {
+              // Dentro do selo, clicar no resto do bloco volta ao selo inteiro.
+              if (active && PART_KEYS.includes(part.current as PartKey)) {
+                part.current = 'price';
+                buildEdit();
+              } else callbacks.current.onOfferSelect?.(i);
+            });
             hits.add(r);
           });
           hits.draw();
@@ -119,20 +196,123 @@ export default function CanvasPreview({
         // Clicar fora de qualquer produto desmarca, como na Canva.
         if (clickable && !selection)
           stage.on('click tap', (e) => {
-            if (e.target === stage || e.target.getLayer() === scene.layer)
+            if (e.target === stage || e.target.getLayer() === scene.layer) {
               callbacks.current.onOfferSelect?.(null);
+              callbacks.current.onValiditySelect?.(false);
+            }
           });
+        // Validade: clicar seleciona; arrastar move; as alças mudam o tamanho do texto.
+        if (clickable && !selection && editsValidity) {
+          const vl = new K.Layer();
+          stage.add(vl);
+          const box = {
+            x: mold.validity.x * W,
+            y: mold.validity.y * H,
+            w: mold.validity.w * W,
+            h: mold.validity.h * H,
+          };
+          const r = new K.Rect({
+            x: box.x,
+            y: box.y,
+            width: box.w,
+            height: box.h,
+            stroke: validityActive ? '#2f4fd8' : 'transparent',
+            strokeWidth: 2,
+            dash: [8, 6],
+            fill: 'transparent',
+            draggable: validityActive,
+          });
+          r.on('mouseenter', () => {
+            stage.container().style.cursor = validityActive ? 'move' : 'pointer';
+            if (!validityActive) r.stroke('#2f4fd880');
+            vl.batchDraw();
+          });
+          r.on('mouseleave', () => {
+            stage.container().style.cursor = '';
+            if (!validityActive) r.stroke('transparent');
+            vl.batchDraw();
+          });
+          r.on('click tap', (e) => {
+            e.cancelBubble = true;
+            if (!validityActive) callbacks.current.onValiditySelect?.(true);
+          });
+          const size = (mold.style.validitySize ?? 100) / 100;
+          r.on('dragend', () =>
+            callbacks.current.onValidityChange?.({
+              x: r.x() / W,
+              y: r.y() / H,
+              w: box.w / W,
+              h: box.h / H,
+              size: size * 100,
+            }),
+          );
+          r.on('transformend', () => {
+            const ratio = (r.width() * r.scaleX()) / box.w;
+            const w = box.w * ratio,
+              h = box.h * ratio;
+            callbacks.current.onValidityChange?.({
+              x: (box.x + box.w / 2 - w / 2) / W,
+              y: (box.y + box.h / 2 - h / 2) / H,
+              w: w / W,
+              h: h / H,
+              size: Math.min(400, Math.max(50, size * ratio * 100)),
+            });
+          });
+          vl.add(r);
+          if (validityActive) {
+            vl.add(
+              new K.Transformer({
+                nodes: [r],
+                rotateEnabled: false,
+                flipEnabled: false,
+                keepRatio: true,
+                centeredScaling: true,
+                enabledAnchors: ['top-left', 'top-right', 'bottom-left', 'bottom-right'],
+                borderStroke: '#2f4fd8',
+                anchorStroke: '#2f4fd8',
+                anchorSize: 9,
+                boundBoxFunc: (old, next) => (next.width < 40 || next.height < 10 ? old : next),
+              }),
+            );
+          }
+          vl.draw();
+        }
+        // Produto em destaque: foto, nome e selo se movem e mudam de tamanho; clique duplo no
+        // selo abre o selo por dentro (cifrão, número, centavos e unidade).
         const active = activeOffer ?? -1;
-        if (clickable && !selection && active >= 0 && scene.boxes[active] && offers[active]) {
+        let editLayer: InstanceType<typeof K.Layer> | null = null;
+        buildEdit = () => {
+          editLayer?.destroy();
+          editLayer = null;
+          if (!clickable || selection || active < 0 || !scene.boxes[active] || !offers[active])
+            return;
           const info = scene.boxes[active],
-            current = adjustment(offers[active]);
-          const targets = [
-            { key: 'photo' as const, box: info.photo, field: 'image' as const },
-            { key: 'name' as const, box: info.name, field: 'name' as const },
-            { key: 'price' as const, box: info.price, field: 'price' as const },
-          ].filter((t): t is typeof t & { box: Box } => Boolean(t.box));
+            current = fullAdjust(offers[active]);
+          const inside = PART_KEYS.includes(part.current as PartKey);
+          type Target = { key: EditPart; box: Box; drag: boolean };
+          const targets: Target[] = [];
+          if (inside && info.parts)
+            for (const k of PART_KEYS) targets.push({ key: k, box: info.parts[k], drag: true });
+          else {
+            if (info.photo) targets.push({ key: 'photo', box: info.photo, drag: true });
+            targets.push({ key: 'name', box: info.name, drag: true });
+            if (info.price) targets.push({ key: 'price', box: info.price, drag: true });
+          }
           const layer = new K.Layer();
+          editLayer = layer;
           stage.add(layer);
+          if (inside && info.price)
+            layer.add(
+              new K.Rect({
+                ...{ x: info.price.x, y: info.price.y },
+                width: info.price.w,
+                height: info.price.h,
+                stroke: '#2f4fd8',
+                strokeWidth: 2,
+                cornerRadius: info.price.h * 0.34,
+                listening: false,
+              }),
+            );
           const transformer = new K.Transformer({
             rotateEnabled: false,
             flipEnabled: false,
@@ -142,7 +322,7 @@ export default function CanvasPreview({
             borderStroke: '#2f4fd8',
             anchorStroke: '#2f4fd8',
             anchorSize: 9,
-            boundBoxFunc: (old, next) => (next.width < 20 || next.height < 14 ? old : next),
+            boundBoxFunc: (old, next) => (next.width < 14 || next.height < 10 ? old : next),
           });
           const rects = targets.map((t) => {
             const r = new K.Rect({
@@ -154,41 +334,61 @@ export default function CanvasPreview({
               strokeWidth: 2,
               dash: [8, 6],
               fill: 'transparent',
-              draggable: t.key === 'photo',
+              draggable: t.drag,
             });
             r.on('mousedown touchstart', () => {
               part.current = t.key;
               transformer.nodes([r]);
               layer.batchDraw();
             });
-            r.on(
-              'mouseenter',
-              () => (stage.container().style.cursor = t.key === 'photo' ? 'move' : 'pointer'),
-            );
+            r.on('mouseenter', () => (stage.container().style.cursor = 'move'));
             r.on('mouseleave', () => (stage.container().style.cursor = ''));
             r.on('click tap', (e) => (e.cancelBubble = true));
-            r.on('dragend', () => {
-              callbacks.current.onAdjust?.(active, {
-                ...current,
-                imageX: current.imageX + (r.x() - t.box.x) / info.area.w,
-                imageY: current.imageY + (r.y() - t.box.y) / info.area.h,
+            if (t.key === 'price')
+              r.on('dblclick dbltap', () => {
+                part.current = 'num';
+                buildEdit();
               });
+            const dx = () => r.x() - t.box.x,
+              dy = () => r.y() - t.box.y;
+            r.on('dragend', () => {
+              const next = structuredClone(current);
+              if (t.key === 'photo') {
+                next.imageX += dx() / info.area.w;
+                next.imageY += dy() / info.area.h;
+              } else if (t.key === 'name') {
+                next.nameX += dx() / info.area.w;
+                next.nameY += dy() / info.area.h;
+              } else if (t.key === 'price') {
+                next.priceX += dx() / info.area.w;
+                next.priceY += dy() / info.area.h;
+              } else if (info.price) {
+                next.parts[t.key].x += dx() / info.price.h;
+                next.parts[t.key].y += dy() / info.price.h;
+              }
+              callbacks.current.onAdjust?.(active, next);
             });
             r.on('transformend', () => {
               const ratio = (r.width() * r.scaleX()) / t.box.w;
-              callbacks.current.onAdjust?.(active, {
-                ...current,
-                [t.field]: current[t.field] * ratio,
-              });
+              const next = structuredClone(current);
+              if (t.key === 'photo') next.image *= ratio;
+              else if (t.key === 'name') next.name *= ratio;
+              else if (t.key === 'price') next.price *= ratio;
+              else next.parts[t.key].s *= ratio;
+              callbacks.current.onAdjust?.(active, next);
             });
             layer.add(r);
             return { key: t.key, r };
           });
           layer.add(transformer);
           const first = rects.find((x) => x.key === part.current) || rects[0];
-          if (first) transformer.nodes([first.r]);
+          if (first) {
+            part.current = first.key;
+            transformer.nodes([first.r]);
+          }
           layer.draw();
-        }
+        };
+        buildEdit();
         if (selection) {
           const outlines = new K.Layer();
           stage.add(outlines);
@@ -303,9 +503,19 @@ export default function CanvasPreview({
       cancelAnimationFrame(frame);
       if (el.style.display === 'none') el.remove();
     };
-  }, [mold, offers, validity, selection, selectedIds, clickable, activeOffer]);
+  }, [
+    mold,
+    offers,
+    validity,
+    selection,
+    selectedIds,
+    clickable,
+    activeOffer,
+    validityActive,
+    editsValidity,
+  ]);
   return (
-    <div ref={wrapper} className="canvas-wrap">
+    <div ref={wrapper} className={'canvas-wrap' + (zoom > 1 ? ' zoomed' : '')}>
       {error && (
         <div role="alert" className="notice">
           {error}

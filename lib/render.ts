@@ -1,6 +1,8 @@
 import {
   adjustment,
+  layoutAdjust,
   priceStyleOf,
+  type PartKey,
   scaleBox,
   slotColors,
   type Mold,
@@ -129,6 +131,7 @@ export async function compose(
     photo: Box | null;
     name: Box;
     price: Box | null;
+    parts: Record<PartKey, Box> | null;
   }[] = [];
   try {
     layer.add(new K.Rect({ width: W, height: H, fill: 'white' }));
@@ -237,8 +240,20 @@ export async function compose(
         if (printWidthMm > 0 && crop.width / (printWidthMm / 25.4) < 150)
           warnings.push('Baixa resolução: ' + o.description);
       }
-      const nameBox = scaleBox(absolute(s, s.description, W, H), size.name, area);
-      const box: (typeof boxes)[number] = { area, photo: bounds, name: nameBox, price: null };
+      const lay = layoutAdjust(o);
+      const nameBase = scaleBox(absolute(s, s.description, W, H), size.name, area);
+      const nameBox = {
+        ...nameBase,
+        x: nameBase.x + lay.nameX * area.w,
+        y: nameBase.y + lay.nameY * area.h,
+      };
+      const box: (typeof boxes)[number] = {
+        area,
+        photo: bounds,
+        name: nameBox,
+        price: null,
+        parts: null,
+      };
       boxes.push(box);
       if (!print || o.description.trim())
         fitText(
@@ -255,10 +270,12 @@ export async function compose(
       const big = priceStyleOf(m.style) === 'grande';
       const anchor = absolute(s, s.price, W, H);
       if (big) {
-        // Selo grande: preso ao canto inferior direito do espaço de preço; o ajuste do produto
-        // e o tamanho do molde só mudam a escala.
+        // Selo grande: preso ao canto inferior direito do espaço de preço. A altura não
+        // invade a primeira linha do nome; o ajuste do produto e do molde só mudam a escala.
         const k = ((m.style.priceSize ?? 100) / 100) * size.price;
-        const w = Math.min(area.w * 0.5 * k, area.w * 0.96),
+        const room = anchor.y + anchor.h - (nameBase.y + nameBase.h * 0.45);
+        const base = Math.max(area.w * 0.5 * 0.5, Math.min(area.w * 0.5, room * 2.2));
+        const w = Math.min(base * k, area.w * 0.96),
           h = w / 2.2;
         p.x = anchor.x + anchor.w - w;
         p.y = anchor.y + anchor.h - h;
@@ -273,6 +290,8 @@ export async function compose(
         p.w = width;
         p.h = h;
       }
+      p.x += lay.priceX * area.w;
+      p.y += lay.priceY * area.h;
       box.price = { x: p.x, y: p.y, w: p.w, h: p.h };
       layer.add(
         new K.Rect({
@@ -286,17 +305,27 @@ export async function compose(
       );
       const main = o.cents === null ? '?' : String(Math.floor(o.cents / 100)),
         dec = o.cents === null ? '??' : String(o.cents % 100).padStart(2, '0');
+      // Cada peça do selo (cifrão, número, centavos, unidade) pode ser movida e escalada.
+      const parts = {} as Record<PartKey, Box>;
+      const place = (key: PartKey, base: Box, fontSize: number) => {
+        const a = lay.parts[key];
+        const cx = base.x + base.w / 2 + a.x * p.h,
+          cy = base.y + base.h / 2 + a.y * p.h,
+          w = base.w * a.s,
+          h = base.h * a.s;
+        const at = { x: cx - w / 2, y: cy - h / 2, w, h };
+        parts[key] = at;
+        return { at, size: fontSize * a.s };
+      };
       // Proporções medidas no selo das artes da Canva (altura do selo = 1).
-      fitText(
-        o.currency ?? 'R$',
+      const cur = place(
+        'cur',
         big
           ? { x: p.x + p.w * 0.045, y: p.y + p.h * 0.5, w: p.w * 0.2, h: p.h * 0.34 }
           : { x: p.x + p.w * 0.035, y: p.y + p.h * 0.38, w: p.w * 0.16, h: p.h * 0.3 },
         p.h * (big ? 0.3 : 0.22),
-        colors.priceText,
-        'left',
-        true,
       );
+      fitText(o.currency ?? 'R$', cur.at, cur.size, colors.priceText, 'left', true);
       // Valor e centavos formam um bloco: o número começa logo após o "R$" e os centavos
       // vêm colados nele, como no selo da Canva.
       const measure = (text: string, size: number) =>
@@ -315,16 +344,14 @@ export async function compose(
       const mainWidth = measure(main, mainSize),
         centsX = start + mainWidth,
         centsWidth = Math.max(measure(',' + dec, centsSize), p.w * 0.3);
-      fitText(
-        main,
+      const num = place(
+        'num',
         { x: start, y: p.y + p.h * 0.5 - mainSize * 0.5, w: mainWidth + 2, h: mainSize * 1.1 },
         mainSize,
-        colors.priceText,
-        'left',
-        true,
       );
-      fitText(
-        ',' + dec,
+      fitText(main, num.at, num.size, colors.priceText, 'left', true);
+      const cents = place(
+        'dec',
         {
           x: centsX,
           y: p.y + p.h * 0.03,
@@ -332,18 +359,15 @@ export async function compose(
           h: p.h * 0.6,
         },
         centsSize,
-        colors.priceText,
-        'left',
-        true,
       );
-      fitText(
-        o.unit,
+      fitText(',' + dec, cents.at, cents.size, colors.priceText, 'left', true);
+      const unit = place(
+        'unit',
         { x: centsX, y: p.y + p.h * 0.6, w: Math.min(centsWidth, limit - centsX), h: p.h * 0.32 },
         p.h * 0.26,
-        colors.priceText,
-        'center',
-        true,
       );
+      fitText(o.unit, unit.at, unit.size, colors.priceText, 'center', true);
+      box.parts = parts;
     }
     layer.draw();
     return { stage, layer, K, boxes, warnings: [...new Set(warnings)] };

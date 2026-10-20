@@ -69,7 +69,17 @@ export type OfferAdjust = {
   imageY?: number;
   /** Quantas vezes a mesma foto aparece lado a lado (1 a 3). */
   copies?: number;
+  /** Posição do selo e do nome, em fração do bloco. */
+  priceX?: number;
+  priceY?: number;
+  nameX?: number;
+  nameY?: number;
+  /** Peças do selo (cifrão, número, centavos, unidade): deslocamento em alturas do selo e escala. */
+  parts?: Partial<Record<PartKey, PartAdjust>>;
 };
+export type PartKey = 'cur' | 'num' | 'dec' | 'unit';
+export type PartAdjust = { x?: number; y?: number; s?: number };
+export const PART_KEYS: PartKey[] = ['cur', 'num', 'dec', 'unit'];
 export const OFFSET_MAX = 0.5;
 export const COPIES_MAX = 3;
 export const ADJUST_MIN = 0.5;
@@ -173,11 +183,59 @@ export function adjustment(o: Pick<Offer, 'adjust'>) {
         : Math.min(COPIES_MAX, Math.max(1, Math.round(copies))),
   };
 }
+/** Posições e peças do selo, limitadas ao permitido. */
+export function layoutAdjust(o: Pick<Offer, 'adjust'>) {
+  const n = (v: number | undefined, lim: number) =>
+    v === undefined || !Number.isFinite(v) ? 0 : Math.min(lim, Math.max(-lim, v));
+  const parts = {} as Record<PartKey, { x: number; y: number; s: number }>;
+  for (const k of PART_KEYS) {
+    const a = o.adjust?.parts?.[k];
+    parts[k] = {
+      x: n(a?.x, 3),
+      y: n(a?.y, 3),
+      s:
+        a?.s === undefined || !Number.isFinite(a.s)
+          ? 1
+          : Math.min(PART_SCALE_MAX, Math.max(PART_SCALE_MIN, a.s)),
+    };
+  }
+  return {
+    priceX: n(o.adjust?.priceX, OFFSET_MAX),
+    priceY: n(o.adjust?.priceY, OFFSET_MAX),
+    nameX: n(o.adjust?.nameX, OFFSET_MAX),
+    nameY: n(o.adjust?.nameY, OFFSET_MAX),
+    parts,
+  };
+}
+export const PART_SCALE_MIN = 0.4;
+export const PART_SCALE_MAX = 2.5;
+/** Tudo o que se ajusta num produto, já normalizado. */
+export function fullAdjust(o: Pick<Offer, 'adjust'>) {
+  return { ...adjustment(o), ...layoutAdjust(o) };
+}
 /** Ajuste igual ao padrão do molde não precisa ser guardado. */
-export function cleanAdjust(a: ReturnType<typeof adjustment>): OfferAdjust | undefined {
+export function cleanAdjust(a: ReturnType<typeof fullAdjust>): OfferAdjust | undefined {
+  const parts: NonNullable<OfferAdjust['parts']> = {};
+  for (const k of PART_KEYS) {
+    const v = a.parts[k];
+    if (v.x || v.y || v.s !== 1) parts[k] = v;
+  }
   const neutral =
-    a.image === 1 && a.name === 1 && a.price === 1 && !a.imageX && !a.imageY && a.copies === 1;
-  return neutral ? undefined : a;
+    a.image === 1 &&
+    a.name === 1 &&
+    a.price === 1 &&
+    !a.imageX &&
+    !a.imageY &&
+    a.copies === 1 &&
+    !a.priceX &&
+    !a.priceY &&
+    !a.nameX &&
+    !a.nameY &&
+    !Object.keys(parts).length;
+  if (neutral) return undefined;
+  const rest: Record<string, unknown> = { ...a };
+  delete rest.parts;
+  return (Object.keys(parts).length ? { ...rest, parts } : rest) as OfferAdjust;
 }
 /**
  * Aumenta ou reduz uma caixa a partir do centro, sem sair dos limites (o espaço do produto).

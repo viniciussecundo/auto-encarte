@@ -63,8 +63,8 @@ import {
   normalize,
   parseList,
   parsePrice,
-  adjustment,
   cleanAdjust,
+  fullAdjust,
   priceStyleOf,
   pending,
   price,
@@ -112,6 +112,8 @@ export default function Studio() {
     [dirty, setDirty] = useState(false),
     [editingMold, setEditingMold] = useState<{ mold: Mold; edition: boolean } | null>(null),
     [adjusting, setAdjusting] = useState<number | null>(null),
+    [zoom, setZoom] = useState(1),
+    [validityActive, setValidityActive] = useState(false),
     [theme, setTheme] = useState<Theme>('light'),
     [editingProduct, setEditingProduct] = useState<Product | 'new' | null>(null),
     [picker, setPicker] = useState<number | null>(null),
@@ -1216,6 +1218,40 @@ export default function Studio() {
                               <span className="tag">{currentMold.slots.length} espaços</span>
                             )}
                             {edition && (
+                              <span className="zoom-bar" role="group" aria-label="Zoom da prévia">
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  aria-label="Diminuir zoom"
+                                  disabled={zoom <= 1}
+                                  onClick={() =>
+                                    setZoom((z) => Math.max(1, Math.round((z - 0.25) * 100) / 100))
+                                  }
+                                >
+                                  −
+                                </Button>
+                                <button
+                                  type="button"
+                                  className="zoom-value"
+                                  aria-label="Voltar ao zoom ajustado"
+                                  onClick={() => setZoom(1)}
+                                >
+                                  {Math.round(zoom * 100)}%
+                                </button>
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  aria-label="Aumentar zoom"
+                                  disabled={zoom >= 3}
+                                  onClick={() =>
+                                    setZoom((z) => Math.min(3, Math.round((z + 0.25) * 100) / 100))
+                                  }
+                                >
+                                  +
+                                </Button>
+                              </span>
+                            )}
+                            {edition && (
                               <Button
                                 size="sm"
                                 onClick={() => {
@@ -1228,54 +1264,50 @@ export default function Studio() {
                             )}
                           </div>
                         </div>
-                        {layoutStage &&
-                          (adjustingOffer ? (
-                            <OfferAdjustPanel
-                              offer={adjustingOffer}
-                              number={(adjusting ?? 0) + 1}
-                              onChange={(adjust) => patchOffer(adjusting ?? 0, { adjust })}
-                              onClose={() => setAdjusting(null)}
-                            />
-                          ) : (
-                            <p className="small hint">
-                              Clique num produto da prévia para ajustar o tamanho da foto, do nome e
-                              do preço.
-                            </p>
-                          ))}
+                        {layoutStage && !adjustingOffer && !validityActive && (
+                          <p className="small hint">
+                            Clique num produto, ou na validade, para editar. Clique duas vezes no
+                            selo para mexer em R$, número, centavos e unidade. Ctrl + roda do mouse
+                            dá zoom.
+                          </p>
+                        )}
                         {edition && (
-                          <div className="preview-style">
-                            <Choice
-                              label="Estilo do selo de preço"
-                              value={priceStyleOf(edition.mold.style)}
-                              onChange={(v) =>
-                                patchStyle({ priceStyle: v === 'grande' ? 'grande' : 'compacto' })
-                              }
-                              options={[
-                                { value: 'grande', label: 'Grande (número em destaque)' },
-                                { value: 'compacto', label: 'Compacto (Fim de Semana)' },
-                              ]}
-                            />
-                            <TextField
-                              label="Tamanho do selo (%)"
-                              type="number"
-                              value={String(edition.mold.style.priceSize ?? 100)}
-                              onChange={(v) =>
-                                patchStyle({
-                                  priceSize: Math.max(40, Math.min(200, Number(v) || 100)),
-                                })
-                              }
-                            />
-                            <TextField
-                              label="Tamanho da validade (%)"
-                              type="number"
-                              value={String(edition.mold.style.validitySize ?? 100)}
-                              onChange={(v) =>
-                                patchStyle({
-                                  validitySize: Math.max(50, Math.min(400, Number(v) || 100)),
-                                })
-                              }
-                            />
-                          </div>
+                          <details className="preview-style-box">
+                            <summary>Estilo do selo e da validade</summary>
+                            <div className="preview-style">
+                              <Choice
+                                label="Estilo do selo de preço"
+                                value={priceStyleOf(edition.mold.style)}
+                                onChange={(v) =>
+                                  patchStyle({ priceStyle: v === 'grande' ? 'grande' : 'compacto' })
+                                }
+                                options={[
+                                  { value: 'grande', label: 'Grande (número em destaque)' },
+                                  { value: 'compacto', label: 'Compacto (Fim de Semana)' },
+                                ]}
+                              />
+                              <TextField
+                                label="Tamanho do selo (%)"
+                                type="number"
+                                value={String(edition.mold.style.priceSize ?? 100)}
+                                onChange={(v) =>
+                                  patchStyle({
+                                    priceSize: Math.max(40, Math.min(200, Number(v) || 100)),
+                                  })
+                                }
+                              />
+                              <TextField
+                                label="Tamanho da validade (%)"
+                                type="number"
+                                value={String(edition.mold.style.validitySize ?? 100)}
+                                onChange={(v) =>
+                                  patchStyle({
+                                    validitySize: Math.max(50, Math.min(400, Number(v) || 100)),
+                                  })
+                                }
+                              />
+                            </div>
+                          </details>
                         )}
                         {!edition && (
                           <MoldSelection
@@ -1299,28 +1331,78 @@ export default function Studio() {
                           />
                         )}{' '}
                         {currentMold ? (
-                          <CanvasPreview
-                            mold={currentMold}
-                            offers={currentOffers}
-                            validity={validity}
-                            onWarnings={onWarnings}
-                            activeOffer={activeLocal}
-                            onOfferSelect={
-                              layoutStage
-                                ? (local) =>
-                                    setAdjusting((now) =>
-                                      local === null || now === pageStart + local
-                                        ? null
-                                        : pageStart + local,
-                                    )
-                                : undefined
-                            }
-                            onAdjust={(local, patch) =>
-                              patchOffer(pageStart + local, {
-                                adjust: cleanAdjust(adjustment({ adjust: patch })),
-                              })
-                            }
-                          />
+                          <div className="preview-stage">
+                            <CanvasPreview
+                              mold={currentMold}
+                              offers={currentOffers}
+                              validity={validity}
+                              onWarnings={onWarnings}
+                              activeOffer={activeLocal}
+                              onOfferSelect={
+                                layoutStage
+                                  ? (local) => {
+                                      setValidityActive(false);
+                                      setAdjusting((now) =>
+                                        local === null || now === pageStart + local
+                                          ? null
+                                          : pageStart + local,
+                                      );
+                                    }
+                                  : undefined
+                              }
+                              zoom={zoom}
+                              onZoom={setZoom}
+                              validityActive={validityActive && layoutStage}
+                              onValiditySelect={
+                                layoutStage
+                                  ? (on) => {
+                                      setValidityActive(on);
+                                      if (on) setAdjusting(null);
+                                    }
+                                  : undefined
+                              }
+                              onValidityChange={(v) => {
+                                setEdition((e) =>
+                                  e
+                                    ? {
+                                        ...e,
+                                        mold: {
+                                          ...e.mold,
+                                          validity: { x: v.x, y: v.y, w: v.w, h: v.h },
+                                          style: {
+                                            ...e.mold.style,
+                                            validitySize: Math.round(v.size),
+                                          },
+                                        },
+                                      }
+                                    : e,
+                                );
+                                setDirty(true);
+                              }}
+                              onAdjust={(local, patch) =>
+                                patchOffer(pageStart + local, {
+                                  adjust: cleanAdjust(fullAdjust({ adjust: patch })),
+                                })
+                              }
+                            />
+                            {layoutStage && adjustingOffer && (
+                              <div
+                                className={
+                                  'adjust-overlay ' +
+                                  ((currentMold?.slots[activeLocal ?? 0]?.y ?? 0) > 0.45
+                                    ? 'top'
+                                    : 'bottom')
+                                }
+                              >
+                                <OfferAdjustPanel
+                                  offer={adjustingOffer}
+                                  number={(adjusting ?? 0) + 1}
+                                  onChange={(adjust) => patchOffer(adjusting ?? 0, { adjust })}
+                                  onClose={() => setAdjusting(null)}
+                                />
+                              </div>
+                            )}
+                          </div>
                         ) : (
                           <div className="empty-state">
                             Cadastre um molde para começar.

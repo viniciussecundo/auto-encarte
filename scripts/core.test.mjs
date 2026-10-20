@@ -60,7 +60,7 @@ console.log(
 
 // Ajuste por produto: caixas crescem a partir do centro sem sair do espaço.
 {
-  const { scaleBox, adjustment, cleanAdjust } = await import('../lib/encarte.ts');
+  const { scaleBox, adjustment, cleanAdjust, fullAdjust } = await import('../lib/encarte.ts');
   const slot = { x: 0, y: 0, w: 100, h: 100 };
   assert.deepEqual(scaleBox({ x: 25, y: 25, w: 50, h: 50 }, 1.5, slot), {
     x: 12.5,
@@ -84,7 +84,13 @@ console.log(
     imageX: 0.5,
     copies: 3,
   });
-  assert.equal(cleanAdjust(neutral), undefined);
-  assert.deepEqual(cleanAdjust({ ...neutral, copies: 2 }), { ...neutral, copies: 2 });
+  assert.equal(cleanAdjust(fullAdjust({})), undefined);
+  assert.equal(cleanAdjust(fullAdjust({ adjust: { copies: 2 } })).copies, 2);
+  // Peças do selo: só as alteradas são guardadas, e os limites valem.
+  const moved = cleanAdjust(
+    fullAdjust({ adjust: { parts: { num: { x: 0.2, s: 9 }, cur: { s: 1 } } } }),
+  );
+  assert.deepEqual(moved.parts, { num: { x: 0.2, y: 0, s: 2.5 } });
+  assert.equal(fullAdjust({ adjust: { priceX: 4 } }).priceX, 0.5);
   console.log('PASS: ajuste por produto (escala, limites e valores padrão).');
 }

@@ -6,8 +6,8 @@ import {
   ADJUST_MIN,
   COPIES_MAX,
   OFFSET_MAX,
-  adjustment,
   cleanAdjust,
+  fullAdjust,
   type Offer,
   type OfferAdjust,
 } from '@/lib/encarte';
@@ -30,7 +30,7 @@ export default function OfferAdjustPanel({
   onChange: (adjust: OfferAdjust | undefined) => void;
   onClose: () => void;
 }) {
-  const size = adjustment(offer);
+  const size = fullAdjust(offer);
   // Tudo no padrão equivale a não ter ajuste: não guarda dado à toa.
   const set = (key: keyof OfferAdjust, value: number) =>
     onChange(cleanAdjust({ ...size, [key]: value }));
