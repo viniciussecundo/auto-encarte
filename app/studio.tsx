@@ -1326,12 +1326,8 @@ export default function Studio() {
                                           .slice(0, 100) || 'encarte',
                                       );
                                       setWarnings(result.warnings);
-                                      if (!result.saved) setExportFile(result);
-                                      setStatus(
-                                        result.saved
-                                          ? `Arquivo salvo: ${result.filename}`
-                                          : `Arquivo pronto: clique em “Baixar ${result.filename}”.`,
-                                      );
+                                      setExportFile(result);
+                                      setStatus(`Exportação pronta: ${result.filename}`);
                                     });
                                   }}
                                 >
@@ -1340,13 +1336,30 @@ export default function Studio() {
                               ))}
                             </div>
                             {exportFile?.url && (
-                              <a
-                                className="backup-download export-download"
-                                href={exportFile.url}
-                                download={exportFile.filename}
-                              >
-                                <Download size={16} /> Baixar {exportFile.filename}
-                              </a>
+                              <div className="export-ready" role="status" aria-live="polite">
+                                <strong>Seu arquivo está pronto</strong>
+                                <p className="small">
+                                  Toque em “Baixar arquivo agora”. Se o navegador não iniciar o
+                                  download, abra o arquivo e use “Salvar” no visualizador.
+                                </p>
+                                <div className="button-row">
+                                  <a
+                                    className="backup-download export-download"
+                                    href={exportFile.url}
+                                    download={exportFile.filename}
+                                  >
+                                    <Download size={16} /> Baixar arquivo agora
+                                  </a>
+                                  <a
+                                    className="backup-download export-download export-open"
+                                    href={exportFile.url}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                  >
+                                    Abrir para salvar
+                                  </a>
+                                </div>
+                              </div>
                             )}
                             {unresolved > 0 && (
                               <p className="small warning-text">

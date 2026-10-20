@@ -342,45 +342,10 @@ export async function exportEdition(
       : pageCount > 1
         ? name + '-' + format + '.zip'
         : name + '-1.' + format;
-  type SaveHandle = {
-    createWritable: () => Promise<{
-      write: (data: Blob) => Promise<void>;
-      close: () => Promise<void>;
-    }>;
-  };
-  type WindowWithSavePicker = Window & {
-    showSaveFilePicker?: (options: {
-      suggestedName: string;
-      types: { description: string; accept: Record<string, string[]> }[];
-    }) => Promise<SaveHandle>;
-  };
-  // Solicita o destino durante o clique; a renderização e o carregamento das
-  // imagens podem demorar o bastante para o navegador bloquear um clique tardio.
-  let saveHandle: Promise<SaveHandle | null> | null = null;
-  const picker = (window as WindowWithSavePicker).showSaveFilePicker;
-  if (picker) {
-    try {
-      const extension = suggestedName.slice(suggestedName.lastIndexOf('.'));
-      const mime =
-        extension === '.pdf'
-          ? 'application/pdf'
-          : extension === '.zip'
-            ? 'application/zip'
-            : format === 'jpg'
-              ? 'image/jpeg'
-              : 'image/png';
-      saveHandle = picker
-        .call(window, {
-          suggestedName,
-          types: [
-            { description: extension.slice(1).toUpperCase(), accept: { [mime]: [extension] } },
-          ],
-        })
-        .catch(() => null);
-    } catch {
-      saveHandle = Promise.resolve(null);
-    }
-  }
+  // Entrega o arquivo por um link real acionado pelo usuário após a renderização.
+  // showSaveFilePicker pode ser bloqueado dentro do iframe do Site, mesmo quando
+  // o botão original foi clicado; nesse caso o aplicativo acabava mostrando só
+  // uma mensagem sem uma ação de download que funcionasse nesse contexto.
   const { jsPDF } = await import('jspdf');
   const doc =
     format === 'pdf' ? new jsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait' }) : null;
@@ -430,19 +395,6 @@ export async function exportEdition(
       const binary = atob(encoded);
       const bytes = Uint8Array.from(binary, (c) => c.charCodeAt(0));
       blob = new Blob([bytes], { type: format === 'jpg' ? 'image/jpeg' : 'image/png' });
-    }
-    if (saveHandle) {
-      const handle = await saveHandle;
-      if (handle) {
-        try {
-          const writable = await handle.createWritable();
-          await writable.write(blob);
-          await writable.close();
-          return { warnings: [...new Set(warnings)], filename, saved: true as const };
-        } catch {
-          // Oferece um link se o navegador não conseguir gravar no destino escolhido.
-        }
-      }
     }
     return {
       warnings: [...new Set(warnings)],

@@ -363,6 +363,24 @@ p {
   border-color: var(--primary);
   background: var(--accent);
 }
+.export-ready {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0 18px;
+  padding: 14px;
+  border: 2px solid var(--primary);
+  border-radius: 12px;
+  background: var(--primary-soft);
+}
+.export-ready .small {
+  margin: 0;
+}
+.export-ready .button-row {
+  margin-top: 2px;
+}
+.export-open {
+  background: var(--background);
+}
 .account-chip {
   max-width: 310px;
   overflow: hidden;
