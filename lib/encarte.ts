@@ -35,6 +35,8 @@ export type Mold = {
     priceBg: string;
     priceText: string;
     validityColor: string;
+    /** Tamanho do selo de preço em % (100 = medida da arte da Canva). */
+    priceSize?: number;
   };
   archived?: boolean;
   version: number;

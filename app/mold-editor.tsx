@@ -400,6 +400,17 @@ export default function MoldEditor({
             type="number"
             onChange={(v) => setM({ ...m, style: { ...m.style, size: Number(v) } })}
           />
+          <TextField
+            label="Tamanho do selo de preço (%)"
+            value={String(m.style.priceSize ?? 100)}
+            type="number"
+            onChange={(v) =>
+              setM({
+                ...m,
+                style: { ...m.style, priceSize: Math.max(40, Math.min(200, Number(v) || 100)) },
+              })
+            }
+          />
           <div className="two-fields">
             {(
               [

@@ -92,6 +92,7 @@ const mold = z.object({
     priceBg: color,
     priceText: color,
     validityColor: color,
+    priceSize: z.number().min(40).max(200).optional(),
   }),
   archived: z.boolean().optional(),
   version: z.number().int().min(0),

@@ -234,11 +234,22 @@ export async function compose(
         );
       if (print && o.cents === null) continue;
       const p = scaleBox(absolute(s, s.price, W, H), size.price, area);
-      // Moldes da Canva: selo sempre na mesma proporção (150×67 na arte), preso à direita,
-      // para que colunas mais largas não gerem selos maiores.
-      if (m.style.font === 'Poppins' && p.w > p.h * 2.24) {
-        p.x += p.w - p.h * 2.24;
-        p.w = p.h * 2.24;
+      // Moldes da Canva: selo baixo e comprido (180×50 na arte de 1250 px), preso no canto
+      // inferior direito do bloco. O tamanho pode ser ajustado no molde.
+      if (m.style.font === 'Poppins') {
+        const k = (m.style.priceSize ?? 100) / 100;
+        const h = p.h * 0.68 * k,
+          w = Math.min(h * 3.6, area.w * 0.96);
+        p.x += p.w - w;
+        p.y += p.h - h;
+        p.w = w;
+        p.h = h;
+      } else if (m.style.priceSize) {
+        const k = m.style.priceSize / 100;
+        p.x += (p.w * (1 - k)) / 2;
+        p.y += (p.h * (1 - k)) / 2;
+        p.w *= k;
+        p.h *= k;
       }
       layer.add(
         new K.Rect({

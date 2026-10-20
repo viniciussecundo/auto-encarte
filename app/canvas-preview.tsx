@@ -35,14 +35,17 @@ export default function CanvasPreview({
     wrapper = useRef<HTMLDivElement>(null);
   const [error, setError] = useState('');
   const callbacks = useRef({ onSelect, onChange, onWarnings, onOfferSelect });
+  /** Cena visível: só sai da tela quando a próxima já está desenhada, para não piscar. */
+  const shown = useRef<(() => void) | null>(null);
+  useEffect(() => () => shown.current?.(), []);
   useEffect(() => {
     callbacks.current = { onSelect, onChange, onWarnings, onOfferSelect };
   }, [onSelect, onChange, onWarnings, onOfferSelect]);
   const clickable = Boolean(onOfferSelect);
   useEffect(() => {
     let disposed = false;
-    let destroy = () => {};
     const el = document.createElement('div');
+    el.style.display = 'none';
     host.current?.appendChild(el);
     compose(el, mold, offers, validity)
       .then((scene) => {
@@ -193,7 +196,11 @@ export default function CanvasPreview({
           }
           outlines.draw();
         }
-        destroy = () => {
+        // Troca a cena antiga pela nova no mesmo quadro.
+        el.style.display = '';
+        shown.current?.();
+        setError('');
+        shown.current = () => {
           observer.disconnect();
           stage.destroy();
           el.remove();
@@ -205,7 +212,6 @@ export default function CanvasPreview({
       });
     return () => {
       disposed = true;
-      destroy();
     };
   }, [mold, offers, validity, selection, selectedIds, clickable, activeOffer]);
   return (
