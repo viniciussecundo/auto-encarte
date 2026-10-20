@@ -50,6 +50,7 @@ import { Choice, TextField } from './fields';
 import CanvasPreview from './canvas-preview';
 import OfferAdjustPanel from './offer-adjust';
 import ChangesDialog from './changes-dialog';
+import BgRemover from './bg-remover';
 import PhotoImport from './photo-import';
 import MoldEditor from './mold-editor';
 import MoldProfiles, { MoldSelection } from './mold-profiles';
@@ -81,6 +82,7 @@ import {
   type Mold,
   type Offer,
   type Product,
+  type Asset,
   type Edition,
 } from '@/lib/encarte';
 import { exportEdition } from '@/lib/render';
@@ -128,6 +130,7 @@ export default function Studio() {
     [editingProduct, setEditingProduct] = useState<Product | 'new' | null>(null),
     [picker, setPicker] = useState<number | null>(null),
     [changesFor, setChangesFor] = useState<Edition | null>(null),
+    [cutting, setCutting] = useState<Asset | null>(null),
     [query, setQuery] = useState(''),
     [warnings, setWarnings] = useState<string[]>([]),
     [conflict, setConflict] = useState(false),
@@ -1861,9 +1864,33 @@ export default function Studio() {
                   >
                     Remover
                   </Button>
+                  <Button variant="ghost" onClick={() => setCutting(a)}>
+                    Tirar fundo
+                  </Button>
                 </div>
               ))}
             </div>
+            {cutting && (
+              <BgRemover
+                asset={cutting}
+                onClose={() => setCutting(null)}
+                onDone={(fresh) => {
+                  const o = edition.offers[picker];
+                  patchOffer(picker, {
+                    assets: o.assets.map((x) => (x.id === cutting.id ? fresh : x)),
+                  });
+                  const prod = products.find((x) => x.id === o.productId);
+                  if (prod?.assets.some((x) => x.id === cutting.id))
+                    void save<Product>('products', {
+                      ...prod,
+                      assets: prod.assets.map((x) => (x.id === cutting.id ? fresh : x)),
+                    })
+                      .then(updateProduct)
+                      .catch(() => setStatus('Foto trocada no encarte; o cadastro não foi atualizado.'));
+                  setCutting(null);
+                }}
+              />
+            )}
             <Command shouldFilter={false}>
               <CommandInput
                 placeholder="Buscar em toda a biblioteca…"
