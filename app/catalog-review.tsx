@@ -1,5 +1,5 @@
 'use client';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import {
   catalogStatus,
@@ -38,6 +38,67 @@ export default function CatalogReview({
     { id: 'missing', label: 'Não encontrados' },
   ];
   const rows = offers.map((o, index) => ({ o, index, status: catalogStatus(o, products) }));
+  const visible = rows.filter((r) => filter === 'all' || r.status === filter);
+  // Sugestões exatas com imagem: seguras para aceitar em lote.
+  const exact = rows.flatMap(({ o, status }) => {
+    const c = status === 'found' ? undefined : suggest(o, products)[0];
+    return c?.exact && c.product.assets.length ? [{ id: o.id, product: c.product }] : [];
+  });
+  const [active, setActive] = useState<string | null>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const activeId =
+    visible.find((r) => r.o.id === active)?.o.id ??
+    visible.find((r) => r.status !== 'found')?.o.id ??
+    visible[0]?.o.id;
+  const keys = useRef<(e: KeyboardEvent) => void>(() => {});
+  const onKey = (e: KeyboardEvent) => {
+    const t = e.target as HTMLElement;
+    if (
+      e.ctrlKey ||
+      e.metaKey ||
+      e.altKey ||
+      busy ||
+      t.closest('input, textarea, select, [contenteditable], [role="dialog"]') ||
+      document.querySelector('[role="dialog"]')
+    )
+      return;
+    if (e.key === 'Enter' && t.closest('button, a')) return;
+    const at = visible.findIndex((r) => r.o.id === activeId);
+    const row = visible[at];
+    const move = (step: number) => {
+      const next = visible[Math.min(visible.length - 1, Math.max(0, at + step))];
+      if (next) setActive(next.o.id);
+    };
+    const nextPending = () => {
+      const next = visible.slice(at + 1).find((r) => r.status !== 'found');
+      if (next) setActive(next.o.id);
+    };
+    const key = e.key.toLowerCase();
+    if (key === 'j' || e.key === 'ArrowDown') move(1);
+    else if (key === 'k' || e.key === 'ArrowUp') move(-1);
+    else if (row && e.key === 'Enter' && row.status !== 'found') {
+      const c = suggest(row.o, products).find((c) => c.product.assets.length);
+      if (!c) return;
+      onChoose(row.o.id, c.product);
+      nextPending();
+    } else if (row && key === 'n') onCreate(row.o.id);
+    else if (row && key === 'b') onSearch(row.o.id);
+    else return;
+    e.preventDefault();
+  };
+  useEffect(() => {
+    keys.current = onKey;
+  });
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => keys.current(e);
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
+  }, []);
+  useEffect(() => {
+    list.current
+      ?.querySelector('[data-active="true"]')
+      ?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }, [activeId]);
   return (
     <section className="panel catalog-review">
       <h2>Confira seu catálogo</h2>
@@ -59,99 +120,117 @@ export default function CatalogReview({
           </Button>
         ))}
       </div>
-      <div className="catalog-list">
-        {rows
-          .filter((r) => filter === 'all' || r.status === filter)
-          .map(({ o, index, status }) => {
-            const selected = products.find((p) => p.id === o.productId);
-            const candidates = suggest(o, products);
-            return (
-              <article className={'offer-card ' + (status === 'found' ? '' : 'pending')} key={o.id}>
-                <div className="offer-head">
-                  <span className="number">{index + 1}</span>
-                  <strong>{o.description || 'Descrição pendente'}</strong>
-                  <span className="tag">{groups.find((g) => g.id === status)?.label}</span>
-                </div>
-                <p>
-                  R$ {price(o.cents) || 'Preço pendente'} · {o.unit}
-                </p>
-                {status === 'found' ? (
-                  <>
-                    <div className="asset-row">
-                      {o.assets.map((a) => (
-                        <img key={a.id} src={'/api/assets/' + a.id} alt={a.name} />
-                      ))}
-                    </div>
-                    <p className="small">{selected?.name || 'Imagens confirmadas nesta edição'}</p>
-                    {o.productId && (
-                      <Button variant="ghost" disabled={busy} onClick={() => onRemember(o.id)}>
-                        Lembrar associação
+      {exact.length > 0 && (
+        <div className="bulk-accept">
+          <p>
+            {exact.length === 1
+              ? '1 oferta tem correspondência exata com imagem.'
+              : exact.length + ' ofertas têm correspondência exata com imagem.'}
+          </p>
+          <Button
+            disabled={busy}
+            onClick={() => exact.forEach(({ id, product }) => onChoose(id, product))}
+          >
+            Aceitar {exact.length === 1 ? 'correspondência exata' : 'todas as exatas'}
+          </Button>
+        </div>
+      )}
+      <p className="shortcut-hint small">
+        Teclado: <kbd>J</kbd>/<kbd>K</kbd> navega · <kbd>Enter</kbd> confirma a sugestão ·{' '}
+        <kbd>N</kbd> cadastra · <kbd>B</kbd> busca
+      </p>
+      <div className="catalog-list" ref={list}>
+        {visible.map(({ o, index, status }) => {
+          const selected = products.find((p) => p.id === o.productId);
+          const candidates = suggest(o, products);
+          return (
+            <article
+              className={'offer-card ' + (status === 'found' ? '' : 'pending')}
+              data-active={o.id === activeId}
+              onClick={() => setActive(o.id)}
+              key={o.id}
+            >
+              <div className="offer-head">
+                <span className="number">{index + 1}</span>
+                <strong>{o.description || 'Descrição pendente'}</strong>
+                <span className="tag">{groups.find((g) => g.id === status)?.label}</span>
+              </div>
+              <p>
+                R$ {price(o.cents) || 'Preço pendente'} · {o.unit}
+              </p>
+              {status === 'found' ? (
+                <>
+                  <div className="asset-row">
+                    {o.assets.map((a) => (
+                      <img key={a.id} src={'/api/assets/' + a.id} alt={a.name} />
+                    ))}
+                  </div>
+                  <p className="small">{selected?.name || 'Imagens confirmadas nesta edição'}</p>
+                  {o.productId && (
+                    <Button variant="ghost" disabled={busy} onClick={() => onRemember(o.id)}>
+                      Lembrar associação
+                    </Button>
+                  )}
+                </>
+              ) : (
+                <>
+                  {selected &&
+                    !selected.assets.length &&
+                    !candidates.some((c) => c.product.id === selected.id) && (
+                      <Button variant="outline" onClick={() => onCreate(o.id, selected)}>
+                        Completar cadastro: imagem pendente
                       </Button>
                     )}
-                  </>
-                ) : (
-                  <>
-                    {selected &&
-                      !selected.assets.length &&
-                      !candidates.some((c) => c.product.id === selected.id) && (
-                        <Button variant="outline" onClick={() => onCreate(o.id, selected)}>
-                          Completar cadastro: imagem pendente
-                        </Button>
-                      )}
-                    {candidates.map(({ product: p, exact }) => (
-                      <div className="catalog-candidate" key={p.id}>
-                        <div className="asset-row">
-                          {p.assets.map((a) => (
-                            <img key={a.id} src={'/api/assets/' + a.id} alt={a.name} />
-                          ))}
-                        </div>
-                        <div>
-                          <strong>{p.name}</strong>
-                          <p className="small">
-                            {[p.brand, p.pack, p.unit].filter(Boolean).join(' · ')}
-                          </p>
-                          {!exact && (
-                            <p className="small">Sugestão — confirme marca e embalagem.</p>
-                          )}
-                          {catalogDifferences(o, p).map((n) => (
-                            <p className="warning-text small" key={n}>
-                              {n}
-                            </p>
-                          ))}
-                          {!p.assets.length && (
-                            <p className="warning-text">Imagem pendente no cadastro</p>
-                          )}
-                        </div>
-                        <Button
-                          variant="outline"
-                          onClick={() => (p.assets.length ? onChoose(o.id, p) : onCreate(o.id, p))}
-                        >
-                          {p.assets.length ? 'Confirmar e usar' : 'Completar cadastro'}
-                        </Button>
+                  {candidates.map(({ product: p, exact }) => (
+                    <div className="catalog-candidate" key={p.id}>
+                      <div className="asset-row">
+                        {p.assets.map((a) => (
+                          <img key={a.id} src={'/api/assets/' + a.id} alt={a.name} />
+                        ))}
                       </div>
-                    ))}
-                    {!candidates.length && (
-                      <p className="small">Nenhuma correspondência sugerida na biblioteca.</p>
-                    )}
-                  </>
-                )}
-                <div className="button-row">
-                  <Button variant="outline" onClick={() => onSearch(o.id)}>
-                    Buscar no catálogo
-                  </Button>
-                  <Button
-                    variant={status === 'missing' ? 'default' : 'outline'}
-                    onClick={() => onCreate(o.id)}
-                  >
-                    Cadastrar e usar
-                  </Button>
-                </div>
-              </article>
-            );
-          })}
-        {!rows.some((r) => filter === 'all' || r.status === filter) && (
-          <p>Nenhuma oferta neste grupo.</p>
-        )}
+                      <div>
+                        <strong>{p.name}</strong>
+                        <p className="small">
+                          {[p.brand, p.pack, p.unit].filter(Boolean).join(' · ')}
+                        </p>
+                        {!exact && <p className="small">Sugestão — confirme marca e embalagem.</p>}
+                        {catalogDifferences(o, p).map((n) => (
+                          <p className="warning-text small" key={n}>
+                            {n}
+                          </p>
+                        ))}
+                        {!p.assets.length && (
+                          <p className="warning-text">Imagem pendente no cadastro</p>
+                        )}
+                      </div>
+                      <Button
+                        variant="outline"
+                        onClick={() => (p.assets.length ? onChoose(o.id, p) : onCreate(o.id, p))}
+                      >
+                        {p.assets.length ? 'Confirmar e usar' : 'Completar cadastro'}
+                      </Button>
+                    </div>
+                  ))}
+                  {!candidates.length && (
+                    <p className="small">Nenhuma correspondência sugerida na biblioteca.</p>
+                  )}
+                </>
+              )}
+              <div className="button-row">
+                <Button variant="outline" onClick={() => onSearch(o.id)}>
+                  Buscar no catálogo
+                </Button>
+                <Button
+                  variant={status === 'missing' ? 'default' : 'outline'}
+                  onClick={() => onCreate(o.id)}
+                >
+                  Cadastrar e usar
+                </Button>
+              </div>
+            </article>
+          );
+        })}
+        {!visible.length && <p>Nenhuma oferta neste grupo.</p>}
       </div>
       <div className="panel-footer">
         <Button variant="outline" disabled={busy} onClick={onSave}>
