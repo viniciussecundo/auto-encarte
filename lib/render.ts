@@ -234,15 +234,18 @@ export async function compose(
         );
       if (print && o.cents === null) continue;
       const p = scaleBox(absolute(s, s.price, W, H), size.price, area);
-      // Moldes da Canva: selo baixo e comprido (180×50 na arte de 1250 px), preso no canto
-      // inferior direito do bloco. O tamanho pode ser ajustado no molde.
-      if (m.style.font === 'Poppins') {
+      // Moldes da Canva: selo preso no canto inferior direito do bloco, no tamanho da arte.
+      // 'compacto' é baixo e comprido (Fim de Semana); 'grande' é mais alto, com o número
+      // quase do tamanho do selo. O tamanho pode ser ajustado no molde.
+      const big = m.style.priceStyle === 'grande';
+      if (m.style.font === 'Poppins' || big) {
         const k = (m.style.priceSize ?? 100) / 100;
-        const h = p.h * 0.68 * k,
-          w = Math.min(h * 3.6, area.w * 0.96);
-        p.x += p.w - w;
+        const w = big ? Math.min(area.w * 0.5 * k, area.w * 0.96) : 0,
+          h = big ? w / 2.2 : p.h * 0.68 * k,
+          width = big ? w : Math.min(h * 3.6, area.w * 0.96);
+        p.x += p.w - width;
         p.y += p.h - h;
-        p.w = w;
+        p.w = width;
         p.h = h;
       } else if (m.style.priceSize) {
         const k = m.style.priceSize / 100;
@@ -258,16 +261,18 @@ export async function compose(
           width: p.w,
           height: p.h,
           fill: colors.priceBg,
-          cornerRadius: p.h * 0.38,
+          cornerRadius: p.h * (big ? 0.34 : 0.38),
         }),
       );
       const main = o.cents === null ? '?' : String(Math.floor(o.cents / 100)),
         dec = o.cents === null ? '??' : String(o.cents % 100).padStart(2, '0');
       // Proporções medidas no selo das artes da Canva (altura do selo = 1).
       fitText(
-        'R$',
-        { x: p.x + p.w * 0.035, y: p.y + p.h * 0.38, w: p.w * 0.16, h: p.h * 0.3 },
-        p.h * 0.22,
+        o.currency ?? 'R$',
+        big
+          ? { x: p.x + p.w * 0.045, y: p.y + p.h * 0.5, w: p.w * 0.2, h: p.h * 0.34 }
+          : { x: p.x + p.w * 0.035, y: p.y + p.h * 0.38, w: p.w * 0.16, h: p.h * 0.3 },
+        p.h * (big ? 0.3 : 0.22),
         colors.priceText,
         'left',
         true,
@@ -276,10 +281,10 @@ export async function compose(
       // vêm colados nele, como no selo da Canva.
       const measure = (text: string, size: number) =>
         new K.Text({ text, fontSize: size, fontFamily: m.style.font, fontStyle: 'bold' }).width();
-      const start = p.x + p.w * 0.14,
+      const start = p.x + p.w * (big ? 0.2 : 0.14),
         limit = p.x + p.w * 0.97;
-      let mainSize = p.h * 0.95,
-        centsSize = p.h * 0.56;
+      let mainSize = p.h * (big ? 1.12 : 0.95),
+        centsSize = p.h * (big ? 0.5 : 0.56);
       while (
         start + measure(main, mainSize) + measure(',' + dec, centsSize) > limit &&
         mainSize > p.h * 0.5

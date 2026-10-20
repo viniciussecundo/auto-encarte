@@ -991,8 +991,8 @@ main {
 }
 .price-fields {
   display: grid;
-  width: 210px;
-  grid-template-columns: 1fr 1fr;
+  width: 260px;
+  grid-template-columns: 1fr 0.6fr 1fr;
   gap: 8px;
 }
 .offer-list {

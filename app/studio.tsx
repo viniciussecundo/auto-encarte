@@ -1087,6 +1087,11 @@ export default function Studio() {
                                           />
                                         </label>
                                         <TextField
+                                          label="Símbolo"
+                                          value={o.currency ?? 'R$'}
+                                          onChange={(currency) => patchOffer(index, { currency })}
+                                        />
+                                        <TextField
                                           label="Unidade"
                                           value={o.unit}
                                           onChange={(unit) => patchOffer(index, { unit })}

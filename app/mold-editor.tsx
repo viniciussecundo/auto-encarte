@@ -400,6 +400,20 @@ export default function MoldEditor({
             type="number"
             onChange={(v) => setM({ ...m, style: { ...m.style, size: Number(v) } })}
           />
+          <Choice
+            label="Estilo do selo de preço"
+            value={m.style.priceStyle ?? 'compacto'}
+            onChange={(v) =>
+              setM({
+                ...m,
+                style: { ...m.style, priceStyle: v === 'grande' ? 'grande' : 'compacto' },
+              })
+            }
+            options={[
+              { value: 'compacto', label: 'Compacto (Fim de Semana)' },
+              { value: 'grande', label: 'Grande (número em destaque)' },
+            ]}
+          />
           <TextField
             label="Tamanho do selo de preço (%)"
             value={String(m.style.priceSize ?? 100)}

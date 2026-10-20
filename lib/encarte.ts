@@ -37,6 +37,8 @@ export type Mold = {
     validityColor: string;
     /** Tamanho do selo de preço em % (100 = medida da arte da Canva). */
     priceSize?: number;
+    /** 'grande': selo alto com o número quase do tamanho dele (modelo oficial de outras artes). */
+    priceStyle?: 'compacto' | 'grande';
   };
   archived?: boolean;
   version: number;
@@ -47,6 +49,8 @@ export type Offer = {
   description: string;
   cents: number | null;
   unit: string;
+  /** Símbolo da moeda; vazio usa R$. */
+  currency?: string;
   assets: Asset[];
   productId?: string;
   confirmed: boolean;
