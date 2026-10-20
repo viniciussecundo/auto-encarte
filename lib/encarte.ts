@@ -105,6 +105,8 @@ function canonical(s: string) {
 export function saleUnit(s: string) {
   const n = normalize(s);
   // "Linguiça 1kg" é uma embalagem vendida por unidade; só "kg" sem número indica preço por quilo.
+  // Bandeja ("BDJ") é vendida por unidade mesmo quando a lista traz "KG".
+  if (/\b(bdj|bandeja)\b/.test(n)) return 'CADA';
   return /\bkg$/.test(n) &&
     !/\d kg$/.test(n) &&
     !/(feijao|farinha|acucar|creme|arroz|espaguete|macarrao|lava roupa|sabao)/.test(n)

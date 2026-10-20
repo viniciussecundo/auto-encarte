@@ -389,7 +389,10 @@ export default function MoldEditor({
             label="Fonte"
             value={m.style.font}
             onChange={(font) => setM({ ...m, style: { ...m.style, font } })}
-            options={['Arial', 'Verdana', 'Georgia'].map((x) => ({ value: x, label: x }))}
+            options={['Poppins', 'Arial', 'Verdana', 'Georgia'].map((x) => ({
+              value: x,
+              label: x,
+            }))}
           />
           <TextField
             label="Tamanho da descrição (base de 1.000 px)"
