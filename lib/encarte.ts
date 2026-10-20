@@ -238,17 +238,28 @@ export function parseList(text: string): Offer[] {
       };
     });
 }
+// Nomes normalizados por produto: calculados uma vez por objeto, não a cada sugestão.
+const productIndex = new WeakMap<Product, { canon: string[]; tokens: string[][] }>();
+function indexed(p: Product) {
+  let entry = productIndex.get(p);
+  if (!entry) {
+    const names = [p.name, ...p.aliases].map(normalize);
+    entry = { canon: names.map(canonical), tokens: names.map((name) => name.split(' ')) };
+    productIndex.set(p, entry);
+  }
+  return entry;
+}
 export function suggest(offer: Offer, products: Product[]) {
   const n = normalize(offer.description);
+  const target = canonical(n);
   const words = new Set(n.split(' '));
   return products
     .filter((p) => !p.archived && !p.deletedAt)
     .map((p) => {
-      const names = [p.name, ...p.aliases].map(normalize);
-      const exact = names.some((v) => canonical(v) === canonical(n));
+      const { canon, tokens } = indexed(p);
+      const exact = canon.includes(target);
       const score = Math.max(
-        ...names.map((name) => {
-          const a = name.split(' ');
+        ...tokens.map((a) => {
           const overlap = a.filter((x) => words.has(x)).length;
           return overlap / Math.max(a.length, words.size);
         }),

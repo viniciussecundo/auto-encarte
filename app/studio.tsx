@@ -93,6 +93,7 @@ type Data = {
   user: { email: string; name: string };
 };
 const emptyOffers: Offer[] = [];
+const emptyProducts: Product[] = [];
 type ExportFormat = 'png' | 'jpg' | 'pdf';
 const formats: ExportFormat[] = ['pdf', 'png', 'jpg'];
 const formatKey = 'auto-encarte:formato';
@@ -252,8 +253,8 @@ export default function Studio() {
       ? edition?.offers[adjusting]
       : undefined;
   const activeLocal = adjustingOffer ? (adjusting ?? 0) - pageStart : null;
-  const allProducts = data?.products || [];
-  const products = allProducts.filter((p) => !p.deletedAt);
+  const allProducts = data?.products ?? emptyProducts;
+  const products = useMemo(() => allProducts.filter((p) => !p.deletedAt), [allProducts]);
   const unresolved = edition?.offers.filter(pending).length || 0;
   const onWarnings = useCallback((w: string[]) => setWarnings(w), []);
   const canReview = Boolean(currentMold && text.trim() && validity.trim());

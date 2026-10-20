@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import {
   catalogStatus,
@@ -37,11 +37,21 @@ export default function CatalogReview({
     { id: 'review', label: 'Conferir' },
     { id: 'missing', label: 'Não encontrados' },
   ];
-  const rows = offers.map((o, index) => ({ o, index, status: catalogStatus(o, products) }));
+  // Sugestões calculadas uma vez por lista/catálogo, não a cada tecla ou clique.
+  const rows = useMemo(
+    () =>
+      offers.map((o, index) => ({
+        o,
+        index,
+        status: catalogStatus(o, products),
+        candidates: suggest(o, products),
+      })),
+    [offers, products],
+  );
   const visible = rows.filter((r) => filter === 'all' || r.status === filter);
   // Sugestões exatas com imagem: seguras para aceitar em lote.
-  const exact = rows.flatMap(({ o, status }) => {
-    const c = status === 'found' ? undefined : suggest(o, products)[0];
+  const exact = rows.flatMap(({ o, status, candidates }) => {
+    const c = status === 'found' ? undefined : candidates[0];
     return c?.exact && c.product.assets.length ? [{ id: o.id, product: c.product }] : [];
   });
   const [active, setActive] = useState<string | null>(null);
@@ -77,7 +87,7 @@ export default function CatalogReview({
     if (key === 'j' || e.key === 'ArrowDown') move(1);
     else if (key === 'k' || e.key === 'ArrowUp') move(-1);
     else if (row && e.key === 'Enter' && row.status !== 'found') {
-      const c = suggest(row.o, products).find((c) => c.product.assets.length);
+      const c = row.candidates.find((c) => c.product.assets.length);
       if (!c) return;
       onChoose(row.o.id, c.product);
       nextPending();
@@ -140,9 +150,8 @@ export default function CatalogReview({
         <kbd>N</kbd> cadastra · <kbd>B</kbd> busca
       </p>
       <div className="catalog-list" ref={list}>
-        {visible.map(({ o, index, status }) => {
+        {visible.map(({ o, index, status, candidates }) => {
           const selected = products.find((p) => p.id === o.productId);
-          const candidates = suggest(o, products);
           return (
             <article
               className={'offer-card ' + (status === 'found' ? '' : 'pending')}
