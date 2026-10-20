@@ -48,7 +48,7 @@ import CanvasPreview from './canvas-preview';
 import OfferAdjustPanel from './offer-adjust';
 import MoldEditor from './mold-editor';
 import MoldProfiles, { MoldSelection } from './mold-profiles';
-import { profileDay, profileMolds, createVariant } from '@/lib/mold-profiles';
+import { profileDay, profileMolds, createVariant, dayLabel } from '@/lib/mold-profiles';
 import ProductEditor from './product-editor';
 import ProductLibrary from './product-library';
 import HistoryView from './history-view';
@@ -756,7 +756,7 @@ export default function Studio() {
         <h1>Auto Encarte</h1>
         <p>
           {auth === 401
-            ? 'Entre com sua conta do ChatGPT para acessar os moldes e encartes do Mercado Padrão.'
+            ? 'Entre com sua conta do ChatGPT para acessar seus moldes e encartes.'
             : error}
         </p>
         <a
@@ -790,7 +790,11 @@ export default function Studio() {
             <span>por Turbine Tech</span>
           </div>
         </div>
-        <span className="market">MERCADO PADRÃO</span>
+        {view === 'new' && edition && (
+          <span className="market">
+            {name || edition.name} · {edition.mold.name}
+          </span>
+        )}
         <ThemeSwitch theme={theme} onChange={setTheme} />
         <span className="account-chip">{data?.user.email || 'Conectando…'}</span>
       </header>
@@ -827,57 +831,6 @@ export default function Studio() {
               })}
             </SidebarMenu>
             <div className="aside-note">
-              <p className="aside-title">Biblioteca</p>
-              <button
-                onClick={() => {
-                  setView('library');
-                  setProductStatus('all');
-                }}
-              >
-                <span>Produtos</span>
-                <strong>{productCounts.all}</strong>
-              </button>
-              <button
-                onClick={() => {
-                  setView('library');
-                  setProductStatus('ready');
-                }}
-              >
-                <span>Com imagem</span>
-                <strong>{productCounts.ready}</strong>
-              </button>
-              <button
-                onClick={() => {
-                  setView('library');
-                  setProductStatus('pending');
-                }}
-              >
-                <span>Pendentes</span>
-                <strong>{productCounts.pending}</strong>
-              </button>
-              <button
-                onClick={() => {
-                  setView('library');
-                  setProductStatus('archived');
-                }}
-              >
-                <span>Arquivados</span>
-                <strong>{productCounts.archived}</strong>
-              </button>
-              <button
-                onClick={() => {
-                  setView('library');
-                  setProductStatus('trash');
-                }}
-              >
-                <span>Lixeira</span>
-                <strong>{productCounts.trash}</strong>
-              </button>
-              <div className="aside-meta">
-                <span>
-                  {data?.molds.length === 1 ? '1 molde' : (data?.molds.length || 0) + ' moldes'}
-                </span>
-              </div>
               <Button variant="outline" disabled={loading || busy} onClick={() => void load()}>
                 Atualizar dados
               </Button>
@@ -930,19 +883,7 @@ export default function Studio() {
             <>
               <div className="page-title">
                 <div>
-                  <p className="eyebrow">{view === 'new' ? 'MONTAGEM' : 'ÁREA DE TRABALHO'}</p>
                   <h1>{title}</h1>
-                  <p>
-                    {view === 'new'
-                      ? 'Sua lista de ofertas, no molde certo.'
-                      : view === 'molds'
-                        ? 'Cadastre uma vez. Reutilize todos os dias.'
-                        : view === 'library'
-                          ? 'As imagens certas para cada oferta.'
-                          : view === 'settings'
-                            ? 'Personalize a aparência do Auto Encarte.'
-                            : 'Continue uma edição ou reutilize uma montagem anterior.'}
-                  </p>
                 </div>
                 <span className={'save-state ' + (dirty ? 'pending' : 'saved')}>
                   {busy ? 'Salvando…' : dirty ? 'Alterações pendentes' : 'Salvo'}
@@ -995,26 +936,32 @@ export default function Studio() {
                       <span>3</span> Montar e exportar
                     </b>
                   </div>
+                  {edition && (
+                    <div className="panel two-fields edition-bar">
+                      <TextField
+                        label="Nome da edição"
+                        value={name}
+                        onChange={(v) => {
+                          setName(v);
+                          setDirty(true);
+                        }}
+                      />
+                      <TextField
+                        label="Validade das ofertas"
+                        value={validity}
+                        placeholder="Ex.: 10 a 12/09"
+                        error={
+                          validity.trim() ? undefined : 'Obrigatória: sai impressa no encarte.'
+                        }
+                        onChange={(v) => {
+                          setValidity(v);
+                          setDirty(true);
+                        }}
+                      />
+                    </div>
+                  )}
                   {edition?.stage === 'catalog' ? (
                     <>
-                      <div className="panel two-fields">
-                        <TextField
-                          label="Nome da edição"
-                          value={name}
-                          onChange={(v) => {
-                            setName(v);
-                            setDirty(true);
-                          }}
-                        />
-                        <TextField
-                          label="Validade das ofertas"
-                          value={validity}
-                          onChange={(v) => {
-                            setValidity(v);
-                            setDirty(true);
-                          }}
-                        />
-                      </div>
                       <CatalogReview
                         offers={edition.offers}
                         products={products}
@@ -1035,30 +982,34 @@ export default function Studio() {
                       />
                     </>
                   ) : (
-                    <div className="work-grid">
+                    <div className={'work-grid' + (edition ? ' layout-grid' : '')}>
                       <section className="panel">
-                        <div className="two-fields">
-                          <TextField
-                            label="Nome da edição"
-                            value={name}
-                            onChange={(v) => {
-                              setName(v);
-                              setDirty(true);
-                            }}
-                          />
-                          <TextField
-                            label="Validade das ofertas"
-                            value={validity}
-                            placeholder="Ex.: 10 a 12/09"
-                            error={
-                              validity.trim() ? undefined : 'Obrigatória: sai impressa no encarte.'
-                            }
-                            onChange={(v) => {
-                              setValidity(v);
-                              setDirty(true);
-                            }}
-                          />
-                        </div>
+                        {!edition && (
+                          <div className="two-fields">
+                            <TextField
+                              label="Nome da edição"
+                              value={name}
+                              onChange={(v) => {
+                                setName(v);
+                                setDirty(true);
+                              }}
+                            />
+                            <TextField
+                              label="Validade das ofertas"
+                              value={validity}
+                              placeholder="Ex.: 10 a 12/09"
+                              error={
+                                validity.trim()
+                                  ? undefined
+                                  : 'Obrigatória: sai impressa no encarte.'
+                              }
+                              onChange={(v) => {
+                                setValidity(v);
+                                setDirty(true);
+                              }}
+                            />
+                          </div>
+                        )}
                         {!edition ? (
                           <>
                             <h2>Sua lista de ofertas</h2>
@@ -1085,16 +1036,20 @@ export default function Studio() {
                               }
                             />
                             <div className="panel-footer">
-                              <Button
-                                variant="ghost"
-                                onClick={() => {
-                                  setText(sample);
-                                  setDirty(true);
-                                  setRecovered(false);
-                                }}
-                              >
-                                Usar lista de exemplo
-                              </Button>
+                              {!text.trim() ? (
+                                <Button
+                                  variant="ghost"
+                                  onClick={() => {
+                                    setText(sample);
+                                    setDirty(true);
+                                    setRecovered(false);
+                                  }}
+                                >
+                                  Usar lista de exemplo
+                                </Button>
+                              ) : (
+                                <span />
+                              )}
                               <Button
                                 disabled={!canReview}
                                 title="Ctrl+Enter"
@@ -1516,7 +1471,7 @@ export default function Studio() {
                       void run(async () => {
                         const bg = await upload(file);
                         setEditingMold({
-                          mold: createVariant(bg, file.name.replace(/\.[^.]+$/, ''), day, n),
+                          mold: createVariant(bg, dayLabel(day) + ' · ' + n + ' espaços', day, n),
                           edition: false,
                         });
                       })
@@ -1595,7 +1550,6 @@ export default function Studio() {
               {view === 'settings' && !loading && (
                 <section className="panel settings-panel" aria-labelledby="appearance-title">
                   <div>
-                    <p className="eyebrow">PREFERÊNCIAS</p>
                     <h2 id="appearance-title">Aparência</h2>
                     <p>Escolha o tema da interface. Sua preferência fica salva neste navegador.</p>
                   </div>

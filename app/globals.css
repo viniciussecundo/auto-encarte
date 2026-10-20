@@ -256,10 +256,13 @@ p {
   font-weight: 600;
 }
 .market {
+  min-width: 0;
+  overflow: hidden;
   color: var(--muted-foreground);
-  font-size: 0.72rem;
-  font-weight: 700;
-  letter-spacing: 0.16em;
+  font-size: 0.84rem;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .theme-switch {
   display: inline-flex;
@@ -1718,5 +1721,47 @@ summary {
   .mold-hint {
     align-items: stretch;
     flex-direction: column;
+  }
+}
+
+.edition-bar {
+  margin-bottom: 16px;
+  padding-block: 14px;
+}
+.layout-grid {
+  grid-template-columns: minmax(0, 0.9fr) minmax(380px, 1.1fr);
+}
+.editor-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  margin: 18px 0 6px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--muted);
+}
+.editor-tabs button {
+  height: 36px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted-foreground);
+  font-weight: 700;
+  font-size: 0.84rem;
+  cursor: pointer;
+}
+.editor-tabs button[aria-selected='true'] {
+  background: var(--card);
+  color: var(--foreground);
+  box-shadow: 0 1px 3px #10257f1f;
+}
+.editor-tabs button:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+@media (max-width: 1050px) {
+  .layout-grid {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
