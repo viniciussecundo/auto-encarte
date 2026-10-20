@@ -1,27 +1,28 @@
+@import url('https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@600;700;800&display=swap');
 @import 'tailwindcss';
 @import 'tw-animate-css';
 @import '../vendor/shadcn-tailwind-4.13.0.css';
 
 :root {
   color-scheme: light;
-  --background: #f5f7fc;
-  --foreground: #15224a;
+  --background: #f7f4ee;
+  --foreground: #0f1d4a;
   --card: #fff;
-  --card-foreground: #15224a;
+  --card-foreground: #0f1d4a;
   --popover: #fff;
-  --popover-foreground: #15224a;
-  --primary: #374eee;
-  --primary-hover: #293fd6;
-  --primary-active: #2134b5;
+  --popover-foreground: #0f1d4a;
+  --primary: #d42a20;
+  --primary-hover: #b8211a;
+  --primary-active: #9c1b15;
   --primary-foreground: #fff;
-  --primary-soft: #eef1ff;
-  --primary-soft-border: #b9c2ff;
-  --secondary: #edf4ff;
-  --secondary-foreground: #10257f;
-  --muted: #f1f4f9;
-  --muted-foreground: #65708c;
-  --accent: #eef1ff;
-  --accent-foreground: #10257f;
+  --primary-soft: #fdeeec;
+  --primary-soft-border: #f3b9b3;
+  --secondary: #fff6d6;
+  --secondary-foreground: #0f1d4a;
+  --muted: #f1ede5;
+  --muted-foreground: #5f6475;
+  --accent: #fff3c4;
+  --accent-foreground: #0f1d4a;
   --destructive: #c93445;
   --destructive-hover: #a92838;
   --success: #16795a;
@@ -30,23 +31,23 @@
   --warning-soft: #fff6df;
   --info: #176dbd;
   --info-soft: #eaf5ff;
-  --border: #dce2f0;
-  --input: #cfd7e8;
-  --ring: #2688f2;
+  --border: #e7dfd2;
+  --input: #ddd3c3;
+  --ring: #d42a20;
   --chart-1: #374eee;
   --chart-2: #2688f2;
   --chart-3: #6a4ad4;
   --chart-4: #da6daa;
   --chart-5: #f8c476;
   --radius: 0.75rem;
-  --sidebar: #fff;
-  --sidebar-foreground: #26345d;
-  --sidebar-primary: #374eee;
-  --sidebar-primary-foreground: #fff;
-  --sidebar-accent: #eef1ff;
-  --sidebar-accent-foreground: #10257f;
-  --sidebar-border: #e1e6f1;
-  --sidebar-ring: #2688f2;
+  --sidebar: #0f1d4a;
+  --sidebar-foreground: #dfe4f5;
+  --sidebar-primary: #ffd23f;
+  --sidebar-primary-foreground: #0f1d4a;
+  --sidebar-accent: #1c2c63;
+  --sidebar-accent-foreground: #ffffff;
+  --sidebar-border: #0f1d4a;
+  --sidebar-ring: #ffd23f;
 }
 /* Temas escuros: só trocam as variáveis; a arte do encarte não muda. */
 :root[data-theme='dark'] {
@@ -178,7 +179,7 @@ body {
   margin: 0;
   min-width: 320px;
   color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: 'Barlow', Arial, Helvetica, sans-serif;
   font-size: 16px;
 }
 button,
@@ -1763,5 +1764,78 @@ summary {
 @media (max-width: 1050px) {
   .layout-grid {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Identidade de varejo no tema claro: faixa azul-marinho da marca, etiqueta amarela
+   de preço para o que está ativo e títulos condensados como nos encartes. */
+h1,
+h2,
+.brand strong {
+  font-family: 'Barlow Condensed', 'Barlow', Arial, sans-serif;
+  letter-spacing: -0.01em;
+}
+h1 {
+  font-size: 2.6rem;
+  font-weight: 800;
+}
+h2 {
+  font-size: 1.35rem;
+}
+:root:not([data-theme]) .app-sidebar [data-slot='sidebar-menu-button'] {
+  color: #c9d1ec;
+}
+:root:not([data-theme]) .app-sidebar [data-slot='sidebar-menu-button']:hover {
+  background: #1c2c63;
+  color: #fff;
+}
+:root:not([data-theme]) .app-sidebar [data-active='true'] {
+  background: #ffd23f;
+  color: #0f1d4a;
+  box-shadow: none;
+}
+:root:not([data-theme]) .aside-note {
+  border-color: #24356f;
+}
+:root:not([data-theme]) .aside-note button,
+:root:not([data-theme]) .aside-note a {
+  border-color: #24356f;
+  background: transparent;
+  color: #c9d1ec;
+}
+:root:not([data-theme]) .aside-note button:hover,
+:root:not([data-theme]) .aside-note a:hover {
+  background: #1c2c63;
+  color: #fff;
+}
+:root:not([data-theme]) .steps .current {
+  background: #fff3c4;
+  color: #0f1d4a;
+}
+:root:not([data-theme]) .steps .current span {
+  background: #ffd23f;
+  color: #0f1d4a;
+  font-weight: 800;
+}
+:root:not([data-theme]) .steps .complete {
+  color: #0f1d4a;
+}
+:root:not([data-theme]) .steps .complete span {
+  background: #0f1d4a;
+}
+:root:not([data-theme]) .format-choice button[aria-checked='true'] {
+  background: #0f1d4a;
+  color: #fff;
+}
+:root:not([data-theme]) ::selection {
+  background: #ffd23f;
+  color: #0f1d4a;
+}
+@media (max-width: 700px) {
+  /* Quatro itens não cabem numa linha a 390px: grade 2 x 2 com nomes inteiros. */
+  .app-sidebar [data-slot='sidebar-menu'] {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    overflow: visible;
   }
 }
