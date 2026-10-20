@@ -182,11 +182,15 @@ body {
   font-family: 'Barlow', Arial, Helvetica, sans-serif;
   font-size: 16px;
 }
-button,
-input,
-textarea,
-select {
-  font: inherit;
+/* Na camada base: fora dela, esta regra vence as classes dos componentes (Tailwind
+   usa camadas) e os botões perdiam peso e tamanho de fonte. */
+@layer base {
+  button,
+  input,
+  textarea,
+  select {
+    font: inherit;
+  }
 }
 a {
   color: var(--primary);
@@ -709,6 +713,7 @@ main {
 }
 .catalog-status-filters {
   display: flex;
+  flex-wrap: wrap;
   align-items: stretch;
   gap: 8px;
   margin-bottom: 14px;
@@ -926,11 +931,11 @@ main {
   padding: 9px 15px;
   overflow: hidden;
   border: 1px solid transparent;
-  border-radius: 8px;
+  border-radius: var(--radius-lg, 0.625rem);
   background: var(--primary);
   color: #fff;
-  font-size: 0.86rem;
-  font-weight: 700;
+  font-size: 0.875rem;
+  font-weight: 600;
   cursor: pointer;
   transition: 0.15s;
 }
@@ -1821,11 +1826,90 @@ h2 {
   background: #ffd23f;
   color: #0f1d4a;
 }
-@media (max-width: 700px) {
-  /* Quatro itens não cabem numa linha a 390px: grade 2 x 2 com nomes inteiros. */
+
+/* Tablet e notebook pequeno: barra lateral vira menu no topo, como no celular,
+   para o conteúdo ganhar a largura toda. */
+@media (max-width: 900px) {
+  .workspace[data-slot='sidebar-wrapper'] {
+    display: block;
+    min-height: 0;
+  }
+  .app-sidebar {
+    position: static !important;
+    width: 100% !important;
+    height: auto !important;
+    padding: 12px 16px;
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .app-sidebar [data-slot='sidebar-content'] {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: 12px;
+    overflow: visible;
+  }
   .app-sidebar [data-slot='sidebar-menu'] {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-auto-columns: minmax(0, 1fr);
+    grid-auto-flow: column;
+    gap: 6px;
+    margin-top: 0;
     overflow: visible;
+  }
+  .app-sidebar [data-slot='sidebar-menu-button'] {
+    justify-content: center;
+    white-space: nowrap;
+  }
+  .aside-note {
+    display: none;
+  }
+  main {
+    padding-inline: 20px;
+  }
+  /* Alvos de toque com pelo menos 36px. */
+  .theme-switch button {
+    width: 36px;
+    height: 36px;
+  }
+  .format-choice button {
+    min-height: 36px;
+  }
+  [data-slot='dialog-content'] > [data-slot='dialog-close'] {
+    padding: 8px;
+  }
+  .library-toolbar {
+    flex-wrap: wrap;
+  }
+  .library-toolbar .search {
+    flex: 1 1 100%;
+  }
+}
+@media (max-width: 700px) {
+  .app-sidebar [data-slot='sidebar-content'] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  /* Menu numa linha só, com os três itens do mesmo tamanho. */
+  .app-sidebar [data-slot='sidebar-menu'] {
+    grid-template-columns: none;
+  }
+  .app-sidebar [data-slot='sidebar-menu-button'] {
+    padding: 0 4px;
+    font-size: 0.8rem;
+  }
+  h1 {
+    font-size: 2rem;
+  }
+}
+.review-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin: 14px 0 8px;
+}
+@media (max-width: 1050px) {
+  /* Editor de molde em uma coluna: a prévia vem antes dos controles, para ver o que se ajusta. */
+  .editor-grid > .sticky-preview {
+    order: -1;
   }
 }

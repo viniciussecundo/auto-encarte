@@ -301,7 +301,11 @@ export default function MoldEditor({
                   </label>
                 ))}
               </div>
-              <p className="small">{activeIds.length} espaços selecionados</p>
+              <p className="small">
+                {activeIds.length === 1
+                  ? '1 espaço selecionado'
+                  : activeIds.length + ' espaços selecionados'}
+              </p>
               <Choice
                 label="Espaço"
                 value={String(selection.index)}
@@ -388,8 +392,8 @@ export default function MoldEditor({
             <>
               <h2>Cores dos espaços selecionados</h2>
               <p className="small">
-                As cores abaixo serão aplicadas somente aos {activeIds.length} espaços selecionados.
-                As demais células continuam usando as cores gerais do molde.
+                As cores abaixo serão aplicadas somente aos espaços selecionados ({activeIds.length}
+                ). As demais células continuam usando as cores gerais do molde.
               </p>
               <div className="three-fields">
                 {colorKeys.map(([key, label]) => (
