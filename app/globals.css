@@ -449,6 +449,11 @@ main {
 .field > span {
   font-weight: 650;
 }
+.field-error {
+  color: var(--warning);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
 .two-fields {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1235,8 +1240,16 @@ summary {
     margin-top: 9px;
     overflow-x: auto;
   }
+  .app-sidebar [data-slot='sidebar-menu'] > * {
+    flex: 1;
+    min-width: 0;
+  }
   .app-sidebar [data-slot='sidebar-menu-button'] {
     height: 39px;
+    justify-content: center;
+    gap: 6px;
+    padding: 0 6px;
+    font-size: 0.8rem;
     white-space: nowrap;
   }
   .aside-note {
@@ -1258,15 +1271,16 @@ summary {
     font-size: 0.7rem;
   }
   .steps {
-    display: flex;
-    gap: 5px;
-    overflow-x: auto;
+    gap: 4px;
+    padding: 5px;
   }
   .steps b {
-    flex: none;
-    padding: 8px;
-    font-size: 0.75rem;
-    white-space: nowrap;
+    flex-direction: column;
+    gap: 4px;
+    padding: 7px 4px;
+    font-size: 0.7rem;
+    line-height: 1.2;
+    text-align: center;
   }
   .panel {
     padding: 17px;

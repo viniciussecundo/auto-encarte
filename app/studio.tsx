@@ -217,9 +217,11 @@ export default function Studio() {
   const products = allProducts.filter((p) => !p.deletedAt);
   const unresolved = edition?.offers.filter(pending).length || 0;
   const onWarnings = useCallback((w: string[]) => setWarnings(w), []);
+  const canReview = Boolean(currentMold && text.trim() && validity.trim());
   const review = async (value = text) => {
     if (!currentMold) throw Error('Cadastre ou escolha um molde.');
     if (!value.trim()) throw Error('Cole a lista de ofertas.');
+    if (!validity.trim()) throw Error('Informe a validade das ofertas.');
     const offers = associate(parseList(value), products);
     if (offers.length > 500) throw Error('Use até 500 ofertas por edição.');
     const draft: Edition = {
@@ -778,7 +780,9 @@ export default function Studio() {
                 <strong>{productCounts.trash}</strong>
               </button>
               <div className="aside-meta">
-                <span>{data?.molds.length || 0} moldes</span>
+                <span>
+                  {data?.molds.length === 1 ? '1 molde' : (data?.molds.length || 0) + ' moldes'}
+                </span>
               </div>
               <Button variant="outline" disabled={loading || busy} onClick={() => void load()}>
                 Atualizar dados
@@ -925,6 +929,10 @@ export default function Studio() {
                           <TextField
                             label="Validade das ofertas"
                             value={validity}
+                            placeholder="Ex.: 10 a 12/09"
+                            error={
+                              validity.trim() ? undefined : 'Obrigatória: sai impressa no encarte.'
+                            }
                             onChange={(v) => {
                               setValidity(v);
                               setDirty(true);
@@ -944,6 +952,14 @@ export default function Studio() {
                                 setDirty(true);
                                 setRecovered(false);
                               }}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && canReview) {
+                                  e.preventDefault();
+                                  void run(async () => {
+                                    await review();
+                                  });
+                                }
+                              }}
                               placeholder={
                                 'Arroz Tio José 5kg — R$ 15,95\nFeijão preto Tio Lano kg — R$ 4,99'
                               }
@@ -960,7 +976,8 @@ export default function Studio() {
                                 Usar lista de exemplo
                               </Button>
                               <Button
-                                disabled={!currentMold || !text.trim()}
+                                disabled={!canReview}
+                                title="Ctrl+Enter"
                                 onClick={() =>
                                   void run(async () => {
                                     await review();
