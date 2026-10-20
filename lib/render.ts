@@ -51,6 +51,53 @@ function loadFont(name: string) {
     );
   return fonts.get(name)!;
 }
+/** Área útil da foto: ignora bordas brancas ou transparentes para o produto ocupar o espaço. */
+const trims = new WeakMap<
+  HTMLImageElement,
+  { x: number; y: number; width: number; height: number }
+>();
+function trimmed(img: HTMLImageElement) {
+  const cached = trims.get(img);
+  if (cached) return cached;
+  const full = { x: 0, y: 0, width: img.width, height: img.height };
+  let box = full;
+  try {
+    const scale = Math.min(1, 400 / Math.max(img.width, img.height));
+    const w = Math.max(1, Math.round(img.width * scale)),
+      h = Math.max(1, Math.round(img.height * scale));
+    const ctx = Object.assign(document.createElement('canvas'), { width: w, height: h }).getContext(
+      '2d',
+      { willReadFrequently: true },
+    )!;
+    ctx.drawImage(img, 0, 0, w, h);
+    const d = ctx.getImageData(0, 0, w, h).data;
+    let x0 = w,
+      y0 = h,
+      x1 = -1,
+      y1 = -1;
+    for (let y = 0; y < h; y++)
+      for (let x = 0; x < w; x++) {
+        const i = (y * w + x) * 4;
+        const empty = d[i + 3] < 16 || (d[i] > 245 && d[i + 1] > 245 && d[i + 2] > 245);
+        if (empty) continue;
+        if (x < x0) x0 = x;
+        if (x > x1) x1 = x;
+        if (y < y0) y0 = y;
+        if (y > y1) y1 = y;
+      }
+    if (x1 >= x0 && y1 >= y0)
+      box = {
+        x: Math.max(0, Math.floor(x0 / scale)),
+        y: Math.max(0, Math.floor(y0 / scale)),
+        width: Math.min(img.width, Math.ceil((x1 - x0 + 1) / scale)),
+        height: Math.min(img.height, Math.ceil((y1 - y0 + 1) / scale)),
+      };
+  } catch {
+    box = full;
+  }
+  trims.set(img, box);
+  return box;
+}
 export function absolute(slot: Slot, box: Box, W: number, H: number) {
   return {
     x: (slot.x + box.x * slot.w) * W,
@@ -143,13 +190,15 @@ export async function compose(
       }
       for (let j = 0; j < o.assets.length; j++) {
         const img = await loadImage(o.assets[j].id);
+        const crop = trimmed(img);
         const part = imbox.w / o.assets.length;
-        const ratio = Math.min(part / img.width, imbox.h / img.height);
-        const width = img.width * ratio,
-          height = img.height * ratio;
+        const ratio = Math.min(part / crop.width, imbox.h / crop.height);
+        const width = crop.width * ratio,
+          height = crop.height * ratio;
         layer.add(
           new K.Image({
             image: img,
+            crop,
             x: imbox.x + j * part + (part - width) / 2,
             y: imbox.y + (imbox.h - height) / 2,
             width,
@@ -157,7 +206,7 @@ export async function compose(
           }),
         );
         const printWidthMm = (width / W) * Math.min(200, (287 * W) / H);
-        if (printWidthMm > 0 && img.width / (printWidthMm / 25.4) < 150)
+        if (printWidthMm > 0 && crop.width / (printWidthMm / 25.4) < 150)
           warnings.push('Baixa resolução: ' + o.description);
       }
       if (!print || o.description.trim())
@@ -169,6 +218,12 @@ export async function compose(
         );
       if (print && o.cents === null) continue;
       const p = scaleBox(absolute(s, s.price, W, H), size.price, area);
+      // Moldes da Canva: selo sempre na mesma proporção (150×67 na arte), preso à direita,
+      // para que colunas mais largas não gerem selos maiores.
+      if (m.style.font === 'Poppins' && p.w > p.h * 2.24) {
+        p.x += p.w - p.h * 2.24;
+        p.w = p.h * 2.24;
+      }
       layer.add(
         new K.Rect({
           x: p.x,
