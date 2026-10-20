@@ -672,7 +672,17 @@ export default function Studio() {
           .filter((a, i, all) => all.findIndex((b) => b.id === a.id) === i)
           .slice(0, 8)
       : structuredClone(product.assets);
+    const parts = o.description.split(/\s+\/\s+/).filter(Boolean);
+    if (append && parts.length >= 3) {
+      setError('Máximo de 3 produtos por bloco.');
+      return;
+    }
+    const joined =
+      append && !parts.some((x) => normalize(x) === normalize(product.name))
+        ? [...parts, product.name].join(' / ')
+        : o.description;
     patchOffer(picker, {
+      ...(append ? { description: joined } : {}),
       assets,
       unit: append ? o.unit : product.unit,
       productId: append ? undefined : product.id,
@@ -1870,6 +1880,7 @@ export default function Studio() {
                     <img src={'/api/assets/' + p.assets[0]?.id} alt="" />
                     <span>
                       {p.name}
+                      {p.assets.some((a) => a.name.startsWith('v2-')) && <b className="badge-v2"> 2.0</b>}
                       <small>{p.pack}</small>
                     </span>
                     <Button
@@ -1879,7 +1890,10 @@ export default function Studio() {
                         pick(p, true);
                       }}
                     >
-                      Adicionar
+                      {edition.offers[picker].description.split(/\s+\/\s+/).filter(Boolean).length >= 1 &&
+                      edition.offers[picker].assets.length
+                        ? `+ Produto ${Math.min(3, edition.offers[picker].description.split(/\s+\/\s+/).filter(Boolean).length + 1)}`
+                        : 'Adicionar'}
                     </Button>
                   </CommandItem>
                 ))}

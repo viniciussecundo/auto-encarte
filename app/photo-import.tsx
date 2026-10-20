@@ -85,6 +85,56 @@ export default function PhotoImport({
     latest.current = products;
   }, [products]);
   const input = useRef<HTMLInputElement>(null);
+  const [cleaning, setCleaning] = useState<{ done: number; total: number } | null>(null);
+  const [cleanMsg, setCleanMsg] = useState('');
+  // Produtos que já têm foto 2.0 e ainda guardam fotos antigas junto.
+  const dirty = useMemo(
+    () =>
+      products.filter(
+        (p) =>
+          !p.archived &&
+          p.assets.some((a) => a.name.startsWith(PREFIX)) &&
+          p.assets.some((a) => !a.name.startsWith(PREFIX)),
+      ),
+    [products],
+  );
+  const oldOnly = useMemo(
+    () =>
+      products.filter(
+        (p) => !p.archived && p.assets.length > 0 && p.assets.every((a) => !a.name.startsWith(PREFIX)),
+      ).length,
+    [products],
+  );
+  async function cleanOld() {
+    if (
+      !window.confirm(
+        `Remover as fotos antigas de ${dirty.length} produtos que já têm foto 2.0? Baixe o backup antes.`,
+      )
+    )
+      return;
+    setCleanMsg('');
+    let failed = 0;
+    for (let i = 0; i < dirty.length; i++) {
+      setCleaning({ done: i, total: dirty.length });
+      const current = latest.current.find((x) => x.id === dirty[i].id) || dirty[i];
+      try {
+        onSaved(
+          await save<Product>('products', {
+            ...current,
+            assets: current.assets.filter((a) => a.name.startsWith(PREFIX)),
+          }),
+        );
+      } catch {
+        failed++;
+      }
+    }
+    setCleaning(null);
+    setCleanMsg(
+      failed
+        ? `${failed} produtos não foram limpos. Tente de novo.`
+        : 'Fotos antigas removidas. Só ficaram as fotos 2.0.',
+    );
+  }
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
@@ -302,6 +352,23 @@ export default function PhotoImport({
               produto. Dá para refazer a qualquer momento.
             </p>
             {loading && <p>Lendo o pacote…</p>}
+            <h2>Limpar fotos antigas</h2>
+            <p className="small">
+              As fotos novas têm o nome <strong>v2-0000.png</strong>, então dá para separar das
+              antigas. {dirty.length} produtos já têm foto 2.0 e ainda guardam a antiga;{' '}
+              {oldOnly} produtos só têm foto antiga (ficam como estão).
+            </p>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={!dirty.length || Boolean(cleaning)}
+              onClick={() => void cleanOld()}
+            >
+              {cleaning
+                ? `Limpando ${cleaning.done}/${cleaning.total}…`
+                : `Remover fotos antigas de ${dirty.length} produtos`}
+            </Button>
+            {cleanMsg && <p role="status" className="small">{cleanMsg}</p>}
           </div>
         ) : (
           <>

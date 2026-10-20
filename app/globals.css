@@ -1778,3 +1778,12 @@ summary {
     grid-column: 2 / -1;
   }
 }
+
+.badge-v2 {
+  font-size: 0.7rem;
+  background: #16a34a;
+  color: #fff;
+  border-radius: 4px;
+  padding: 0 4px;
+  margin-left: 4px;
+}
