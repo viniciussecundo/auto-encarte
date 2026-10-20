@@ -66,6 +66,7 @@ import {
   cleanAdjust,
   fullAdjust,
   priceStyleOf,
+  validityLine,
   pending,
   price,
   pages,
@@ -1385,6 +1386,47 @@ export default function Studio() {
                                 })
                               }
                             />
+                            {layoutStage && validityActive && edition && (
+                              <div className="adjust-overlay bottom validity-edit">
+                                <div className="offer-adjust-head">
+                                  <strong>Texto da validade</strong>
+                                  <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    onClick={() => setValidityActive(false)}
+                                  >
+                                    Fechar
+                                  </Button>
+                                </div>
+                                <div className="validity-fields">
+                                  <Input
+                                    aria-label="Texto da validade"
+                                    value={validityLine(edition.mold.style, validity)}
+                                    placeholder="Escreva o que quiser aqui"
+                                    onChange={(e) => patchStyle({ validityText: e.target.value })}
+                                  />
+                                  <input
+                                    type="color"
+                                    aria-label="Cor do texto da validade"
+                                    value={edition.mold.style.validityColor}
+                                    onChange={(e) => patchStyle({ validityColor: e.target.value })}
+                                  />
+                                </div>
+                                <div className="offer-adjust-foot">
+                                  <span className="small">
+                                    Arraste para mover; puxe os cantos para aumentar.
+                                  </span>
+                                  <Button
+                                    variant="outline"
+                                    size="sm"
+                                    disabled={edition.mold.style.validityText === undefined}
+                                    onClick={() => patchStyle({ validityText: undefined })}
+                                  >
+                                    Usar data da edição
+                                  </Button>
+                                </div>
+                              </div>
+                            )}
                             {layoutStage && adjustingOffer && (
                               <div
                                 className={

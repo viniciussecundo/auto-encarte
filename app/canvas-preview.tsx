@@ -205,12 +205,14 @@ export default function CanvasPreview({
         if (clickable && !selection && editsValidity) {
           const vl = new K.Layer();
           stage.add(vl);
-          const box = {
+          // A seleção cobre só o texto; arrastar e redimensionar atualizam a caixa do molde.
+          const mb = {
             x: mold.validity.x * W,
             y: mold.validity.y * H,
             w: mold.validity.w * W,
             h: mold.validity.h * H,
           };
+          const box = scene.validityBox ?? mb;
           const r = new K.Rect({
             x: box.x,
             y: box.y,
@@ -239,20 +241,21 @@ export default function CanvasPreview({
           const size = (mold.style.validitySize ?? 100) / 100;
           r.on('dragend', () =>
             callbacks.current.onValidityChange?.({
-              x: r.x() / W,
-              y: r.y() / H,
-              w: box.w / W,
-              h: box.h / H,
+              x: (mb.x + r.x() - box.x) / W,
+              y: (mb.y + r.y() - box.y) / H,
+              w: mb.w / W,
+              h: mb.h / H,
               size: size * 100,
             }),
           );
           r.on('transformend', () => {
             const ratio = (r.width() * r.scaleX()) / box.w;
-            const w = box.w * ratio,
-              h = box.h * ratio;
+            const w = mb.w * ratio,
+              h = mb.h * ratio;
+            const top = box.y + box.h / 2 - (box.h * ratio) / 2;
             callbacks.current.onValidityChange?.({
               x: (box.x + box.w / 2 - w / 2) / W,
-              y: (box.y + box.h / 2 - h / 2) / H,
+              y: (top + (mb.y - box.y) * ratio) / H,
               w: w / W,
               h: h / H,
               size: Math.min(400, Math.max(50, size * ratio * 100)),

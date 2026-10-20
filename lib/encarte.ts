@@ -41,6 +41,8 @@ export type Mold = {
     priceStyle?: 'compacto' | 'grande';
     /** Tamanho do texto da validade em % (100 = padrão). */
     validitySize?: number;
+    /** Texto livre da validade; vazio usa "OFERTAS VÁLIDAS" + a data da edição. */
+    validityText?: string;
   };
   archived?: boolean;
   version: number;
@@ -465,4 +467,10 @@ export function moldProblems(m: Mold) {
 /** Estilo do selo: moldes em Poppins seguem a arte compacta; os demais, o selo grande. */
 export function priceStyleOf(style: Mold['style']): 'compacto' | 'grande' {
   return style.priceStyle ?? (style.font === 'Poppins' ? 'compacto' : 'grande');
+}
+
+/** Texto da faixa de validade: o digitado livremente ou o padrão com a data da edição. */
+export function validityLine(style: Mold['style'], validity: string) {
+  if (style.validityText !== undefined) return style.validityText;
+  return validity.trim() ? 'OFERTAS VÁLIDAS ' + validity.toUpperCase() : '';
 }

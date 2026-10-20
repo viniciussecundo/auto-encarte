@@ -1562,3 +1562,25 @@ summary {
   padding: 0 10px;
   font-size: 0.75rem;
 }
+
+.validity-edit {
+  padding: 8px 10px;
+}
+.validity-fields {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+.validity-fields input[type='color'] {
+  width: 36px;
+  height: 36px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: transparent;
+}
+.validity-edit .offer-adjust-foot .small {
+  display: block;
+  font-size: 0.7rem;
+}

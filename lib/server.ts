@@ -95,6 +95,7 @@ const mold = z.object({
     priceSize: z.number().min(40).max(200).optional(),
     priceStyle: z.enum(['compacto', 'grande']).optional(),
     validitySize: z.number().min(50).max(400).optional(),
+    validityText: z.string().max(200).optional(),
   }),
   archived: z.boolean().optional(),
   version: z.number().int().min(0),
