@@ -1,7 +1,16 @@
 'use client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { ADJUST_MAX, ADJUST_MIN, adjustment, type Offer, type OfferAdjust } from '@/lib/encarte';
+import {
+  ADJUST_MAX,
+  ADJUST_MIN,
+  COPIES_MAX,
+  OFFSET_MAX,
+  adjustment,
+  cleanAdjust,
+  type Offer,
+  type OfferAdjust,
+} from '@/lib/encarte';
 
 const parts = [
   ['image', 'Foto'],
@@ -22,11 +31,9 @@ export default function OfferAdjustPanel({
   onClose: () => void;
 }) {
   const size = adjustment(offer);
-  const set = (key: keyof OfferAdjust, value: number) => {
-    const next = { ...size, [key]: value };
-    // Tudo em 100% equivale a não ter ajuste: não guarda dado à toa.
-    onChange(Object.values(next).every((v) => v === 1) ? undefined : next);
-  };
+  // Tudo no padrão equivale a não ter ajuste: não guarda dado à toa.
+  const set = (key: keyof OfferAdjust, value: number) =>
+    onChange(cleanAdjust({ ...size, [key]: value }));
   return (
     <div className="offer-adjust" role="group" aria-label={'Ajustes do produto ' + number}>
       <div className="offer-adjust-head">
@@ -51,6 +58,42 @@ export default function OfferAdjustPanel({
           <output>{Math.round(size[key] * 100)}%</output>
         </label>
       ))}
+      {(
+        [
+          ['imageX', 'Foto ↔'],
+          ['imageY', 'Foto ↕'],
+        ] as const
+      ).map(([key, label]) => (
+        <label key={key} className="offer-adjust-row">
+          <span>{label}</span>
+          <Input
+            type="range"
+            min={-OFFSET_MAX * 100}
+            max={OFFSET_MAX * 100}
+            step={1}
+            value={Math.round(size[key] * 100)}
+            onChange={(e) => set(key, Number(e.target.value) / 100)}
+          />
+          <output>{Math.round(size[key] * 100)}</output>
+        </label>
+      ))}
+      <div className="offer-adjust-row">
+        <span>Cópias</span>
+        <div className="offer-adjust-copies" role="radiogroup" aria-label="Cópias da foto">
+          {Array.from({ length: COPIES_MAX }, (_, i) => i + 1).map((n) => (
+            <Button
+              key={n}
+              size="sm"
+              role="radio"
+              aria-checked={size.copies === n}
+              variant={size.copies === n ? 'secondary' : 'outline'}
+              onClick={() => set('copies', n)}
+            >
+              {n}×
+            </Button>
+          ))}
+        </div>
+      </div>
       <div className="offer-adjust-foot">
         <span className="small">Vale só para este produto neste encarte.</span>
         <Button
@@ -59,7 +102,7 @@ export default function OfferAdjustPanel({
           disabled={!offer.adjust}
           onClick={() => onChange(undefined)}
         >
-          Restaurar tamanho
+          Restaurar padrão
         </Button>
       </div>
     </div>

@@ -54,6 +54,7 @@ import ProductLibrary from './product-library';
 import HistoryView from './history-view';
 import CatalogReview from './catalog-review';
 import CanvaPanel from './canva-panel';
+import ThemeSwitch, { savedTheme, type Theme } from './theme-switch';
 import { request, save, upload, RequestError } from '@/lib/client';
 import {
   associate,
@@ -108,6 +109,7 @@ export default function Studio() {
     [dirty, setDirty] = useState(false),
     [editingMold, setEditingMold] = useState<{ mold: Mold; edition: boolean } | null>(null),
     [adjusting, setAdjusting] = useState<number | null>(null),
+    [theme, setTheme] = useState<Theme>('light'),
     [editingProduct, setEditingProduct] = useState<Product | 'new' | null>(null),
     [picker, setPicker] = useState<number | null>(null),
     [query, setQuery] = useState(''),
@@ -129,6 +131,7 @@ export default function Studio() {
       setLoading(false);
     }
   }, []);
+  useEffect(() => setTheme(savedTheme()), []);
   useEffect(() => {
     let active = true;
     request<Data>('/api/data')
@@ -694,13 +697,17 @@ export default function Studio() {
     <div className="studio">
       <header>
         <div className="brand">
-          <img src="/turbine-tech-logo-dark.png" alt="Turbine Tech" />
+          <img
+            src={theme === 'light' ? '/turbine-tech-logo-dark.png' : '/turbine-tech-logo-light.png'}
+            alt="Turbine Tech"
+          />
           <div>
             <strong>Auto Encarte</strong>
             <span>por Turbine Tech</span>
           </div>
         </div>
         <span className="market">MERCADO PADRÃO</span>
+        <ThemeSwitch theme={theme} onChange={setTheme} />
         <span className="account-chip">{data?.user.email || 'Conectando…'}</span>
       </header>
       <SidebarProvider className="workspace">

@@ -188,19 +188,35 @@ export async function compose(
         );
         fitText('IMAGEM PENDENTE', imbox, W * 0.013, '#946019', 'center');
       }
-      for (let j = 0; j < o.assets.length; j++) {
-        const img = await loadImage(o.assets[j].id);
+      // Foto pode ser deslocada dentro do bloco e repetida lado a lado; o que passar do bloco é cortado.
+      const photos = Array.from({ length: size.copies }, () => o.assets).flat();
+      const shifted = {
+        ...imbox,
+        x: imbox.x + size.imageX * area.w,
+        y: imbox.y + size.imageY * area.h,
+      };
+      const group = new K.Group({
+        clipX: area.x,
+        clipY: area.y,
+        clipWidth: area.w,
+        clipHeight: area.h,
+      });
+      layer.add(group);
+      for (let j = 0; j < photos.length; j++) {
+        const img = await loadImage(photos[j].id);
         const crop = trimmed(img);
-        const part = imbox.w / o.assets.length;
-        const ratio = Math.min(part / crop.width, imbox.h / crop.height);
+        // Cópias da mesma foto se sobrepõem um pouco, como na arte da Canva, para crescer mais.
+        const step = size.copies > 1 ? 0.6 : 1;
+        const part = shifted.w / (1 + (photos.length - 1) * step);
+        const ratio = Math.min(part / crop.width, shifted.h / crop.height);
         const width = crop.width * ratio,
           height = crop.height * ratio;
-        layer.add(
+        group.add(
           new K.Image({
             image: img,
             crop,
-            x: imbox.x + j * part + (part - width) / 2,
-            y: imbox.y + (imbox.h - height) / 2,
+            x: shifted.x + j * part * step + (part - width) / 2,
+            y: shifted.y + (shifted.h - height) / 2,
             width,
             height,
           }),
