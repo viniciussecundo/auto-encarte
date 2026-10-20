@@ -308,8 +308,26 @@ export function parseList(text: string): Offer[] {
       };
     });
 }
+/** "Produto 1 / Produto 2" (barra com espaços) vira até 3 produtos no mesmo bloco. */
+export function splitProducts(description: string) {
+  return description
+    .split(/\s+\/\s+/)
+    .map((x) => x.trim())
+    .filter(Boolean)
+    .slice(0, 3);
+}
 export function suggest(offer: Offer, products: Product[]) {
-  const n = normalize(offer.description);
+  const parts = splitProducts(offer.description);
+  if (parts.length < 2) return suggestOne(offer.description, products);
+  const lists = parts.map((x) => suggestOne(x, products));
+  const out: ReturnType<typeof suggestOne> = [];
+  for (let i = 0; out.length < 8 && i < 8; i++)
+    for (const l of lists)
+      if (l[i] && !out.some((x) => x.product.id === l[i].product.id)) out.push(l[i]);
+  return out.slice(0, 8);
+}
+function suggestOne(description: string, products: Product[]) {
+  const n = normalize(description);
   const words = new Set(n.split(' '));
   return products
     .filter((p) => !p.archived && !p.deletedAt)
@@ -331,6 +349,21 @@ export function suggest(offer: Offer, products: Product[]) {
 }
 export function associate(offers: Offer[], products: Product[]) {
   return offers.map((o) => {
+    const parts = splitProducts(o.description);
+    if (parts.length > 1) {
+      const found = parts.map((x) => {
+        const ex = suggestOne(x, products).filter((y) => y.exact);
+        return ex.length === 1 && ex[0].product.assets.length ? ex[0].product : null;
+      });
+      if (found.every(Boolean)) {
+        const assets = found
+          .flatMap((p) => structuredClone(p!.assets))
+          .filter((a, i, all) => all.findIndex((b) => b.id === a.id) === i)
+          .slice(0, 8);
+        return { ...o, assets, unit: found[0]!.unit, confirmed: true };
+      }
+      return o;
+    }
     const s = suggest(o, products);
     const exact = s.filter((x) => x.exact);
     if (exact.length === 1 && exact[0].product.assets.length) {

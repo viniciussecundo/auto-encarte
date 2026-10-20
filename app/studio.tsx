@@ -65,6 +65,7 @@ import {
   applyCatalogProduct,
   refreshCatalog,
   normalize,
+  splitProducts,
   parseList,
   parsePrice,
   cleanAdjust,
@@ -672,7 +673,7 @@ export default function Studio() {
           .filter((a, i, all) => all.findIndex((b) => b.id === a.id) === i)
           .slice(0, 8)
       : structuredClone(product.assets);
-    const parts = o.description.split(/\s+\/\s+/).filter(Boolean);
+    const parts = splitProducts(o.description);
     if (append && parts.length >= 3) {
       setError('Máximo de 3 produtos por bloco.');
       return;
@@ -1890,9 +1891,9 @@ export default function Studio() {
                         pick(p, true);
                       }}
                     >
-                      {edition.offers[picker].description.split(/\s+\/\s+/).filter(Boolean).length >= 1 &&
+                      {splitProducts(edition.offers[picker].description).length >= 1 &&
                       edition.offers[picker].assets.length
-                        ? `+ Produto ${Math.min(3, edition.offers[picker].description.split(/\s+\/\s+/).filter(Boolean).length + 1)}`
+                        ? `+ Produto ${Math.min(3, splitProducts(edition.offers[picker].description).length + 1)}`
                         : 'Adicionar'}
                     </Button>
                   </CommandItem>

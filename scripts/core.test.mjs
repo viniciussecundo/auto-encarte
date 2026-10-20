@@ -119,3 +119,21 @@ console.log(
   assert.equal(validityLine(style, '21/10'), 'AS OFERTAS SÃO VÁLIDAS SOMENTE DIA 21/10');
   console.log('PASS: moldes de promoção.');
 }
+{
+  const { splitProducts } = await import('../lib/encarte.ts');
+  const prod = (id, name) => ({
+    id, name, aliases: [], pack: '', brand: '', unit: 'CADA',
+    assets: [{ id: 'a' + id, name: 'v2-000' + id + '.png', width: 1, height: 1 }],
+  });
+  const products = [prod(1, 'Coca Cola 2L'), prod(2, 'Fanta 2L')];
+  const [o] = parseList('Coca Cola 2L / Fanta 2L 9,98');
+  assert.equal(o.cents, 998);
+  assert.deepEqual(splitProducts(o.description), ['Coca Cola 2L', 'Fanta 2L']);
+  const [a] = associate([o], products);
+  assert.equal(a.assets.length, 2);
+  assert.ok(a.confirmed);
+  assert.deepEqual(splitProducts('Carne C/ osso kg'), ['Carne C/ osso kg']);
+  const [b] = associate(parseList('Coca Cola 2L / Sprite 2L 9,98'), products);
+  assert.equal(b.assets.length, 0);
+  console.log('PASS: vários produtos por bloco.');
+}
