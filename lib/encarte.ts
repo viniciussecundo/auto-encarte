@@ -39,6 +39,8 @@ export type Mold = {
     priceSize?: number;
     /** 'grande': selo alto com o número quase do tamanho dele (modelo oficial de outras artes). */
     priceStyle?: 'compacto' | 'grande';
+    /** Tamanho do texto da validade em % (100 = padrão). */
+    validitySize?: number;
   };
   archived?: boolean;
   version: number;
@@ -400,4 +402,9 @@ export function moldProblems(m: Mold) {
     }
   });
   return errors;
+}
+
+/** Estilo do selo: moldes em Poppins seguem a arte compacta; os demais, o selo grande. */
+export function priceStyleOf(style: Mold['style']): 'compacto' | 'grande' {
+  return style.priceStyle ?? (style.font === 'Poppins' ? 'compacto' : 'grande');
 }

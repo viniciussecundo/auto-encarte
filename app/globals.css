@@ -1463,3 +1463,15 @@ summary {
   display: flex;
   gap: 6px;
 }
+
+.preview-style {
+  display: grid;
+  grid-template-columns: 1.4fr 1fr 1fr;
+  gap: 8px;
+  margin: 8px 0;
+}
+@media (max-width: 720px) {
+  .preview-style {
+    grid-template-columns: 1fr;
+  }
+}

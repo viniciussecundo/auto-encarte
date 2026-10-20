@@ -43,7 +43,7 @@ import {
   ArrowDown,
   Settings2,
 } from 'lucide-react';
-import { TextField } from './fields';
+import { Choice, TextField } from './fields';
 import CanvasPreview from './canvas-preview';
 import OfferAdjustPanel from './offer-adjust';
 import MoldEditor from './mold-editor';
@@ -63,6 +63,9 @@ import {
   normalize,
   parseList,
   parsePrice,
+  adjustment,
+  cleanAdjust,
+  priceStyleOf,
   pending,
   price,
   pages,
@@ -455,6 +458,13 @@ export default function Studio() {
       prev
         ? { ...prev, offers: prev.offers.map((o, i) => (i === index ? { ...o, ...patch } : o)) }
         : prev,
+    );
+    setDirty(true);
+  }
+  /** Estilo do selo e tamanhos de selo e validade, direto na edição (valem só para este encarte). */
+  function patchStyle(patch: Partial<Mold['style']>) {
+    setEdition((e) =>
+      e ? { ...e, mold: { ...e.mold, style: { ...e.mold.style, ...patch } } } : e,
     );
     setDirty(true);
   }
@@ -1232,6 +1242,41 @@ export default function Studio() {
                               do preço.
                             </p>
                           ))}
+                        {edition && (
+                          <div className="preview-style">
+                            <Choice
+                              label="Estilo do selo de preço"
+                              value={priceStyleOf(edition.mold.style)}
+                              onChange={(v) =>
+                                patchStyle({ priceStyle: v === 'grande' ? 'grande' : 'compacto' })
+                              }
+                              options={[
+                                { value: 'grande', label: 'Grande (número em destaque)' },
+                                { value: 'compacto', label: 'Compacto (Fim de Semana)' },
+                              ]}
+                            />
+                            <TextField
+                              label="Tamanho do selo (%)"
+                              type="number"
+                              value={String(edition.mold.style.priceSize ?? 100)}
+                              onChange={(v) =>
+                                patchStyle({
+                                  priceSize: Math.max(40, Math.min(200, Number(v) || 100)),
+                                })
+                              }
+                            />
+                            <TextField
+                              label="Tamanho da validade (%)"
+                              type="number"
+                              value={String(edition.mold.style.validitySize ?? 100)}
+                              onChange={(v) =>
+                                patchStyle({
+                                  validitySize: Math.max(50, Math.min(400, Number(v) || 100)),
+                                })
+                              }
+                            />
+                          </div>
+                        )}
                         {!edition && (
                           <MoldSelection
                             molds={data?.molds || []}
@@ -1261,7 +1306,19 @@ export default function Studio() {
                             onWarnings={onWarnings}
                             activeOffer={activeLocal}
                             onOfferSelect={
-                              layoutStage ? (local) => setAdjusting(pageStart + local) : undefined
+                              layoutStage
+                                ? (local) =>
+                                    setAdjusting((now) =>
+                                      local === null || now === pageStart + local
+                                        ? null
+                                        : pageStart + local,
+                                    )
+                                : undefined
+                            }
+                            onAdjust={(local, patch) =>
+                              patchOffer(pageStart + local, {
+                                adjust: cleanAdjust(adjustment({ adjust: patch })),
+                              })
                             }
                           />
                         ) : (

@@ -1,5 +1,6 @@
 import {
   adjustment,
+  priceStyleOf,
   scaleBox,
   slotColors,
   type Mold,
@@ -122,6 +123,13 @@ export async function compose(
   const layer = new K.Layer();
   stage.add(layer);
   const warnings: string[] = [];
+  /** Caixas finais de cada produto (foto, nome, selo), para editar direto na prévia. */
+  const boxes: {
+    area: Box;
+    photo: Box | null;
+    name: Box;
+    price: Box | null;
+  }[] = [];
   try {
     layer.add(new K.Rect({ width: W, height: H, fill: 'white' }));
     layer.add(new K.Image({ image: await loadImage(m.background.id), width: W, height: H }));
@@ -162,7 +170,7 @@ export async function compose(
       fitText(
         'OFERTAS VÁLIDAS ' + validity.toUpperCase(),
         { x: m.validity.x * W, y: m.validity.y * H, w: m.validity.w * W, h: m.validity.h * H },
-        W * 0.017,
+        W * 0.017 * ((m.style.validitySize ?? 100) / 100),
         m.style.validityColor,
         'center',
       );
@@ -202,6 +210,7 @@ export async function compose(
         clipHeight: area.h,
       });
       layer.add(group);
+      let bounds: Box | null = null;
       for (let j = 0; j < photos.length; j++) {
         const img = await loadImage(photos[j].id);
         const crop = trimmed(img);
@@ -211,24 +220,30 @@ export async function compose(
         const ratio = Math.min(part / crop.width, shifted.h / crop.height);
         const width = crop.width * ratio,
           height = crop.height * ratio;
-        group.add(
-          new K.Image({
-            image: img,
-            crop,
-            x: shifted.x + j * part * step + (part - width) / 2,
-            y: shifted.y + (shifted.h - height) / 2,
-            width,
-            height,
-          }),
-        );
+        const at = {
+          x: shifted.x + j * part * step + (part - width) / 2,
+          y: shifted.y + (shifted.h - height) / 2,
+        };
+        group.add(new K.Image({ image: img, crop, ...at, width, height }));
+        bounds = bounds
+          ? {
+              x: Math.min(bounds.x, at.x),
+              y: Math.min(bounds.y, at.y),
+              w: Math.max(bounds.x + bounds.w, at.x + width) - Math.min(bounds.x, at.x),
+              h: Math.max(bounds.y + bounds.h, at.y + height) - Math.min(bounds.y, at.y),
+            }
+          : { x: at.x, y: at.y, w: width, h: height };
         const printWidthMm = (width / W) * Math.min(200, (287 * W) / H);
         if (printWidthMm > 0 && crop.width / (printWidthMm / 25.4) < 150)
           warnings.push('Baixa resolução: ' + o.description);
       }
+      const nameBox = scaleBox(absolute(s, s.description, W, H), size.name, area);
+      const box: (typeof boxes)[number] = { area, photo: bounds, name: nameBox, price: null };
+      boxes.push(box);
       if (!print || o.description.trim())
         fitText(
           o.description.toUpperCase(),
-          scaleBox(absolute(s, s.description, W, H), size.name, area),
+          nameBox,
           ((m.style.size * W) / 1000) * size.name,
           colors.text,
         );
@@ -237,23 +252,28 @@ export async function compose(
       // Moldes da Canva: selo preso no canto inferior direito do bloco, no tamanho da arte.
       // 'compacto' é baixo e comprido (Fim de Semana); 'grande' é mais alto, com o número
       // quase do tamanho do selo. O tamanho pode ser ajustado no molde.
-      const big = m.style.priceStyle === 'grande';
-      if (m.style.font === 'Poppins' || big) {
+      const big = priceStyleOf(m.style) === 'grande';
+      const anchor = absolute(s, s.price, W, H);
+      if (big) {
+        // Selo grande: preso ao canto inferior direito do espaço de preço; o ajuste do produto
+        // e o tamanho do molde só mudam a escala.
+        const k = ((m.style.priceSize ?? 100) / 100) * size.price;
+        const w = Math.min(area.w * 0.5 * k, area.w * 0.96),
+          h = w / 2.2;
+        p.x = anchor.x + anchor.w - w;
+        p.y = anchor.y + anchor.h - h;
+        p.w = w;
+        p.h = h;
+      } else {
         const k = (m.style.priceSize ?? 100) / 100;
-        const w = big ? Math.min(area.w * 0.5 * k, area.w * 0.96) : 0,
-          h = big ? w / 2.2 : p.h * 0.68 * k,
-          width = big ? w : Math.min(h * 3.6, area.w * 0.96);
+        const h = p.h * 0.68 * k,
+          width = Math.min(h * 3.6, area.w * 0.96);
         p.x += p.w - width;
         p.y += p.h - h;
         p.w = width;
         p.h = h;
-      } else if (m.style.priceSize) {
-        const k = m.style.priceSize / 100;
-        p.x += (p.w * (1 - k)) / 2;
-        p.y += (p.h * (1 - k)) / 2;
-        p.w *= k;
-        p.h *= k;
       }
+      box.price = { x: p.x, y: p.y, w: p.w, h: p.h };
       layer.add(
         new K.Rect({
           x: p.x,
@@ -326,7 +346,7 @@ export async function compose(
       );
     }
     layer.draw();
-    return { stage, layer, K, warnings: [...new Set(warnings)] };
+    return { stage, layer, K, boxes, warnings: [...new Set(warnings)] };
   } catch (e) {
     stage.destroy();
     throw e;

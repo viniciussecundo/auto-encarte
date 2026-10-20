@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
 import { compose, absolute } from '@/lib/render';
-import type { Mold, Offer, Box } from '@/lib/encarte';
+import { adjustment, type Mold, type Offer, type Box } from '@/lib/encarte';
 export type Selection = {
   index: number;
   part: 'slot' | 'image' | 'description' | 'price' | 'validity';
@@ -17,6 +17,7 @@ export default function CanvasPreview({
   onWarnings,
   activeOffer,
   onOfferSelect,
+  onAdjust,
 }: {
   mold: Mold;
   offers?: Offer[];
@@ -29,18 +30,22 @@ export default function CanvasPreview({
   /** Posição (nesta página) do produto em destaque na montagem. */
   activeOffer?: number | null;
   /** Torna cada produto clicável na prévia da montagem. */
-  onOfferSelect?: (local: number) => void;
+  onOfferSelect?: (local: number | null) => void;
+  /** Edição direta do produto em destaque: mover e redimensionar foto, nome e selo. */
+  onAdjust?: (local: number, patch: ReturnType<typeof adjustment>) => void;
 }) {
   const host = useRef<HTMLDivElement>(null),
     wrapper = useRef<HTMLDivElement>(null);
   const [error, setError] = useState('');
-  const callbacks = useRef({ onSelect, onChange, onWarnings, onOfferSelect });
+  const callbacks = useRef({ onSelect, onChange, onWarnings, onOfferSelect, onAdjust });
+  /** Parte em edição (foto, nome ou selo); persiste enquanto a cena é refeita. */
+  const part = useRef<'photo' | 'name' | 'price'>('photo');
   /** Cena visível: só sai da tela quando a próxima já está desenhada, para não piscar. */
   const shown = useRef<(() => void) | null>(null);
   useEffect(() => () => shown.current?.(), []);
   useEffect(() => {
-    callbacks.current = { onSelect, onChange, onWarnings, onOfferSelect };
-  }, [onSelect, onChange, onWarnings, onOfferSelect]);
+    callbacks.current = { onSelect, onChange, onWarnings, onOfferSelect, onAdjust };
+  }, [onSelect, onChange, onWarnings, onOfferSelect, onAdjust]);
   const clickable = Boolean(onOfferSelect);
   useEffect(() => {
     let disposed = false;
@@ -110,6 +115,79 @@ export default function CanvasPreview({
             hits.add(r);
           });
           hits.draw();
+        }
+        // Clicar fora de qualquer produto desmarca, como na Canva.
+        if (clickable && !selection)
+          stage.on('click tap', (e) => {
+            if (e.target === stage || e.target.getLayer() === scene.layer)
+              callbacks.current.onOfferSelect?.(null);
+          });
+        const active = activeOffer ?? -1;
+        if (clickable && !selection && active >= 0 && scene.boxes[active] && offers[active]) {
+          const info = scene.boxes[active],
+            current = adjustment(offers[active]);
+          const targets = [
+            { key: 'photo' as const, box: info.photo, field: 'image' as const },
+            { key: 'name' as const, box: info.name, field: 'name' as const },
+            { key: 'price' as const, box: info.price, field: 'price' as const },
+          ].filter((t): t is typeof t & { box: Box } => Boolean(t.box));
+          const layer = new K.Layer();
+          stage.add(layer);
+          const transformer = new K.Transformer({
+            rotateEnabled: false,
+            flipEnabled: false,
+            keepRatio: true,
+            centeredScaling: true,
+            enabledAnchors: ['top-left', 'top-right', 'bottom-left', 'bottom-right'],
+            borderStroke: '#2f4fd8',
+            anchorStroke: '#2f4fd8',
+            anchorSize: 9,
+            boundBoxFunc: (old, next) => (next.width < 20 || next.height < 14 ? old : next),
+          });
+          const rects = targets.map((t) => {
+            const r = new K.Rect({
+              x: t.box.x,
+              y: t.box.y,
+              width: t.box.w,
+              height: t.box.h,
+              stroke: '#2f4fd855',
+              strokeWidth: 2,
+              dash: [8, 6],
+              fill: 'transparent',
+              draggable: t.key === 'photo',
+            });
+            r.on('mousedown touchstart', () => {
+              part.current = t.key;
+              transformer.nodes([r]);
+              layer.batchDraw();
+            });
+            r.on(
+              'mouseenter',
+              () => (stage.container().style.cursor = t.key === 'photo' ? 'move' : 'pointer'),
+            );
+            r.on('mouseleave', () => (stage.container().style.cursor = ''));
+            r.on('click tap', (e) => (e.cancelBubble = true));
+            r.on('dragend', () => {
+              callbacks.current.onAdjust?.(active, {
+                ...current,
+                imageX: current.imageX + (r.x() - t.box.x) / info.area.w,
+                imageY: current.imageY + (r.y() - t.box.y) / info.area.h,
+              });
+            });
+            r.on('transformend', () => {
+              const ratio = (r.width() * r.scaleX()) / t.box.w;
+              callbacks.current.onAdjust?.(active, {
+                ...current,
+                [t.field]: current[t.field] * ratio,
+              });
+            });
+            layer.add(r);
+            return { key: t.key, r };
+          });
+          layer.add(transformer);
+          const first = rects.find((x) => x.key === part.current) || rects[0];
+          if (first) transformer.nodes([first.r]);
+          layer.draw();
         }
         if (selection) {
           const outlines = new K.Layer();

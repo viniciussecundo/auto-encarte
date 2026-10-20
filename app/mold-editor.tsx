@@ -8,6 +8,7 @@ import {
   days,
   grid,
   moldProblems,
+  priceStyleOf,
   slotColors,
   uid,
   type Box,
@@ -402,7 +403,7 @@ export default function MoldEditor({
           />
           <Choice
             label="Estilo do selo de preço"
-            value={m.style.priceStyle ?? 'compacto'}
+            value={priceStyleOf(m.style)}
             onChange={(v) =>
               setM({
                 ...m,
@@ -413,6 +414,17 @@ export default function MoldEditor({
               { value: 'compacto', label: 'Compacto (Fim de Semana)' },
               { value: 'grande', label: 'Grande (número em destaque)' },
             ]}
+          />
+          <TextField
+            label="Tamanho da validade (%)"
+            value={String(m.style.validitySize ?? 100)}
+            type="number"
+            onChange={(v) =>
+              setM({
+                ...m,
+                style: { ...m.style, validitySize: Math.max(50, Math.min(400, Number(v) || 100)) },
+              })
+            }
           />
           <TextField
             label="Tamanho do selo de preço (%)"
