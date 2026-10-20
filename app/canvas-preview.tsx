@@ -47,8 +47,18 @@ export default function CanvasPreview({
     const el = document.createElement('div');
     el.style.display = 'none';
     host.current?.appendChild(el);
-    compose(el, mold, offers, validity)
+    // Mudanças em sequência (digitar, arrastar controles) viram uma só cena por quadro.
+    let frame = 0;
+    const start = new Promise<void>((resolve) => {
+      frame = requestAnimationFrame(() => resolve());
+    });
+    start
+      .then(() => (disposed ? null : compose(el, mold, offers, validity)))
       .then((scene) => {
+        if (!scene) {
+          el.remove();
+          return;
+        }
         if (disposed) {
           scene.stage.destroy();
           el.remove();
@@ -212,6 +222,8 @@ export default function CanvasPreview({
       });
     return () => {
       disposed = true;
+      cancelAnimationFrame(frame);
+      if (el.style.display === 'none') el.remove();
     };
   }, [mold, offers, validity, selection, selectedIds, clickable, activeOffer]);
   return (
