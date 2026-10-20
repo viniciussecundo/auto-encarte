@@ -1634,8 +1634,14 @@ summary {
 .fs-editor .konvajs-content {
   touch-action: none;
 }
-.fs-body.panning .konvajs-content {
+.space-pan .konvajs-content {
   pointer-events: none;
+}
+.space-pan {
+  cursor: grab;
+}
+.fs-body {
+  cursor: default;
 }
 .fs-editor .adjust-overlay,
 .fs-editor .adjust-overlay.top,

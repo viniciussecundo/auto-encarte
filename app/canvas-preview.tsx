@@ -29,6 +29,7 @@ export default function CanvasPreview({
   onOfferSelect,
   onAdjust,
   zoom = 1,
+  minZoom = 1,
   onZoom,
   validityActive = false,
   onValiditySelect,
@@ -50,6 +51,8 @@ export default function CanvasPreview({
   onAdjust?: (local: number, patch: ReturnType<typeof fullAdjust>) => void;
   /** Ampliação só da prévia (1 = ajustada à largura). Ctrl + roda do mouse também amplia. */
   zoom?: number;
+  /** Menor zoom permitido (tela cheia aceita menos que 1). */
+  minZoom?: number;
   onZoom?: (zoom: number) => void;
   /** A validade pode ser selecionada, movida e redimensionada na prévia. */
   validityActive?: boolean;
@@ -79,6 +82,99 @@ export default function CanvasPreview({
     zoomRef.current = zoom;
     rescale.current?.();
   }, [zoom]);
+  // Arrastar numa área vazia rola a arte (mouse e dedo); Espaço + arrastar também; pinça dá zoom.
+  const pan = useRef<{ x: number; y: number; left: number; top: number; el: HTMLElement } | null>(
+    null,
+  );
+  const panMoved = useRef(false);
+  const minZoomRef = useRef(minZoom);
+  useEffect(() => {
+    minZoomRef.current = minZoom;
+  }, [minZoom]);
+  const panApi = useRef<{ start: (x: number, y: number) => void }>({ start: () => {} });
+  useEffect(() => {
+    const scroller = (): HTMLElement | null => {
+      const w = wrapper.current;
+      if (!w) return null;
+      const fs = w.closest('.fs-body') as HTMLElement | null;
+      const el = fs ?? (w.classList.contains('zoomed') ? w : null);
+      return el && (el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1)
+        ? el
+        : null;
+    };
+    const start = (x: number, y: number) => {
+      const el = scroller();
+      panMoved.current = false;
+      pan.current = el ? { x, y, left: el.scrollLeft, top: el.scrollTop, el } : null;
+    };
+    panApi.current = { start };
+    const move = (x: number, y: number, ev: Event) => {
+      const p = pan.current;
+      if (!p) return;
+      const dx = x - p.x,
+        dy = y - p.y;
+      if (!panMoved.current && Math.hypot(dx, dy) < 6) return;
+      panMoved.current = true;
+      p.el.scrollLeft = p.left - dx;
+      p.el.scrollTop = p.top - dy;
+      if (ev.cancelable) ev.preventDefault();
+    };
+    const mouseMove = (e: MouseEvent) => move(e.clientX, e.clientY, e);
+    const touchMove = (e: TouchEvent) => {
+      if (e.touches.length === 1) move(e.touches[0].clientX, e.touches[0].clientY, e);
+    };
+    const end = () => {
+      pan.current = null;
+      document.querySelector('.space-pan .konvajs-content')?.classList.remove('grabbing');
+    };
+    // Espaço (fora de campos de texto) liga a mãozinha: o mouse arrasta a arte inteira.
+    let space = false;
+    const area = () =>
+      (wrapper.current?.closest('.fs-body') as HTMLElement | null) ?? wrapper.current;
+    const typing = (t: EventTarget | null) =>
+      t instanceof HTMLInputElement ||
+      t instanceof HTMLTextAreaElement ||
+      t instanceof HTMLSelectElement;
+    const keyDown = (e: KeyboardEvent) => {
+      if (e.code !== 'Space' || typing(e.target) || !wrapper.current?.closest('.fs-body')) return;
+      e.preventDefault();
+      if (!space) {
+        space = true;
+        area()?.classList.add('space-pan');
+      }
+    };
+    const keyUp = (e: KeyboardEvent) => {
+      if (e.code !== 'Space') return;
+      space = false;
+      area()?.classList.remove('space-pan');
+    };
+    const spaceDown = (e: MouseEvent) => {
+      if (space && e.button === 0) {
+        e.preventDefault();
+        start(e.clientX, e.clientY);
+      }
+    };
+    const host = area();
+    host?.addEventListener('mousedown', spaceDown);
+    window.addEventListener('mousemove', mouseMove);
+    window.addEventListener('touchmove', touchMove, { passive: false });
+    window.addEventListener('mouseup', end);
+    window.addEventListener('touchend', end);
+    window.addEventListener('touchcancel', end);
+    window.addEventListener('keydown', keyDown);
+    window.addEventListener('keyup', keyUp);
+    return () => {
+      host?.removeEventListener('mousedown', spaceDown);
+      host?.classList.remove('space-pan');
+      window.removeEventListener('mousemove', mouseMove);
+      window.removeEventListener('touchmove', touchMove);
+      window.removeEventListener('mouseup', end);
+      window.removeEventListener('touchend', end);
+      window.removeEventListener('touchcancel', end);
+      window.removeEventListener('keydown', keyDown);
+      window.removeEventListener('keyup', keyUp);
+    };
+  }, []);
   // Ctrl (ou ⌘) + roda do mouse amplia só o encarte, sem ampliar a página.
   useEffect(() => {
     const el = wrapper.current;
@@ -86,7 +182,10 @@ export default function CanvasPreview({
     const wheel = (e: WheelEvent) => {
       if (!(e.ctrlKey || e.metaKey)) return;
       e.preventDefault();
-      const next = Math.min(3, Math.max(1, zoomRef.current * (e.deltaY < 0 ? 1.1 : 1 / 1.1)));
+      const next = Math.min(
+        3,
+        Math.max(minZoomRef.current, zoomRef.current * (e.deltaY < 0 ? 1.1 : 1 / 1.1)),
+      );
       callbacks.current.onZoom?.(Math.round(next * 100) / 100);
     };
     el.addEventListener('wheel', wheel, { passive: false });
@@ -159,6 +258,44 @@ export default function CanvasPreview({
         if (wrapper.current) observer.observe(wrapper.current);
         rescale.current = scale;
         let buildEdit: () => void = () => {};
+        // Área vazia: arrastar rola a arte. Peças editáveis e alças continuam sendo arrastadas.
+        stage.on('mousedown touchstart', (e) => {
+          panMoved.current = false;
+          const t = e.target;
+          if (t !== stage && (t.draggable() || t.findAncestor('Transformer'))) return;
+          const ev = e.evt as MouseEvent | TouchEvent;
+          if ('touches' in ev && ev.touches.length > 1) return;
+          const pt = 'touches' in ev ? ev.touches[0] : ev;
+          panApi.current.start(pt.clientX, pt.clientY);
+        });
+        // Pinça com dois dedos amplia a arte (só na tela cheia; na página o navegador cuida).
+        const box = stage.container();
+        if (wrapper.current?.closest('.fs-editor')) {
+          const gap = (t: TouchList) =>
+            Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+          let pinch: { d: number; z: number } | null = null;
+          const touchStart = (e: TouchEvent) => {
+            if (e.touches.length === 2) {
+              pan.current = null;
+              pinch = { d: gap(e.touches), z: zoomRef.current };
+            }
+          };
+          const touchMove = (e: TouchEvent) => {
+            if (!pinch || e.touches.length !== 2) return;
+            e.preventDefault();
+            const z = Math.min(
+              3,
+              Math.max(minZoomRef.current, (pinch.z * gap(e.touches)) / pinch.d),
+            );
+            callbacks.current.onZoom?.(Math.round(z * 100) / 100);
+          };
+          const touchEnd = () => {
+            pinch = null;
+          };
+          box.addEventListener('touchstart', touchStart, { passive: true });
+          box.addEventListener('touchmove', touchMove, { passive: false });
+          box.addEventListener('touchend', touchEnd);
+        }
         scale();
         if (clickable && !selection) {
           const hits = new K.Layer();
@@ -185,6 +322,7 @@ export default function CanvasPreview({
               hits.batchDraw();
             });
             r.on('click tap', () => {
+              if (panMoved.current) return;
               // Dentro do selo, clicar no resto do bloco volta ao selo inteiro.
               if (active && PART_KEYS.includes(part.current as PartKey)) {
                 part.current = 'price';
@@ -198,6 +336,7 @@ export default function CanvasPreview({
         // Clicar fora de qualquer produto desmarca, como na Canva.
         if (clickable && !selection)
           stage.on('click tap', (e) => {
+            if (panMoved.current) return;
             if (e.target === stage || e.target.getLayer() === scene.layer) {
               callbacks.current.onOfferSelect?.(null);
               callbacks.current.onValiditySelect?.(false);
@@ -238,6 +377,7 @@ export default function CanvasPreview({
           });
           r.on('click tap', (e) => {
             e.cancelBubble = true;
+            if (panMoved.current) return;
             if (!validityActive) callbacks.current.onValiditySelect?.(true);
           });
           const size = (mold.style.validitySize ?? 100) / 100;

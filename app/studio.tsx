@@ -44,7 +44,6 @@ import {
   ArrowDown,
   Settings2,
   Maximize2,
-  Hand,
   X,
 } from 'lucide-react';
 import { Choice, TextField } from './fields';
@@ -120,7 +119,6 @@ export default function Studio() {
     [zoom, setZoom] = useState(1),
     [fullscreen, setFullscreen] = useState(false),
     [fsZoom, setFsZoom] = useState(1),
-    [panning, setPanning] = useState(false),
     [validityActive, setValidityActive] = useState(false),
     [theme, setTheme] = useState<Theme>('light'),
     [editingProduct, setEditingProduct] = useState<Product | 'new' | null>(null),
@@ -726,7 +724,7 @@ export default function Studio() {
     archived: products.filter((p) => p.archived).length,
     trash: allProducts.filter((p) => p.deletedAt).length,
   };
-  const renderStage = (z: number, setZ: (n: number) => void) =>
+  const renderStage = (z: number, setZ: (n: number) => void, min = 1) =>
     currentMold ? (
       <div className="preview-stage">
         <CanvasPreview
@@ -746,6 +744,7 @@ export default function Studio() {
               : undefined
           }
           zoom={z}
+          minZoom={min}
           onZoom={setZ}
           validityActive={validityActive && layoutStage}
           onValiditySelect={
@@ -1352,7 +1351,6 @@ export default function Studio() {
                                 aria-label="Editar em tela cheia"
                                 onClick={() => {
                                   setFsZoom(1);
-                                  setPanning(false);
                                   setFullscreen(true);
                                 }}
                               >
@@ -1570,21 +1568,14 @@ export default function Studio() {
                                     +
                                   </Button>
                                 </span>
-                                <Button
-                                  size="sm"
-                                  variant={panning ? 'secondary' : 'outline'}
-                                  aria-pressed={panning}
-                                  aria-label="Mover a tela"
-                                  onClick={() => setPanning((v) => !v)}
-                                >
-                                  <Hand /> Mover tela
-                                </Button>
                                 <Button size="sm" disabled={busy} onClick={() => saveEdition()}>
                                   <Save /> Salvar
                                 </Button>
                               </div>
-                              <div className={'fs-body' + (panning ? ' panning' : '')}>
-                                <div className="fs-stage">{renderStage(fsZoom, setFsZoom)}</div>
+                              <div className="fs-body">
+                                <div className="fs-stage">
+                                  {renderStage(fsZoom, setFsZoom, 0.5)}
+                                </div>
                               </div>
                             </div>,
                             document.body,
