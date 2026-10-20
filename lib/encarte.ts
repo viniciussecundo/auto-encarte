@@ -38,7 +38,9 @@ export type Mold = {
     /** Tamanho do selo de preço em % (100 = medida da arte da Canva). */
     priceSize?: number;
     /** 'grande': selo alto com o número quase do tamanho dele (modelo oficial de outras artes). */
-    priceStyle?: 'compacto' | 'grande';
+    priceStyle?: 'compacto' | 'grande' | 'caixa';
+    /** Cor de uma plaquinha atrás do nome (artes de promoção). */
+    nameBg?: string;
     /** Tamanho do texto da validade em % (100 = padrão). */
     validitySize?: number;
     /** Texto livre da validade; vazio usa "OFERTAS VÁLIDAS" + a data da edição. */
@@ -465,12 +467,13 @@ export function moldProblems(m: Mold) {
 }
 
 /** Estilo do selo: moldes em Poppins seguem a arte compacta; os demais, o selo grande. */
-export function priceStyleOf(style: Mold['style']): 'compacto' | 'grande' {
+export function priceStyleOf(style: Mold['style']): 'compacto' | 'grande' | 'caixa' {
   return style.priceStyle ?? (style.font === 'Poppins' ? 'compacto' : 'grande');
 }
 
 /** Texto da faixa de validade: o digitado livremente ou o padrão com a data da edição. */
 export function validityLine(style: Mold['style'], validity: string) {
-  if (style.validityText !== undefined) return style.validityText;
+  if (style.validityText !== undefined)
+    return style.validityText.replaceAll('{data}', validity.trim().toUpperCase()).trim();
   return validity.trim() ? 'OFERTAS VÁLIDAS ' + validity.toUpperCase() : '';
 }

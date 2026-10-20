@@ -49,6 +49,7 @@ import {
 import { Choice, TextField } from './fields';
 import CanvasPreview from './canvas-preview';
 import OfferAdjustPanel from './offer-adjust';
+import PhotoImport from './photo-import';
 import MoldEditor from './mold-editor';
 import MoldProfiles, { MoldSelection } from './mold-profiles';
 import { profileDay, profileMolds, createVariant } from '@/lib/mold-profiles';
@@ -118,6 +119,7 @@ export default function Studio() {
     [adjusting, setAdjusting] = useState<number | null>(null),
     [zoom, setZoom] = useState(1),
     [fullscreen, setFullscreen] = useState(false),
+    [photoImport, setPhotoImport] = useState(false),
     [fsZoom, setFsZoom] = useState(1),
     [validityActive, setValidityActive] = useState(false),
     [theme, setTheme] = useState<Theme>('light'),
@@ -1438,11 +1440,14 @@ export default function Studio() {
                                 label="Estilo do selo de preço"
                                 value={priceStyleOf(edition.mold.style)}
                                 onChange={(v) =>
-                                  patchStyle({ priceStyle: v === 'grande' ? 'grande' : 'compacto' })
+                                  patchStyle({
+                                    priceStyle: v === 'grande' || v === 'caixa' ? v : 'compacto',
+                                  })
                                 }
                                 options={[
                                   { value: 'grande', label: 'Grande (número em destaque)' },
                                   { value: 'compacto', label: 'Compacto (Fim de Semana)' },
+                                  { value: 'caixa', label: 'Caixa do molde (promoções)' },
                                 ]}
                               />
                               <TextField
@@ -1724,6 +1729,7 @@ export default function Studio() {
                   revision={revision}
                   onStatusChange={setProductStatus}
                   onEdit={setEditingProduct}
+                  onPhotoImport={() => setPhotoImport(true)}
                   onNew={() => setEditingProduct('new')}
                   onArchive={(p) =>
                     void run(async () =>
@@ -1884,6 +1890,13 @@ export default function Studio() {
             </Button>
           </DialogContent>
         </Dialog>
+      )}
+      {photoImport && data && (
+        <PhotoImport
+          products={data.products}
+          onSaved={updateProduct}
+          onClose={() => setPhotoImport(false)}
+        />
       )}
     </div>
   );

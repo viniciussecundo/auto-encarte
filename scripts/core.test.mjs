@@ -94,3 +94,28 @@ console.log(
   assert.equal(fullAdjust({ adjust: { priceX: 4 } }).priceX, 0.5);
   console.log('PASS: ajuste por produto (escala, limites e valores padrão).');
 }
+
+// Moldes de promoção: medidas válidas, sem sobreposição e validade com data.
+{
+  const { PROMO_MOLDS } = await import('../lib/promo-molds.ts');
+  const { validityLine, moldProblems, newMold } = await import('../lib/encarte.ts');
+  const counts = Object.fromEntries(
+    Object.entries(PROMO_MOLDS).map(([k, m]) => [k, m.slots.length]),
+  );
+  assert.deepEqual(counts, {
+    'operacao-preco-baixo-24': 24,
+    'operacao-preco-baixo-12': 12,
+    'dia-p-16': 16,
+    'padrao-8-8': 6,
+    'padrao-10-10': 10,
+  });
+  for (const [slug, p] of Object.entries(PROMO_MOLDS)) {
+    const m = newMold({ id: 'a', name: 'a.jpg', width: 1250, height: 2000 }, slug);
+    m.slots = p.slots.map((s, i) => ({ id: 's' + i, ...s }));
+    m.validity = p.validity;
+    assert.deepEqual(moldProblems(m), [], slug);
+  }
+  const style = { ...PROMO_MOLDS['dia-p-16'].style };
+  assert.equal(validityLine(style, '21/10'), 'AS OFERTAS SÃO VÁLIDAS SOMENTE DIA 21/10');
+  console.log('PASS: moldes de promoção.');
+}

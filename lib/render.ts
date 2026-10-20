@@ -275,6 +275,17 @@ export async function compose(
         parts: null,
       };
       boxes.push(box);
+      if (m.style.nameBg && (!print || o.description.trim()))
+        layer.add(
+          new K.Rect({
+            x: nameBox.x,
+            y: nameBox.y,
+            width: nameBox.w,
+            height: nameBox.h,
+            fill: m.style.nameBg,
+            cornerRadius: nameBox.h * 0.45,
+          }),
+        );
       if (!print || o.description.trim())
         fitText(
           o.description.toUpperCase(),
@@ -287,9 +298,19 @@ export async function compose(
       // Moldes da Canva: selo preso no canto inferior direito do bloco, no tamanho da arte.
       // 'compacto' é baixo e comprido (Fim de Semana); 'grande' é mais alto, com o número
       // quase do tamanho do selo. O tamanho pode ser ajustado no molde.
-      const big = priceStyleOf(m.style) === 'grande';
+      const styleName = priceStyleOf(m.style);
+      const big = styleName !== 'compacto';
       const anchor = absolute(s, s.price, W, H);
-      if (big) {
+      if (styleName === 'caixa') {
+        // Artes de promoção: o selo ocupa exatamente a caixa marcada no molde.
+        const k = ((m.style.priceSize ?? 100) / 100) * size.price;
+        const w = anchor.w * k,
+          h = anchor.h * k;
+        p.x = anchor.x + anchor.w - w;
+        p.y = anchor.y + anchor.h - h;
+        p.w = w;
+        p.h = h;
+      } else if (big) {
         // Selo grande: preso ao canto inferior direito do espaço de preço. A altura não
         // invade a primeira linha do nome; o ajuste do produto e do molde só mudam a escala.
         const k = ((m.style.priceSize ?? 100) / 100) * size.price;

@@ -46,6 +46,7 @@ export default function ProductLibrary({
   onArchive,
   onChanged,
   onImport,
+  onPhotoImport,
 }: {
   counts: Counts;
   initialStatus?: string;
@@ -57,6 +58,8 @@ export default function ProductLibrary({
   onArchive: (p: Product) => void;
   onChanged: (p: Product | null, message: string, id: string) => void;
   onImport: (files: FileList | null) => void;
+  /** Abre a troca em lote das fotos (pacote fotos 2.0). */
+  onPhotoImport?: () => void;
 }) {
   const [status, setStatus] = useState(initialStatus),
     [q, setQ] = useState(''),
@@ -197,6 +200,11 @@ export default function ProductLibrary({
                 }}
               />
             </label>
+            {onPhotoImport && (
+              <Button variant="outline" disabled={busy} onClick={onPhotoImport}>
+                <ImagePlus /> Trocar fotos (2.0)
+              </Button>
+            )}
             <Button onClick={onNew}>
               <Plus /> Novo produto
             </Button>

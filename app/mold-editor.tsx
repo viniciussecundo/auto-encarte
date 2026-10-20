@@ -407,11 +407,12 @@ export default function MoldEditor({
             onChange={(v) =>
               setM({
                 ...m,
-                style: { ...m.style, priceStyle: v === 'grande' ? 'grande' : 'compacto' },
+                style: { ...m.style, priceStyle: v === 'grande' || v === 'caixa' ? v : 'compacto' },
               })
             }
             options={[
               { value: 'compacto', label: 'Compacto (Fim de Semana)' },
+              { value: 'caixa', label: 'Caixa do molde (promoções)' },
               { value: 'grande', label: 'Grande (número em destaque)' },
             ]}
           />

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { crc32, zip } from '../lib/zip.ts';
+import { crc32, readZip, zip } from '../lib/zip.ts';
 
 /** Leitor independente pelo diretório central, como fazem os descompactadores. */
 function read(bytes) {
@@ -40,4 +40,16 @@ test('gera um zip com nomes UTF-8 e conteúdo íntegro', () => {
     { name: 'encarte-1.png', data: [1, 2, 3] },
     { name: 'promoção-2.png', data: [...new TextEncoder().encode('olá')] },
   ]);
+});
+
+test('lê de volta um zip gerado, por nome', async () => {
+  const data = zip([
+    { name: 'mapa.json', data: new TextEncoder().encode('{"a":1}') },
+    { name: 'fotos/0001.png', data: new Uint8Array([137, 80, 78, 71]) },
+  ]);
+  const files = readZip(data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength));
+  assert.deepEqual([...files.keys()], ['mapa.json', 'fotos/0001.png']);
+  assert.deepEqual([...(await files.get('fotos/0001.png')())], [137, 80, 78, 71]);
+  assert.equal(new TextDecoder().decode(await files.get('mapa.json')()), '{"a":1}');
+  assert.throws(() => readZip(new ArrayBuffer(10)), /inválido/);
 });
