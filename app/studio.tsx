@@ -89,6 +89,7 @@ import { exportEdition } from '@/lib/render';
 import { downloadBackup } from '@/lib/backup';
 import { sample } from '@/lib/sample';
 import { importedMold } from '@/lib/import';
+import { PROMO_MOLDS } from '@/lib/promo-molds';
 import { saleUnit } from '@/lib/encarte';
 type Data = {
   products: Product[];
@@ -535,7 +536,7 @@ export default function Studio() {
       setBusy(false);
     }
   }
-  async function importFolder(files: FileList | null, kind: 'products' | 'molds') {
+  async function importFolder(files: FileList | File[] | null, kind: 'products' | 'molds') {
     if (!files || !data) return;
     const selected = Array.from(files).filter((f) => /\.(png|jpe?g)$/i.test(f.name));
     await run(async () => {
@@ -571,6 +572,19 @@ export default function Studio() {
         count + ' ' + (kind === 'products' ? 'produtos importados.' : 'moldes importados.'),
       );
     });
+  }
+  /** Instala os moldes de promoção que já vêm no site, sem precisar escolher pasta. */
+  async function installPromos() {
+    const files: File[] = [];
+    for (const slug of Object.keys(PROMO_MOLDS)) {
+      const r = await fetch('/promo/' + slug + '.jpg');
+      if (!r.ok) {
+        setError('Não consegui carregar o fundo ' + slug + '.');
+        return;
+      }
+      files.push(new File([await r.blob()], slug + '.jpg', { type: 'image/jpeg' }));
+    }
+    await importFolder(files, 'molds');
   }
   function chooseCatalog(id: string, p: Product) {
     setEdition((e) => (e ? { ...e, offers: applyCatalogProduct(e.offers, id, p) } : e));
@@ -1705,6 +1719,9 @@ export default function Studio() {
                         }}
                       />
                     </label>
+                    <Button variant="outline" disabled={busy} onClick={() => void installPromos()}>
+                      Instalar moldes de promoção
+                    </Button>
                     <Button variant="outline" onClick={() => setView('new')}>
                       Voltar à montagem
                     </Button>
