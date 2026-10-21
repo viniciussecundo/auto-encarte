@@ -23,7 +23,7 @@ type Promo = {
 export const PROMO_MOLDS: Record<string, Promo> = {
   'operacao-preco-baixo-24': {
     name: 'Operação Preço Baixo (24)',
-    day: 'Sem dia fixo',
+    day: 'Dias especiais',
     slots: [
       {
         x: 0.02381,
@@ -623,7 +623,7 @@ export const PROMO_MOLDS: Record<string, Promo> = {
   },
   'operacao-preco-baixo-12': {
     name: 'Operação Preço Baixo (12)',
-    day: 'Sem dia fixo',
+    day: 'Dias especiais',
     slots: [
       {
         x: 0.00265,
@@ -935,7 +935,7 @@ export const PROMO_MOLDS: Record<string, Promo> = {
   },
   'dia-p-16': {
     name: 'Dia P (16)',
-    day: 'Sem dia fixo',
+    day: 'Dias especiais',
     slots: [
       {
         x: 0.01411,
@@ -1343,7 +1343,7 @@ export const PROMO_MOLDS: Record<string, Promo> = {
   },
   'padrao-8-8': {
     name: 'Padrão 8.8 (6)',
-    day: 'Sem dia fixo',
+    day: 'Dias especiais',
     slots: [
       {
         x: 0.03439,
@@ -1511,7 +1511,7 @@ export const PROMO_MOLDS: Record<string, Promo> = {
   },
   'padrao-10-10': {
     name: 'Padrão 10.10 (10)',
-    day: 'Sem dia fixo',
+    day: 'Dias especiais',
     slots: [
       {
         x: 0.07383,

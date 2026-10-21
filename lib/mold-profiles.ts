@@ -2,14 +2,18 @@ import { days, grid, newMold, uid, type Asset, type Mold } from './encarte';
 export const profileDays = [...days.slice(1), days[0]];
 export const dayLabel = (day: string) => (day === days[0] ? 'Sem dia definido' : day);
 export const profileDay = (m: Mold) => (profileDays.includes(m.day) ? m.day : days[0]);
+export const SPECIAL_DAY = 'Dias especiais';
+/** Nos dias especiais cada molde é uma campanha: lista todos, sem filtrar por quantidade. */
+export const isSpecialDay = (day: string) => day === SPECIAL_DAY;
 export function profileMolds(molds: Mold[], day: string, capacity: string, archived = false) {
   return molds.filter(
     (m) =>
       Boolean(m.archived) === archived &&
       profileDay(m) === day &&
-      (capacity === 'other'
-        ? ![16, 20, 24].includes(m.slots.length)
-        : m.slots.length === Number(capacity)),
+      (isSpecialDay(day) ||
+        (capacity === 'other'
+          ? ![16, 20, 24].includes(m.slots.length)
+          : m.slots.length === Number(capacity))),
   );
 }
 export function createVariant(asset: Asset, name: string, day: string, capacity: number) {
@@ -35,7 +39,7 @@ export function todayDay(date = new Date()) {
 }
 // Capacidade com menos páginas e, empatando, menos espaços vazios na última.
 export function bestCapacity(molds: Mold[], day: string, count: number) {
-  if (!count) return undefined;
+  if (!count || isSpecialDay(day)) return undefined;
   return [16, 20, 24]
     .filter((cap) => profileMolds(molds, day, String(cap)).length)
     .map((cap) => {

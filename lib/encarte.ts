@@ -109,6 +109,8 @@ export const days = [
   'Sexta-feira',
   'Sábado',
   'Domingo',
+  // Moldes de datas e campanhas (Dia P, Preço Baixo, 8.8, 10.10…): escolhidos pelo nome.
+  'Dias especiais',
 ];
 export function uid() {
   return crypto.randomUUID();
