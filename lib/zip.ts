@@ -75,3 +75,38 @@ export function dataUrlBytes(url: string) {
   const binary = atob(url.slice(url.indexOf(',') + 1));
   return Uint8Array.from(binary, (c) => c.charCodeAt(0));
 }
+
+/** Lê um ZIP (sem compressão ou deflate) pelo diretório central; devolve um leitor por nome. */
+export function readZip(buffer: ArrayBuffer): Map<string, () => Promise<Uint8Array>> {
+  const bytes = new Uint8Array(buffer);
+  const v = new DataView(buffer);
+  let end = bytes.length - 22;
+  while (end >= 0 && v.getUint32(end, true) !== 0x06054b50) end--;
+  if (end < 0) throw Error('Arquivo ZIP inválido.');
+  const count = v.getUint16(end + 10, true);
+  let p = v.getUint32(end + 16, true);
+  const decoder = new TextDecoder();
+  const files = new Map<string, () => Promise<Uint8Array>>();
+  for (let i = 0; i < count; i++) {
+    if (v.getUint32(p, true) !== 0x02014b50) throw Error('Arquivo ZIP inválido.');
+    const method = v.getUint16(p + 10, true);
+    const size = v.getUint32(p + 20, true);
+    const nameLength = v.getUint16(p + 28, true);
+    const extraLength = v.getUint16(p + 30, true);
+    const commentLength = v.getUint16(p + 32, true);
+    const offset = v.getUint32(p + 42, true);
+    const name = decoder.decode(bytes.subarray(p + 46, p + 46 + nameLength));
+    const start = offset + 30 + v.getUint16(offset + 26, true) + v.getUint16(offset + 28, true);
+    const raw = bytes.subarray(start, start + size);
+    files.set(name, async () => {
+      if (method === 0) return raw;
+      if (method !== 8) throw Error('Compressão de ZIP não suportada.');
+      const stream = new Blob([raw as BlobPart])
+        .stream()
+        .pipeThrough(new DecompressionStream('deflate-raw'));
+      return new Uint8Array(await new Response(stream).arrayBuffer());
+    });
+    p += 46 + nameLength + extraLength + commentLength;
+  }
+  return files;
+}

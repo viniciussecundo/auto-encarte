@@ -1,5 +1,9 @@
 import {
   adjustment,
+  layoutAdjust,
+  priceStyleOf,
+  validityLine,
+  type PartKey,
   scaleBox,
   slotColors,
   pages,
@@ -130,6 +134,14 @@ export async function compose(
   const layer = new K.Layer();
   stage.add(layer);
   const warnings: string[] = [];
+  /** Caixas finais de cada produto (foto, nome, selo), para editar direto na prévia. */
+  const boxes: {
+    area: Box;
+    photo: Box | null;
+    name: Box;
+    price: Box | null;
+    parts: Record<PartKey, Box> | null;
+  }[] = [];
   try {
     layer.add(new K.Rect({ width: W, height: H, fill: 'white' }));
     layer.add(new K.Image({ image: await loadImage(m.background.id), width: W, height: H }));
@@ -166,14 +178,33 @@ export async function compose(
       layer.add(t);
       return t;
     };
-    if (validity.trim())
-      fitText(
-        'OFERTAS VÁLIDAS ' + validity.toUpperCase(),
-        { x: m.validity.x * W, y: m.validity.y * H, w: m.validity.w * W, h: m.validity.h * H },
-        W * 0.017,
+    // Faixa de validade; `validityBox` é a área realmente ocupada pelo texto (para editar na prévia).
+    let validityBox: Box | null = null;
+    const line = validityLine(m.style, validity);
+    if (line.trim()) {
+      const vb = {
+        x: m.validity.x * W,
+        y: m.validity.y * H,
+        w: m.validity.w * W,
+        h: m.validity.h * H,
+      };
+      const vt = fitText(
+        line,
+        vb,
+        W * 0.017 * ((m.style.validitySize ?? 100) / 100),
         m.style.validityColor,
         'center',
       );
+      const width = Math.max(40, ...vt.textArr.map((l) => l.width)),
+        height = Math.max(1, vt.textArr.length) * vt.fontSize() * (vt.lineHeight() || 1);
+      const pad = vt.fontSize() * 0.3;
+      validityBox = {
+        x: vb.x + (vb.w - width) / 2 - pad,
+        y: vb.y - pad / 2,
+        w: width + pad * 2,
+        h: height + pad,
+      };
+    }
     for (let i = 0; i < Math.min(m.slots.length, offers.length); i++) {
       const s = m.slots[i],
         o = offers[i],
@@ -210,6 +241,7 @@ export async function compose(
         clipHeight: area.h,
       });
       layer.add(group);
+      let bounds: Box | null = null;
       for (let j = 0; j < photos.length; j++) {
         const img = await loadImage(photos[j].id);
         const crop = trimmed(img);
@@ -219,35 +251,97 @@ export async function compose(
         const ratio = Math.min(part / crop.width, shifted.h / crop.height);
         const width = crop.width * ratio,
           height = crop.height * ratio;
-        group.add(
-          new K.Image({
-            image: img,
-            crop,
-            x: shifted.x + j * part * step + (part - width) / 2,
-            y: shifted.y + (shifted.h - height) / 2,
-            width,
-            height,
-          }),
-        );
+        const at = {
+          x: shifted.x + j * part * step + (part - width) / 2,
+          y: shifted.y + (shifted.h - height) / 2,
+        };
+        group.add(new K.Image({ image: img, crop, ...at, width, height }));
+        bounds = bounds
+          ? {
+              x: Math.min(bounds.x, at.x),
+              y: Math.min(bounds.y, at.y),
+              w: Math.max(bounds.x + bounds.w, at.x + width) - Math.min(bounds.x, at.x),
+              h: Math.max(bounds.y + bounds.h, at.y + height) - Math.min(bounds.y, at.y),
+            }
+          : { x: at.x, y: at.y, w: width, h: height };
         const printWidthMm = (width / W) * Math.min(200, (287 * W) / H);
         if (printWidthMm > 0 && crop.width / (printWidthMm / 25.4) < 150)
           warnings.push('Baixa resolução: ' + o.description);
       }
+      const lay = layoutAdjust(o);
+      const nameBase = scaleBox(absolute(s, s.description, W, H), size.name, area);
+      const nameBox = {
+        ...nameBase,
+        x: nameBase.x + lay.nameX * area.w,
+        y: nameBase.y + lay.nameY * area.h,
+      };
+      const box: (typeof boxes)[number] = {
+        area,
+        photo: bounds,
+        name: nameBox,
+        price: null,
+        parts: null,
+      };
+      boxes.push(box);
+      if (m.style.nameBg && (!print || o.description.trim()))
+        layer.add(
+          new K.Rect({
+            x: nameBox.x,
+            y: nameBox.y,
+            width: nameBox.w,
+            height: nameBox.h,
+            fill: m.style.nameBg,
+            cornerRadius: nameBox.h * 0.45,
+          }),
+        );
       if (!print || o.description.trim())
         fitText(
           o.description.toUpperCase(),
-          scaleBox(absolute(s, s.description, W, H), size.name, area),
+          nameBox,
           ((m.style.size * W) / 1000) * size.name,
           colors.text,
         );
       if (print && o.cents === null) continue;
       const p = scaleBox(absolute(s, s.price, W, H), size.price, area);
-      // Moldes da Canva: selo sempre na mesma proporção (150×67 na arte), preso à direita,
-      // para que colunas mais largas não gerem selos maiores.
-      if (m.style.font === 'Poppins' && p.w > p.h * 2.24) {
-        p.x += p.w - p.h * 2.24;
-        p.w = p.h * 2.24;
+      // Moldes da Canva: selo preso no canto inferior direito do bloco, no tamanho da arte.
+      // 'compacto' é baixo e comprido (Fim de Semana); 'grande' é mais alto, com o número
+      // quase do tamanho do selo. O tamanho pode ser ajustado no molde.
+      const styleName = priceStyleOf(m.style);
+      const big = styleName !== 'compacto';
+      const anchor = absolute(s, s.price, W, H);
+      if (styleName === 'caixa') {
+        // Artes de promoção: o selo ocupa exatamente a caixa marcada no molde.
+        const k = ((m.style.priceSize ?? 100) / 100) * size.price;
+        const w = anchor.w * k,
+          h = anchor.h * k;
+        p.x = anchor.x + anchor.w - w;
+        p.y = anchor.y + anchor.h - h;
+        p.w = w;
+        p.h = h;
+      } else if (big) {
+        // Selo grande: preso ao canto inferior direito do espaço de preço. A altura não
+        // invade a primeira linha do nome; o ajuste do produto e do molde só mudam a escala.
+        const k = ((m.style.priceSize ?? 100) / 100) * size.price;
+        const room = anchor.y + anchor.h - (nameBase.y + nameBase.h * 0.45);
+        const base = Math.max(area.w * 0.5 * 0.5, Math.min(area.w * 0.5, room * 2.2));
+        const w = Math.min(base * k, area.w * 0.96),
+          h = w / 2.2;
+        p.x = anchor.x + anchor.w - w;
+        p.y = anchor.y + anchor.h - h;
+        p.w = w;
+        p.h = h;
+      } else {
+        const k = (m.style.priceSize ?? 100) / 100;
+        const h = p.h * 0.68 * k,
+          width = Math.min(h * 3.6, area.w * 0.96);
+        p.x += p.w - width;
+        p.y += p.h - h;
+        p.w = width;
+        p.h = h;
       }
+      p.x += lay.priceX * area.w;
+      p.y += lay.priceY * area.h;
+      box.price = { x: p.x, y: p.y, w: p.w, h: p.h };
       layer.add(
         new K.Rect({
           x: p.x,
@@ -255,28 +349,40 @@ export async function compose(
           width: p.w,
           height: p.h,
           fill: colors.priceBg,
-          cornerRadius: p.h * 0.38,
+          cornerRadius: p.h * (big ? 0.34 : 0.38),
         }),
       );
       const main = o.cents === null ? '?' : String(Math.floor(o.cents / 100)),
         dec = o.cents === null ? '??' : String(o.cents % 100).padStart(2, '0');
+      // Cada peça do selo (cifrão, número, centavos, unidade) pode ser movida e escalada.
+      const parts = {} as Record<PartKey, Box>;
+      const place = (key: PartKey, base: Box, fontSize: number) => {
+        const a = lay.parts[key];
+        const cx = base.x + base.w / 2 + a.x * p.h,
+          cy = base.y + base.h / 2 + a.y * p.h,
+          w = base.w * a.s,
+          h = base.h * a.s;
+        const at = { x: cx - w / 2, y: cy - h / 2, w, h };
+        parts[key] = at;
+        return { at, size: fontSize * a.s };
+      };
       // Proporções medidas no selo das artes da Canva (altura do selo = 1).
-      fitText(
-        'R$',
-        { x: p.x + p.w * 0.035, y: p.y + p.h * 0.38, w: p.w * 0.16, h: p.h * 0.3 },
-        p.h * 0.22,
-        colors.priceText,
-        'left',
-        true,
+      const cur = place(
+        'cur',
+        big
+          ? { x: p.x + p.w * 0.045, y: p.y + p.h * 0.5, w: p.w * 0.2, h: p.h * 0.34 }
+          : { x: p.x + p.w * 0.035, y: p.y + p.h * 0.38, w: p.w * 0.16, h: p.h * 0.3 },
+        p.h * (big ? 0.3 : 0.22),
       );
+      fitText(o.currency ?? 'R$', cur.at, cur.size, colors.priceText, 'left', true);
       // Valor e centavos formam um bloco: o número começa logo após o "R$" e os centavos
       // vêm colados nele, como no selo da Canva.
       const measure = (text: string, size: number) =>
         new K.Text({ text, fontSize: size, fontFamily: m.style.font, fontStyle: 'bold' }).width();
-      const start = p.x + p.w * 0.14,
+      const start = p.x + p.w * (big ? 0.2 : 0.14),
         limit = p.x + p.w * 0.97;
-      let mainSize = p.h * 0.95,
-        centsSize = p.h * 0.56;
+      let mainSize = p.h * (big ? 1.12 : 0.95),
+        centsSize = p.h * (big ? 0.5 : 0.56);
       while (
         start + measure(main, mainSize) + measure(',' + dec, centsSize) > limit &&
         mainSize > p.h * 0.5
@@ -287,16 +393,14 @@ export async function compose(
       const mainWidth = measure(main, mainSize),
         centsX = start + mainWidth,
         centsWidth = Math.max(measure(',' + dec, centsSize), p.w * 0.3);
-      fitText(
-        main,
+      const num = place(
+        'num',
         { x: start, y: p.y + p.h * 0.5 - mainSize * 0.5, w: mainWidth + 2, h: mainSize * 1.1 },
         mainSize,
-        colors.priceText,
-        'left',
-        true,
       );
-      fitText(
-        ',' + dec,
+      fitText(main, num.at, num.size, colors.priceText, 'left', true);
+      const cents = place(
+        'dec',
         {
           x: centsX,
           y: p.y + p.h * 0.03,
@@ -304,21 +408,18 @@ export async function compose(
           h: p.h * 0.6,
         },
         centsSize,
-        colors.priceText,
-        'left',
-        true,
       );
-      fitText(
-        o.unit,
+      fitText(',' + dec, cents.at, cents.size, colors.priceText, 'left', true);
+      const unit = place(
+        'unit',
         { x: centsX, y: p.y + p.h * 0.6, w: Math.min(centsWidth, limit - centsX), h: p.h * 0.32 },
         p.h * 0.26,
-        colors.priceText,
-        'center',
-        true,
       );
+      fitText(o.unit, unit.at, unit.size, colors.priceText, 'center', true);
+      box.parts = parts;
     }
     layer.draw();
-    return { stage, layer, K, warnings: [...new Set(warnings)] };
+    return { stage, layer, K, boxes, validityBox, warnings: [...new Set(warnings)] };
   } catch (e) {
     stage.destroy();
     throw e;

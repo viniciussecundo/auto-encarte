@@ -92,16 +92,29 @@ const mold = z.object({
     priceBg: color,
     priceText: color,
     validityColor: color,
+    priceSize: z.number().min(40).max(200).optional(),
+    priceStyle: z.enum(['compacto', 'grande', 'caixa']).optional(),
+    nameBg: color.optional(),
+    validitySize: z.number().min(50).max(400).optional(),
+    validityText: z.string().max(200).optional(),
   }),
   archived: z.boolean().optional(),
   version: z.number().int().min(0),
 });
+const part = z
+  .object({
+    x: z.number().min(-3).max(3).optional(),
+    y: z.number().min(-3).max(3).optional(),
+    s: z.number().min(0.4).max(2.5).optional(),
+  })
+  .optional();
 const offer = z.object({
   id: z.string(),
   original: z.string().max(2000),
   description: z.string().max(500),
   cents: z.number().int().min(1).max(99999999).nullable(),
   unit: z.string().max(25),
+  currency: z.string().max(6).optional(),
   assets: z.array(asset).max(8),
   productId: z.string().optional(),
   confirmed: z.boolean(),
@@ -111,6 +124,22 @@ const offer = z.object({
       image: z.number().min(0.5).max(1.8).optional(),
       name: z.number().min(0.5).max(1.8).optional(),
       price: z.number().min(0.5).max(1.8).optional(),
+      imageX: z.number().min(-0.5).max(0.5).optional(),
+      imageY: z.number().min(-0.5).max(0.5).optional(),
+      copies: z.number().int().min(1).max(3).optional(),
+      priceX: z.number().min(-0.5).max(0.5).optional(),
+      priceY: z.number().min(-0.5).max(0.5).optional(),
+      nameX: z.number().min(-0.5).max(0.5).optional(),
+      nameY: z.number().min(-0.5).max(0.5).optional(),
+      parts: z
+        .object({
+          cur: part,
+          num: part,
+          dec: part,
+          unit: part,
+        })
+        .partial()
+        .optional(),
     })
     .optional(),
 });

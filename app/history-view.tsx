@@ -43,12 +43,14 @@ export default function HistoryView({
   onOpen,
   onRepeat,
   onDuplicate,
+  onUpdate,
   onNew,
   onChanged,
 }: {
   revision: number;
   onOpen: (e: Edition) => void;
   onDuplicate: (e: Edition) => void;
+  onUpdate: (e: Edition) => void;
   onRepeat: (e: Edition) => void;
   onNew: () => void;
   onChanged: (message: string) => void;
@@ -85,12 +87,18 @@ export default function HistoryView({
       controller.abort();
     };
   }, [q, filter, cursor, revision]);
-  async function open(id: string, mode: 'open' | 'duplicate' | 'repeat' = 'open') {
+  async function open(id: string, mode: 'open' | 'duplicate' | 'repeat' | 'update' = 'open') {
     setOpening(id);
     setError('');
     try {
       const edition = await request<Edition>('/api/editions/' + encodeURIComponent(id));
-      (mode === 'duplicate' ? onDuplicate : mode === 'repeat' ? onRepeat : onOpen)(edition);
+      (mode === 'duplicate'
+        ? onDuplicate
+        : mode === 'repeat'
+          ? onRepeat
+          : mode === 'update'
+            ? onUpdate
+            : onOpen)(edition);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -284,6 +292,13 @@ export default function HistoryView({
                         onClick={() => void open(e.id, 'repeat')}
                       >
                         <Repeat2 /> Repetir com lista nova
+                      </Button>
+                      <Button
+                        variant="outline"
+                        disabled={opening === e.id}
+                        onClick={() => void open(e.id, 'update')}
+                      >
+                        Atualizar com mudanças
                       </Button>
                     </>
                   )}

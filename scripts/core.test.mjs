@@ -60,7 +60,7 @@ console.log(
 
 // Ajuste por produto: caixas crescem a partir do centro sem sair do espaço.
 {
-  const { scaleBox, adjustment, cleanAdjust } = await import('../lib/encarte.ts');
+  const { scaleBox, adjustment, cleanAdjust, fullAdjust } = await import('../lib/encarte.ts');
   const slot = { x: 0, y: 0, w: 100, h: 100 };
   assert.deepEqual(scaleBox({ x: 25, y: 25, w: 50, h: 50 }, 1.5, slot), {
     x: 12.5,
@@ -84,7 +84,81 @@ console.log(
     imageX: 0.5,
     copies: 3,
   });
-  assert.equal(cleanAdjust(neutral), undefined);
-  assert.deepEqual(cleanAdjust({ ...neutral, copies: 2 }), { ...neutral, copies: 2 });
+  assert.equal(cleanAdjust(fullAdjust({})), undefined);
+  assert.equal(cleanAdjust(fullAdjust({ adjust: { copies: 2 } })).copies, 2);
+  // Peças do selo: só as alteradas são guardadas, e os limites valem.
+  const moved = cleanAdjust(
+    fullAdjust({ adjust: { parts: { num: { x: 0.2, s: 9 }, cur: { s: 1 } } } }),
+  );
+  assert.deepEqual(moved.parts, { num: { x: 0.2, y: 0, s: 2.5 } });
+  assert.equal(fullAdjust({ adjust: { priceX: 4 } }).priceX, 0.5);
   console.log('PASS: ajuste por produto (escala, limites e valores padrão).');
+}
+
+// Moldes de promoção: medidas válidas, sem sobreposição e validade com data.
+{
+  const { PROMO_MOLDS } = await import('../lib/promo-molds.ts');
+  const { validityLine, moldProblems, newMold } = await import('../lib/encarte.ts');
+  const counts = Object.fromEntries(
+    Object.entries(PROMO_MOLDS).map(([k, m]) => [k, m.slots.length]),
+  );
+  assert.deepEqual(counts, {
+    'operacao-preco-baixo-24': 24,
+    'operacao-preco-baixo-12': 12,
+    'dia-p-16': 16,
+    'padrao-8-8': 6,
+    'padrao-10-10': 10,
+  });
+  for (const [slug, p] of Object.entries(PROMO_MOLDS)) {
+    const m = newMold({ id: 'a', name: 'a.jpg', width: 1250, height: 2000 }, slug);
+    m.slots = p.slots.map((s, i) => ({ id: 's' + i, ...s }));
+    m.validity = p.validity;
+    assert.deepEqual(moldProblems(m), [], slug);
+  }
+  const style = { ...PROMO_MOLDS['dia-p-16'].style };
+  assert.equal(validityLine(style, '21/10'), 'AS OFERTAS SÃO VÁLIDAS SOMENTE DIA 21/10');
+  console.log('PASS: moldes de promoção.');
+}
+{
+  const { splitProducts } = await import('../lib/encarte.ts');
+  const prod = (id, name) => ({
+    id,
+    name,
+    aliases: [],
+    pack: '',
+    brand: '',
+    unit: 'CADA',
+    assets: [{ id: 'a' + id, name: 'v2-000' + id + '.png', width: 1, height: 1 }],
+  });
+  const products = [prod(1, 'Coca Cola 2L'), prod(2, 'Fanta 2L')];
+  const [o] = parseList('Coca Cola 2L / Fanta 2L 9,98');
+  assert.equal(o.cents, 998);
+  assert.deepEqual(splitProducts(o.description), ['Coca Cola 2L', 'Fanta 2L']);
+  const [a] = associate([o], products);
+  assert.equal(a.assets.length, 2);
+  assert.ok(a.confirmed);
+  assert.deepEqual(splitProducts('Carne C/ osso kg'), ['Carne C/ osso kg']);
+  const [b] = associate(parseList('Coca Cola 2L / Sprite 2L 9,98'), products);
+  assert.equal(b.assets.length, 0);
+  console.log('PASS: vários produtos por bloco.');
+}
+{
+  const { parseChanges, applyChanges } = await import('../lib/encarte.ts');
+  const base = parseList(
+    'COCA COLA 2L 9,98\nFanta Laranja 2L 7,49\nDetergente Ypê 500ml 2,49\nPernil suíno kg 12,97',
+  );
+  const ch = parseChanges(
+    'Alterações:\nCoca Cola 2L 8,99\nTirar Fanta Laranja 2L\nPernil suino kg sai\nIncluir Guaraná 2L 6,99\nArroz Tio João 5kg 24,90\nDetergente Ypê 500ml 2,49\nbatata sem preço',
+    base,
+    [],
+  );
+  assert.deepEqual(
+    ch.map((c) => c.kind),
+    ['preco', 'remover', 'remover', 'incluir', 'incluir', 'igual', 'duvida'],
+  );
+  const out = applyChanges(base, ch);
+  assert.equal(out.length, 4);
+  assert.equal(out[0].cents, 899);
+  assert.deepEqual(out.map((o) => o.description).slice(-2), ['Guaraná 2L', 'Arroz Tio João 5kg']);
+  console.log('PASS: mudanças parciais.');
 }

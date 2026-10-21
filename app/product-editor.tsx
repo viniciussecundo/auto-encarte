@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { TextField } from './fields';
+import BgRemover from './bg-remover';
 import { upload, save } from '@/lib/client';
 import { uid, type Product } from '@/lib/encarte';
 export default function ProductEditor({
@@ -35,6 +36,7 @@ export default function ProductEditor({
     ),
     [aliases, setAliases] = useState(initial?.aliases.join('\n') || ''),
     [busy, setBusy] = useState(false),
+    [cutting, setCutting] = useState<number | null>(null),
     [error, setError] = useState('');
   async function add(files: FileList | null) {
     if (!files) return;
@@ -107,9 +109,22 @@ export default function ProductEditor({
                 >
                   Remover
                 </Button>
+                <Button variant="ghost" onClick={() => setCutting(i)}>
+                  Tirar fundo
+                </Button>
               </div>
             ))}
           </div>
+          {cutting !== null && p.assets[cutting] && (
+            <BgRemover
+              asset={p.assets[cutting]}
+              onClose={() => setCutting(null)}
+              onDone={(a) => {
+                setP({ ...p, assets: p.assets.map((x, j) => (j === cutting ? a : x)) });
+                setCutting(null);
+              }}
+            />
+          )}
           <TextField
             label="Nome completo do produto"
             value={p.name}

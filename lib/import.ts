@@ -1,4 +1,5 @@
 import { newMold, uid, type Asset, type Box } from './encarte';
+import { PROMO_MOLDS } from './promo-molds';
 
 /**
  * Artes da Canva (SEMANAL ENCARTES a4) lidas elemento a elemento: grade em pixels da
@@ -28,8 +29,16 @@ const CANVA_STYLES: Record<string, { ys: number[]; priceBg: string; validity: Bo
 };
 
 export function importedMold(asset: Asset, slug: string) {
-  const m = newMold(asset, slug.replaceAll('-', ' '));
+  const promo = PROMO_MOLDS[slug];
+  const m = newMold(asset, promo?.name ?? slug.replaceAll('-', ' '));
   m.id = 'seed-' + slug;
+  if (promo) {
+    m.slots = promo.slots.map((s) => ({ id: uid(), ...s }));
+    m.validity = promo.validity;
+    m.style = { ...m.style, ...promo.style };
+    m.day = promo.day;
+    return m;
+  }
   const canva = asset.width === 1250 ? CANVA_STYLES[slug] : undefined;
   if (!canva && !['fim-de-semana', 'padaria', 'quarta-feirinha', 'quinta-da-carne'].includes(slug))
     return m;

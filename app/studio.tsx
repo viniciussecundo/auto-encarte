@@ -1,5 +1,6 @@
 'use client';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -42,10 +43,15 @@ import {
   ArrowUp,
   ArrowDown,
   Settings2,
+  Maximize2,
+  X,
 } from 'lucide-react';
-import { TextField } from './fields';
+import { Choice, TextField } from './fields';
 import CanvasPreview from './canvas-preview';
 import OfferAdjustPanel from './offer-adjust';
+import ChangesDialog from './changes-dialog';
+import BgRemover from './bg-remover';
+import PhotoImport from './photo-import';
 import MoldEditor from './mold-editor';
 import MoldProfiles, { MoldSelection } from './mold-profiles';
 import {
@@ -68,8 +74,13 @@ import {
   applyCatalogProduct,
   refreshCatalog,
   normalize,
+  splitProducts,
   parseList,
   parsePrice,
+  cleanAdjust,
+  fullAdjust,
+  priceStyleOf,
+  validityLine,
   pending,
   price,
   pages,
@@ -78,12 +89,14 @@ import {
   type Mold,
   type Offer,
   type Product,
+  type Asset,
   type Edition,
 } from '@/lib/encarte';
 import { exportEdition, type ExportDownload } from '@/lib/render';
 import { downloadBackup, type BackupDownload } from '@/lib/backup';
 import { sample } from '@/lib/sample';
 import { importedMold } from '@/lib/import';
+import { PROMO_MOLDS } from '@/lib/promo-molds';
 import { saleUnit } from '@/lib/encarte';
 type Data = {
   products: Product[];
@@ -124,9 +137,16 @@ export default function Studio() {
     [exportFile, setExportFile] = useState<ExportDownload | null>(null),
     [editingMold, setEditingMold] = useState<{ mold: Mold; edition: boolean } | null>(null),
     [adjusting, setAdjusting] = useState<number | null>(null),
+    [zoom, setZoom] = useState(1),
+    [fullscreen, setFullscreen] = useState(false),
+    [photoImport, setPhotoImport] = useState(false),
+    [fsZoom, setFsZoom] = useState(1),
+    [validityActive, setValidityActive] = useState(false),
     [theme, setTheme] = useState<Theme>('light'),
     [editingProduct, setEditingProduct] = useState<Product | 'new' | null>(null),
     [picker, setPicker] = useState<number | null>(null),
+    [changesFor, setChangesFor] = useState<Edition | null>(null),
+    [cutting, setCutting] = useState<Asset | null>(null),
     [query, setQuery] = useState(''),
     [warnings, setWarnings] = useState<string[]>([]),
     [format, setFormat] = useState<ExportFormat>('pdf'),
@@ -256,6 +276,33 @@ export default function Studio() {
   const allProducts = data?.products ?? emptyProducts;
   const products = useMemo(() => allProducts.filter((p) => !p.deletedAt), [allProducts]);
   const unresolved = edition?.offers.filter(pending).length || 0;
+  useEffect(() => {
+    if (!fullscreen) return;
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const key = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !(e.target instanceof HTMLInputElement)) setFullscreen(false);
+    };
+    window.addEventListener('keydown', key);
+    return () => {
+      document.body.style.overflow = previous;
+      window.removeEventListener('keydown', key);
+    };
+  }, [fullscreen]);
+  // Selecionar um produto na prévia leva a lista da esquerda direto ao card dele.
+  useEffect(() => {
+    if (adjusting === null || fullscreen) return;
+    const frame = requestAnimationFrame(() => {
+      const card = document.querySelector<HTMLElement>(`[data-offer-index="${adjusting}"]`);
+      const list = card?.closest<HTMLElement>('.offer-list');
+      if (!card || !list) return;
+      const c = card.getBoundingClientRect(),
+        l = list.getBoundingClientRect();
+      const top = list.scrollTop + (c.top - l.top) - (list.clientHeight - c.height) / 2;
+      list.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [adjusting, fullscreen, page]);
   const onWarnings = useCallback((w: string[]) => setWarnings(w), []);
   const canReview = Boolean(currentMold && text.trim() && validity.trim());
   const review = async (value = text) => {
@@ -495,6 +542,13 @@ export default function Studio() {
     );
     setDirty(true);
   }
+  /** Estilo do selo e tamanhos de selo e validade, direto na edição (valem só para este encarte). */
+  function patchStyle(patch: Partial<Mold['style']>) {
+    setEdition((e) =>
+      e ? { ...e, mold: { ...e.mold, style: { ...e.mold.style, ...patch } } } : e,
+    );
+    setDirty(true);
+  }
   function moveOffer(index: number, delta: number) {
     if (!edition) return;
     const offers = [...edition.offers];
@@ -580,7 +634,7 @@ export default function Studio() {
       setBusy(false);
     }
   }
-  async function importFolder(files: FileList | null, kind: 'products' | 'molds') {
+  async function importFolder(files: FileList | File[] | null, kind: 'products' | 'molds') {
     if (!files || !data) return;
     const selected = Array.from(files).filter((f) => /\.(png|jpe?g)$/i.test(f.name));
     await run(async () => {
@@ -616,6 +670,19 @@ export default function Studio() {
         count + ' ' + (kind === 'products' ? 'produtos importados.' : 'moldes importados.'),
       );
     });
+  }
+  /** Instala os moldes de promoção que já vêm no site, sem precisar escolher pasta. */
+  async function installPromos() {
+    const files: File[] = [];
+    for (const slug of Object.keys(PROMO_MOLDS)) {
+      const r = await fetch('/promo/' + slug + '.jpg');
+      if (!r.ok) {
+        setError('Não consegui carregar o fundo ' + slug + '.');
+        return;
+      }
+      files.push(new File([await r.blob()], slug + '.jpg', { type: 'image/jpeg' }));
+    }
+    await importFolder(files, 'molds');
   }
   function chooseCatalog(id: string, p: Product) {
     setEdition((e) => (e ? { ...e, offers: applyCatalogProduct(e.offers, id, p) } : e));
@@ -723,7 +790,17 @@ export default function Studio() {
           .filter((a, i, all) => all.findIndex((b) => b.id === a.id) === i)
           .slice(0, 8)
       : structuredClone(product.assets);
+    const parts = splitProducts(o.description);
+    if (append && parts.length >= 3) {
+      setError('Máximo de 3 produtos por bloco.');
+      return;
+    }
+    const joined =
+      append && !parts.some((x) => normalize(x) === normalize(product.name))
+        ? [...parts, product.name].join(' / ')
+        : o.description;
     patchOffer(picker, {
+      ...(append ? { description: joined } : {}),
       assets,
       unit: append ? o.unit : product.unit,
       productId: append ? undefined : product.id,
@@ -794,6 +871,114 @@ export default function Studio() {
     archived: products.filter((p) => p.archived).length,
     trash: allProducts.filter((p) => p.deletedAt).length,
   };
+  const renderStage = (z: number, setZ: (n: number) => void, min = 1) =>
+    currentMold ? (
+      <div className="preview-stage">
+        <CanvasPreview
+          mold={currentMold}
+          offers={currentOffers}
+          validity={validity}
+          onWarnings={onWarnings}
+          activeOffer={activeLocal}
+          onOfferSelect={
+            layoutStage
+              ? (local) => {
+                  setValidityActive(false);
+                  setAdjusting((now) =>
+                    local === null || now === pageStart + local ? null : pageStart + local,
+                  );
+                }
+              : undefined
+          }
+          zoom={z}
+          minZoom={min}
+          onZoom={setZ}
+          validityActive={validityActive && layoutStage}
+          onValiditySelect={
+            layoutStage
+              ? (on) => {
+                  setValidityActive(on);
+                  if (on) setAdjusting(null);
+                }
+              : undefined
+          }
+          onValidityChange={(v) => {
+            setEdition((e) =>
+              e
+                ? {
+                    ...e,
+                    mold: {
+                      ...e.mold,
+                      validity: { x: v.x, y: v.y, w: v.w, h: v.h },
+                      style: {
+                        ...e.mold.style,
+                        validitySize: Math.round(v.size),
+                      },
+                    },
+                  }
+                : e,
+            );
+            setDirty(true);
+          }}
+          onAdjust={(local, patch) =>
+            patchOffer(pageStart + local, {
+              adjust: cleanAdjust(fullAdjust({ adjust: patch })),
+            })
+          }
+        />
+        {layoutStage && validityActive && edition && (
+          <div className="adjust-overlay bottom validity-edit">
+            <div className="offer-adjust-head">
+              <strong>Texto da validade</strong>
+              <Button variant="ghost" size="sm" onClick={() => setValidityActive(false)}>
+                Fechar
+              </Button>
+            </div>
+            <div className="validity-fields">
+              <Input
+                aria-label="Texto da validade"
+                value={validityLine(edition.mold.style, validity)}
+                placeholder="Escreva o que quiser aqui"
+                onChange={(e) => patchStyle({ validityText: e.target.value })}
+              />
+              <input
+                type="color"
+                aria-label="Cor do texto da validade"
+                value={edition.mold.style.validityColor}
+                onChange={(e) => patchStyle({ validityColor: e.target.value })}
+              />
+            </div>
+            <div className="offer-adjust-foot">
+              <span className="small">Arraste para mover; puxe os cantos para aumentar.</span>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={edition.mold.style.validityText === undefined}
+                onClick={() => patchStyle({ validityText: undefined })}
+              >
+                Usar data da edição
+              </Button>
+            </div>
+          </div>
+        )}
+        {layoutStage && adjustingOffer && (
+          <div
+            className={
+              'adjust-overlay ' +
+              ((currentMold?.slots[activeLocal ?? 0]?.y ?? 0) > 0.45 ? 'top' : 'bottom')
+            }
+          >
+            <OfferAdjustPanel
+              offer={adjustingOffer}
+              number={(adjusting ?? 0) + 1}
+              onChange={(adjust) => patchOffer(adjusting ?? 0, { adjust })}
+              onClose={() => setAdjusting(null)}
+            />
+          </div>
+        )}
+      </div>
+    ) : null;
+
   return (
     <div className="studio">
       <header>
@@ -1113,7 +1298,12 @@ export default function Studio() {
                                   <article
                                     key={o.id}
                                     id={'offer-' + o.id}
-                                    className={'offer-card ' + (pending(o) ? 'pending' : '')}
+                                    data-offer-index={index}
+                                    className={
+                                      'offer-card ' +
+                                      (pending(o) ? 'pending ' : '') +
+                                      (adjusting === index ? 'selected' : '')
+                                    }
                                   >
                                     <div className="offer-head">
                                       <span className="number">{index + 1}</span>
@@ -1177,6 +1367,11 @@ export default function Studio() {
                                             }
                                           />
                                         </label>
+                                        <TextField
+                                          label="Símbolo"
+                                          value={o.currency ?? 'R$'}
+                                          onChange={(currency) => patchOffer(index, { currency })}
+                                        />
                                         <TextField
                                           label="Unidade"
                                           value={o.unit}
@@ -1294,6 +1489,53 @@ export default function Studio() {
                             {edition && (
                               <Button
                                 size="sm"
+                                variant="outline"
+                                aria-label="Editar em tela cheia"
+                                onClick={() => {
+                                  setFsZoom(1);
+                                  setFullscreen(true);
+                                }}
+                              >
+                                <Maximize2 /> Tela cheia
+                              </Button>
+                            )}
+                            {edition && (
+                              <span className="zoom-bar" role="group" aria-label="Zoom da prévia">
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  aria-label="Diminuir zoom"
+                                  disabled={zoom <= 1}
+                                  onClick={() =>
+                                    setZoom((z) => Math.max(1, Math.round((z - 0.25) * 100) / 100))
+                                  }
+                                >
+                                  −
+                                </Button>
+                                <button
+                                  type="button"
+                                  className="zoom-value"
+                                  aria-label="Voltar ao zoom ajustado"
+                                  onClick={() => setZoom(1)}
+                                >
+                                  {Math.round(zoom * 100)}%
+                                </button>
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  aria-label="Aumentar zoom"
+                                  disabled={zoom >= 3}
+                                  onClick={() =>
+                                    setZoom((z) => Math.min(3, Math.round((z + 0.25) * 100) / 100))
+                                  }
+                                >
+                                  +
+                                </Button>
+                              </span>
+                            )}
+                            {edition && (
+                              <Button
+                                size="sm"
                                 onClick={() => {
                                   setAdjusting(null);
                                   setEditingMold({ mold: edition.mold, edition: true });
@@ -1304,20 +1546,54 @@ export default function Studio() {
                             )}
                           </div>
                         </div>
-                        {layoutStage &&
-                          (adjustingOffer ? (
-                            <OfferAdjustPanel
-                              offer={adjustingOffer}
-                              number={(adjusting ?? 0) + 1}
-                              onChange={(adjust) => patchOffer(adjusting ?? 0, { adjust })}
-                              onClose={() => setAdjusting(null)}
-                            />
-                          ) : (
-                            <p className="small hint">
-                              Clique num produto da prévia para ajustar o tamanho da foto, do nome e
-                              do preço.
-                            </p>
-                          ))}
+                        {layoutStage && !adjustingOffer && !validityActive && (
+                          <p className="small hint">
+                            Clique num produto, ou na validade, para editar. Clique duas vezes no
+                            selo para mexer em R$, número, centavos e unidade. Ctrl + roda do mouse
+                            dá zoom.
+                          </p>
+                        )}
+                        {edition && (
+                          <details className="preview-style-box">
+                            <summary>Estilo do selo e da validade</summary>
+                            <div className="preview-style">
+                              <Choice
+                                label="Estilo do selo de preço"
+                                value={priceStyleOf(edition.mold.style)}
+                                onChange={(v) =>
+                                  patchStyle({
+                                    priceStyle: v === 'grande' || v === 'caixa' ? v : 'compacto',
+                                  })
+                                }
+                                options={[
+                                  { value: 'grande', label: 'Grande (número em destaque)' },
+                                  { value: 'compacto', label: 'Compacto (Fim de Semana)' },
+                                  { value: 'caixa', label: 'Caixa do molde (promoções)' },
+                                ]}
+                              />
+                              <TextField
+                                label="Tamanho do selo (%)"
+                                type="number"
+                                value={String(edition.mold.style.priceSize ?? 100)}
+                                onChange={(v) =>
+                                  patchStyle({
+                                    priceSize: Math.max(40, Math.min(200, Number(v) || 100)),
+                                  })
+                                }
+                              />
+                              <TextField
+                                label="Tamanho da validade (%)"
+                                type="number"
+                                value={String(edition.mold.style.validitySize ?? 100)}
+                                onChange={(v) =>
+                                  patchStyle({
+                                    validitySize: Math.max(50, Math.min(400, Number(v) || 100)),
+                                  })
+                                }
+                              />
+                            </div>
+                          </details>
+                        )}
                         {!edition && (
                           <MoldSelection
                             molds={data?.molds || []}
@@ -1343,22 +1619,115 @@ export default function Studio() {
                           />
                         )}{' '}
                         {currentMold ? (
-                          <CanvasPreview
-                            mold={currentMold}
-                            offers={currentOffers}
-                            validity={validity}
-                            onWarnings={onWarnings}
-                            activeOffer={activeLocal}
-                            onOfferSelect={
-                              layoutStage ? (local) => setAdjusting(pageStart + local) : undefined
-                            }
-                          />
+                          fullscreen ? (
+                            <div className="empty-state">
+                              Editando em tela cheia.
+                              <Button onClick={() => setFullscreen(false)}>Voltar</Button>
+                            </div>
+                          ) : (
+                            renderStage(zoom, setZoom)
+                          )
                         ) : (
                           <div className="empty-state">
                             Cadastre um molde para começar.
                             <Button onClick={() => setView('molds')}>Ir para Moldes</Button>
                           </div>
                         )}
+                        {fullscreen &&
+                          edition &&
+                          createPortal(
+                            <div
+                              className="fs-editor"
+                              role="dialog"
+                              aria-label="Edição em tela cheia"
+                            >
+                              <div className="fs-bar">
+                                <Button size="sm" onClick={() => setFullscreen(false)}>
+                                  <X /> Fechar
+                                </Button>
+                                <span className="fs-title">
+                                  {edition.name || 'Encarte'}
+                                  {dirty ? ' •' : ''}
+                                </span>
+                                {chunks.length > 1 && (
+                                  <span className="zoom-bar" role="group" aria-label="Página">
+                                    <Button
+                                      size="sm"
+                                      variant="outline"
+                                      aria-label="Página anterior"
+                                      disabled={page === 0}
+                                      onClick={() => {
+                                        setAdjusting(null);
+                                        setPage(page - 1);
+                                      }}
+                                    >
+                                      ‹
+                                    </Button>
+                                    <span className="zoom-value">
+                                      {page + 1}/{chunks.length}
+                                    </span>
+                                    <Button
+                                      size="sm"
+                                      variant="outline"
+                                      aria-label="Próxima página"
+                                      disabled={page >= chunks.length - 1}
+                                      onClick={() => {
+                                        setAdjusting(null);
+                                        setPage(page + 1);
+                                      }}
+                                    >
+                                      ›
+                                    </Button>
+                                  </span>
+                                )}
+                                <span className="zoom-bar" role="group" aria-label="Zoom">
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    aria-label="Diminuir zoom"
+                                    disabled={fsZoom <= 0.5}
+                                    onClick={() =>
+                                      setFsZoom((z) =>
+                                        Math.max(0.5, Math.round((z - 0.25) * 100) / 100),
+                                      )
+                                    }
+                                  >
+                                    −
+                                  </Button>
+                                  <button
+                                    type="button"
+                                    className="zoom-value"
+                                    aria-label="Voltar ao zoom ajustado"
+                                    onClick={() => setFsZoom(1)}
+                                  >
+                                    {Math.round(fsZoom * 100)}%
+                                  </button>
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    aria-label="Aumentar zoom"
+                                    disabled={fsZoom >= 3}
+                                    onClick={() =>
+                                      setFsZoom((z) =>
+                                        Math.min(3, Math.round((z + 0.25) * 100) / 100),
+                                      )
+                                    }
+                                  >
+                                    +
+                                  </Button>
+                                </span>
+                                <Button size="sm" disabled={busy} onClick={() => saveEdition()}>
+                                  <Save /> Salvar
+                                </Button>
+                              </div>
+                              <div className="fs-body">
+                                <div className="fs-stage">
+                                  {renderStage(fsZoom, setFsZoom, 0.5)}
+                                </div>
+                              </div>
+                            </div>,
+                            document.body,
+                          )}
                         {warnings.length > 0 && (
                           <details className="notice">
                             <summary>{warnings.length} observações de impressão</summary>
@@ -1482,6 +1851,9 @@ export default function Studio() {
                         }}
                       />
                     </label>
+                    <Button variant="outline" disabled={busy} onClick={() => void installPromos()}>
+                      Instalar moldes de promoção
+                    </Button>
                     <Button variant="outline" onClick={() => setView('new')}>
                       Voltar à montagem
                     </Button>
@@ -1522,6 +1894,7 @@ export default function Studio() {
                   revision={revision}
                   onStatusChange={setProductStatus}
                   onEdit={setEditingProduct}
+                  onPhotoImport={() => setPhotoImport(true)}
                   onNew={() => setEditingProduct('new')}
                   onArchive={(p) =>
                     void run(async () =>
@@ -1556,6 +1929,7 @@ export default function Studio() {
                     setView('new');
                     setDirty(false);
                   }}
+                  onUpdate={setChangesFor}
                   onDuplicate={(e) => {
                     setEdition({ ...structuredClone(e), id: uid(), version: 0 });
                     setName(e.name + ' — cópia');
@@ -1656,9 +2030,35 @@ export default function Studio() {
                   >
                     Remover
                   </Button>
+                  <Button variant="ghost" onClick={() => setCutting(a)}>
+                    Tirar fundo
+                  </Button>
                 </div>
               ))}
             </div>
+            {cutting && (
+              <BgRemover
+                asset={cutting}
+                onClose={() => setCutting(null)}
+                onDone={(fresh) => {
+                  const o = edition.offers[picker];
+                  patchOffer(picker, {
+                    assets: o.assets.map((x) => (x.id === cutting.id ? fresh : x)),
+                  });
+                  const prod = products.find((x) => x.id === o.productId);
+                  if (prod?.assets.some((x) => x.id === cutting.id))
+                    void save<Product>('products', {
+                      ...prod,
+                      assets: prod.assets.map((x) => (x.id === cutting.id ? fresh : x)),
+                    })
+                      .then(updateProduct)
+                      .catch(() =>
+                        setStatus('Foto trocada no encarte; o cadastro não foi atualizado.'),
+                      );
+                  setCutting(null);
+                }}
+              />
+            )}
             <Command shouldFilter={false}>
               <CommandInput
                 placeholder="Buscar em toda a biblioteca…"
@@ -1679,6 +2079,9 @@ export default function Studio() {
                     <img src={'/api/assets/' + p.assets[0]?.id} alt="" />
                     <span>
                       {p.name}
+                      {p.assets.some((a) => a.name.startsWith('v2-')) && (
+                        <b className="badge-v2"> 2.0</b>
+                      )}
                       <small>{p.pack}</small>
                     </span>
                     <Button
@@ -1688,7 +2091,10 @@ export default function Studio() {
                         pick(p, true);
                       }}
                     >
-                      Adicionar
+                      {splitProducts(edition.offers[picker].description).length >= 1 &&
+                      edition.offers[picker].assets.length
+                        ? `+ Produto ${Math.min(3, splitProducts(edition.offers[picker].description).length + 1)}`
+                        : 'Adicionar'}
                     </Button>
                   </CommandItem>
                 ))}
@@ -1699,6 +2105,31 @@ export default function Studio() {
             </Button>
           </DialogContent>
         </Dialog>
+      )}
+      {changesFor && data && (
+        <ChangesDialog
+          edition={changesFor}
+          products={products}
+          onClose={() => setChangesFor(null)}
+          onApply={(next, summary) => {
+            setEdition({ ...next, id: uid(), version: 0, deletedAt: undefined });
+            setName(changesFor.name + ' — atualizado');
+            setValidity(changesFor.validity);
+            setText(changesFor.original);
+            setPage(0);
+            setView('new');
+            setDirty(true);
+            setChangesFor(null);
+            setStatus(summary + ' Revise e salve.');
+          }}
+        />
+      )}
+      {photoImport && data && (
+        <PhotoImport
+          products={data.products}
+          onSaved={updateProduct}
+          onClose={() => setPhotoImport(false)}
+        />
       )}
     </div>
   );

@@ -1,7 +1,17 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
 import { compose, absolute } from '@/lib/render';
-import type { Mold, Offer, Box } from '@/lib/encarte';
+import {
+  fullAdjust,
+  PART_KEYS,
+  type Mold,
+  type Offer,
+  type Box,
+  type PartKey,
+} from '@/lib/encarte';
+
+type EditPart = 'photo' | 'name' | 'price' | PartKey;
+export type ValidityEdit = { x: number; y: number; w: number; h: number; size: number };
 export type Selection = {
   index: number;
   part: 'slot' | 'image' | 'description' | 'price' | 'validity';
@@ -17,6 +27,13 @@ export default function CanvasPreview({
   onWarnings,
   activeOffer,
   onOfferSelect,
+  onAdjust,
+  zoom = 1,
+  minZoom = 1,
+  onZoom,
+  validityActive = false,
+  onValiditySelect,
+  onValidityChange,
 }: {
   mold: Mold;
   offers?: Offer[];
@@ -29,23 +46,194 @@ export default function CanvasPreview({
   /** Posição (nesta página) do produto em destaque na montagem. */
   activeOffer?: number | null;
   /** Torna cada produto clicável na prévia da montagem. */
-  onOfferSelect?: (local: number) => void;
+  onOfferSelect?: (local: number | null) => void;
+  /** Edição direta do produto em destaque: mover e redimensionar foto, nome e selo. */
+  onAdjust?: (local: number, patch: ReturnType<typeof fullAdjust>) => void;
+  /** Ampliação só da prévia (1 = ajustada à largura). Ctrl + roda do mouse também amplia. */
+  zoom?: number;
+  /** Menor zoom permitido (tela cheia aceita menos que 1). */
+  minZoom?: number;
+  onZoom?: (zoom: number) => void;
+  /** A validade pode ser selecionada, movida e redimensionada na prévia. */
+  validityActive?: boolean;
+  onValiditySelect?: (on: boolean) => void;
+  onValidityChange?: (v: ValidityEdit) => void;
 }) {
   const host = useRef<HTMLDivElement>(null),
     wrapper = useRef<HTMLDivElement>(null);
   const [error, setError] = useState('');
-  const callbacks = useRef({ onSelect, onChange, onWarnings, onOfferSelect });
+  const callbacks = useRef({
+    onSelect,
+    onChange,
+    onWarnings,
+    onOfferSelect,
+    onAdjust,
+    onZoom,
+    onValiditySelect,
+    onValidityChange,
+  });
+  /** Parte em edição (foto, nome, selo ou peça do selo); persiste enquanto a cena é refeita. */
+  const part = useRef<EditPart>('photo');
+  const zoomRef = useRef(zoom);
+  /** Telas de toque: alças maiores para o dedo. */
+  const coarse = typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches;
+  const rescale = useRef<(() => void) | null>(null);
   useEffect(() => {
-    callbacks.current = { onSelect, onChange, onWarnings, onOfferSelect };
-  }, [onSelect, onChange, onWarnings, onOfferSelect]);
-  const clickable = Boolean(onOfferSelect);
+    zoomRef.current = zoom;
+    rescale.current?.();
+  }, [zoom]);
+  // Arrastar numa área vazia rola a arte (mouse e dedo); Espaço + arrastar também; pinça dá zoom.
+  const pan = useRef<{ x: number; y: number; left: number; top: number; el: HTMLElement } | null>(
+    null,
+  );
+  const panMoved = useRef(false);
+  const minZoomRef = useRef(minZoom);
+  useEffect(() => {
+    minZoomRef.current = minZoom;
+  }, [minZoom]);
+  const panApi = useRef<{ start: (x: number, y: number) => void }>({ start: () => {} });
+  useEffect(() => {
+    const scroller = (): HTMLElement | null => {
+      const w = wrapper.current;
+      if (!w) return null;
+      const fs = w.closest('.fs-body') as HTMLElement | null;
+      const el = fs ?? (w.classList.contains('zoomed') ? w : null);
+      return el && (el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1)
+        ? el
+        : null;
+    };
+    const start = (x: number, y: number) => {
+      const el = scroller();
+      panMoved.current = false;
+      pan.current = el ? { x, y, left: el.scrollLeft, top: el.scrollTop, el } : null;
+    };
+    panApi.current = { start };
+    const move = (x: number, y: number, ev: Event) => {
+      const p = pan.current;
+      if (!p) return;
+      const dx = x - p.x,
+        dy = y - p.y;
+      if (!panMoved.current && Math.hypot(dx, dy) < 6) return;
+      panMoved.current = true;
+      p.el.scrollLeft = p.left - dx;
+      p.el.scrollTop = p.top - dy;
+      if (ev.cancelable) ev.preventDefault();
+    };
+    const mouseMove = (e: MouseEvent) => move(e.clientX, e.clientY, e);
+    const touchMove = (e: TouchEvent) => {
+      if (e.touches.length === 1) move(e.touches[0].clientX, e.touches[0].clientY, e);
+    };
+    const end = () => {
+      pan.current = null;
+      document.querySelector('.space-pan .konvajs-content')?.classList.remove('grabbing');
+    };
+    // Espaço (fora de campos de texto) liga a mãozinha: o mouse arrasta a arte inteira.
+    let space = false;
+    const area = () =>
+      (wrapper.current?.closest('.fs-body') as HTMLElement | null) ?? wrapper.current;
+    const typing = (t: EventTarget | null) =>
+      t instanceof HTMLInputElement ||
+      t instanceof HTMLTextAreaElement ||
+      t instanceof HTMLSelectElement;
+    const keyDown = (e: KeyboardEvent) => {
+      if (e.code !== 'Space' || typing(e.target) || !wrapper.current?.closest('.fs-body')) return;
+      e.preventDefault();
+      if (!space) {
+        space = true;
+        area()?.classList.add('space-pan');
+      }
+    };
+    const keyUp = (e: KeyboardEvent) => {
+      if (e.code !== 'Space') return;
+      space = false;
+      area()?.classList.remove('space-pan');
+    };
+    const spaceDown = (e: MouseEvent) => {
+      if (space && e.button === 0) {
+        e.preventDefault();
+        start(e.clientX, e.clientY);
+      }
+    };
+    const host = area();
+    host?.addEventListener('mousedown', spaceDown);
+    window.addEventListener('mousemove', mouseMove);
+    window.addEventListener('touchmove', touchMove, { passive: false });
+    window.addEventListener('mouseup', end);
+    window.addEventListener('touchend', end);
+    window.addEventListener('touchcancel', end);
+    window.addEventListener('keydown', keyDown);
+    window.addEventListener('keyup', keyUp);
+    return () => {
+      host?.removeEventListener('mousedown', spaceDown);
+      host?.classList.remove('space-pan');
+      window.removeEventListener('mousemove', mouseMove);
+      window.removeEventListener('touchmove', touchMove);
+      window.removeEventListener('mouseup', end);
+      window.removeEventListener('touchend', end);
+      window.removeEventListener('touchcancel', end);
+      window.removeEventListener('keydown', keyDown);
+      window.removeEventListener('keyup', keyUp);
+    };
+  }, []);
+  // Ctrl (ou ⌘) + roda do mouse amplia só o encarte, sem ampliar a página.
+  useEffect(() => {
+    const el = wrapper.current;
+    if (!el) return;
+    const wheel = (e: WheelEvent) => {
+      if (!(e.ctrlKey || e.metaKey)) return;
+      e.preventDefault();
+      const next = Math.min(
+        3,
+        Math.max(minZoomRef.current, zoomRef.current * (e.deltaY < 0 ? 1.1 : 1 / 1.1)),
+      );
+      callbacks.current.onZoom?.(Math.round(next * 100) / 100);
+    };
+    el.addEventListener('wheel', wheel, { passive: false });
+    return () => el.removeEventListener('wheel', wheel);
+  }, []);
+  /** Cena visível: só sai da tela quando a próxima já está desenhada, para não piscar. */
+  const shown = useRef<(() => void) | null>(null);
+  useEffect(() => () => shown.current?.(), []);
+  useEffect(() => {
+    callbacks.current = {
+      onSelect,
+      onChange,
+      onWarnings,
+      onOfferSelect,
+      onAdjust,
+      onZoom,
+      onValiditySelect,
+      onValidityChange,
+    };
+  }, [
+    onSelect,
+    onChange,
+    onWarnings,
+    onOfferSelect,
+    onAdjust,
+    onZoom,
+    onValiditySelect,
+    onValidityChange,
+  ]);
+  const clickable = Boolean(onOfferSelect),
+    editsValidity = Boolean(onValidityChange);
   useEffect(() => {
     let disposed = false;
-    let destroy = () => {};
     const el = document.createElement('div');
+    el.style.display = 'none';
     host.current?.appendChild(el);
-    compose(el, mold, offers, validity)
+    // Mudanças em sequência (digitar, arrastar controles) viram uma só cena por quadro.
+    let frame = 0;
+    const start = new Promise<void>((resolve) => {
+      frame = requestAnimationFrame(() => resolve());
+    });
+    start
+      .then(() => (disposed ? null : compose(el, mold, offers, validity)))
       .then((scene) => {
+        if (!scene) {
+          el.remove();
+          return;
+        }
         if (disposed) {
           scene.stage.destroy();
           el.remove();
@@ -57,7 +245,7 @@ export default function CanvasPreview({
           H = mold.background.height;
         let lastWidth = 0;
         const scale = () => {
-          const width = wrapper.current?.clientWidth || 500;
+          const width = (wrapper.current?.clientWidth || 500) * zoomRef.current;
           if (Math.abs(width - lastWidth) < 0.5) return;
           lastWidth = width;
           const ratio = width / W;
@@ -74,6 +262,46 @@ export default function CanvasPreview({
           frame = requestAnimationFrame(scale);
         });
         if (wrapper.current) observer.observe(wrapper.current);
+        rescale.current = scale;
+        let buildEdit: () => void = () => {};
+        // Área vazia: arrastar rola a arte. Peças editáveis e alças continuam sendo arrastadas.
+        stage.on('mousedown touchstart', (e) => {
+          panMoved.current = false;
+          const t = e.target;
+          if (t !== stage && (t.draggable() || t.findAncestor('Transformer'))) return;
+          const ev = e.evt as MouseEvent | TouchEvent;
+          if ('touches' in ev && ev.touches.length > 1) return;
+          const pt = 'touches' in ev ? ev.touches[0] : ev;
+          panApi.current.start(pt.clientX, pt.clientY);
+        });
+        // Pinça com dois dedos amplia a arte (só na tela cheia; na página o navegador cuida).
+        const box = stage.container();
+        if (wrapper.current?.closest('.fs-editor')) {
+          const gap = (t: TouchList) =>
+            Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+          let pinch: { d: number; z: number } | null = null;
+          const touchStart = (e: TouchEvent) => {
+            if (e.touches.length === 2) {
+              pan.current = null;
+              pinch = { d: gap(e.touches), z: zoomRef.current };
+            }
+          };
+          const touchMove = (e: TouchEvent) => {
+            if (!pinch || e.touches.length !== 2) return;
+            e.preventDefault();
+            const z = Math.min(
+              3,
+              Math.max(minZoomRef.current, (pinch.z * gap(e.touches)) / pinch.d),
+            );
+            callbacks.current.onZoom?.(Math.round(z * 100) / 100);
+          };
+          const touchEnd = () => {
+            pinch = null;
+          };
+          box.addEventListener('touchstart', touchStart, { passive: true });
+          box.addEventListener('touchmove', touchMove, { passive: false });
+          box.addEventListener('touchend', touchEnd);
+        }
         scale();
         if (clickable && !selection) {
           const hits = new K.Layer();
@@ -99,11 +327,219 @@ export default function CanvasPreview({
               if (!active) r.stroke('transparent').strokeWidth(0);
               hits.batchDraw();
             });
-            r.on('click tap', () => callbacks.current.onOfferSelect?.(i));
+            r.on('click tap', () => {
+              if (panMoved.current) return;
+              // Dentro do selo, clicar no resto do bloco volta ao selo inteiro.
+              if (active && PART_KEYS.includes(part.current as PartKey)) {
+                part.current = 'price';
+                buildEdit();
+              } else callbacks.current.onOfferSelect?.(i);
+            });
             hits.add(r);
           });
           hits.draw();
         }
+        // Clicar fora de qualquer produto desmarca, como na Canva.
+        if (clickable && !selection)
+          stage.on('click tap', (e) => {
+            if (panMoved.current) return;
+            if (e.target === stage || e.target.getLayer() === scene.layer) {
+              callbacks.current.onOfferSelect?.(null);
+              callbacks.current.onValiditySelect?.(false);
+            }
+          });
+        // Validade: clicar seleciona; arrastar move; as alças mudam o tamanho do texto.
+        if (clickable && !selection && editsValidity) {
+          const vl = new K.Layer();
+          stage.add(vl);
+          // A seleção cobre só o texto; arrastar e redimensionar atualizam a caixa do molde.
+          const mb = {
+            x: mold.validity.x * W,
+            y: mold.validity.y * H,
+            w: mold.validity.w * W,
+            h: mold.validity.h * H,
+          };
+          const box = scene.validityBox ?? mb;
+          const r = new K.Rect({
+            x: box.x,
+            y: box.y,
+            width: box.w,
+            height: box.h,
+            stroke: validityActive ? '#2f4fd8' : 'transparent',
+            strokeWidth: 2,
+            dash: [8, 6],
+            fill: 'transparent',
+            draggable: validityActive,
+          });
+          r.on('mouseenter', () => {
+            stage.container().style.cursor = validityActive ? 'move' : 'pointer';
+            if (!validityActive) r.stroke('#2f4fd880');
+            vl.batchDraw();
+          });
+          r.on('mouseleave', () => {
+            stage.container().style.cursor = '';
+            if (!validityActive) r.stroke('transparent');
+            vl.batchDraw();
+          });
+          r.on('click tap', (e) => {
+            e.cancelBubble = true;
+            if (panMoved.current) return;
+            if (!validityActive) callbacks.current.onValiditySelect?.(true);
+          });
+          const size = (mold.style.validitySize ?? 100) / 100;
+          r.on('dragend', () =>
+            callbacks.current.onValidityChange?.({
+              x: (mb.x + r.x() - box.x) / W,
+              y: (mb.y + r.y() - box.y) / H,
+              w: mb.w / W,
+              h: mb.h / H,
+              size: size * 100,
+            }),
+          );
+          r.on('transformend', () => {
+            const ratio = (r.width() * r.scaleX()) / box.w;
+            const w = mb.w * ratio,
+              h = mb.h * ratio;
+            const top = box.y + box.h / 2 - (box.h * ratio) / 2;
+            callbacks.current.onValidityChange?.({
+              x: (box.x + box.w / 2 - w / 2) / W,
+              y: (top + (mb.y - box.y) * ratio) / H,
+              w: w / W,
+              h: h / H,
+              size: Math.min(400, Math.max(50, size * ratio * 100)),
+            });
+          });
+          vl.add(r);
+          if (validityActive) {
+            vl.add(
+              new K.Transformer({
+                nodes: [r],
+                rotateEnabled: false,
+                flipEnabled: false,
+                keepRatio: true,
+                centeredScaling: true,
+                enabledAnchors: ['top-left', 'top-right', 'bottom-left', 'bottom-right'],
+                borderStroke: '#2f4fd8',
+                anchorStroke: '#2f4fd8',
+                anchorSize: coarse ? 22 : 9,
+                boundBoxFunc: (old, next) => (next.width < 40 || next.height < 10 ? old : next),
+              }),
+            );
+          }
+          vl.draw();
+        }
+        // Produto em destaque: foto, nome e selo se movem e mudam de tamanho; clique duplo no
+        // selo abre o selo por dentro (cifrão, número, centavos e unidade).
+        const active = activeOffer ?? -1;
+        let editLayer: InstanceType<typeof K.Layer> | null = null;
+        buildEdit = () => {
+          editLayer?.destroy();
+          editLayer = null;
+          if (!clickable || selection || active < 0 || !scene.boxes[active] || !offers[active])
+            return;
+          const info = scene.boxes[active],
+            current = fullAdjust(offers[active]);
+          const inside = PART_KEYS.includes(part.current as PartKey);
+          type Target = { key: EditPart; box: Box; drag: boolean };
+          const targets: Target[] = [];
+          if (inside && info.parts)
+            for (const k of PART_KEYS) targets.push({ key: k, box: info.parts[k], drag: true });
+          else {
+            if (info.photo) targets.push({ key: 'photo', box: info.photo, drag: true });
+            targets.push({ key: 'name', box: info.name, drag: true });
+            if (info.price) targets.push({ key: 'price', box: info.price, drag: true });
+          }
+          const layer = new K.Layer();
+          editLayer = layer;
+          stage.add(layer);
+          if (inside && info.price)
+            layer.add(
+              new K.Rect({
+                ...{ x: info.price.x, y: info.price.y },
+                width: info.price.w,
+                height: info.price.h,
+                stroke: '#2f4fd8',
+                strokeWidth: 2,
+                cornerRadius: info.price.h * 0.34,
+                listening: false,
+              }),
+            );
+          const transformer = new K.Transformer({
+            rotateEnabled: false,
+            flipEnabled: false,
+            keepRatio: true,
+            centeredScaling: true,
+            enabledAnchors: ['top-left', 'top-right', 'bottom-left', 'bottom-right'],
+            borderStroke: '#2f4fd8',
+            anchorStroke: '#2f4fd8',
+            anchorSize: coarse ? 22 : 9,
+            boundBoxFunc: (old, next) => (next.width < 14 || next.height < 10 ? old : next),
+          });
+          const rects = targets.map((t) => {
+            const r = new K.Rect({
+              x: t.box.x,
+              y: t.box.y,
+              width: t.box.w,
+              height: t.box.h,
+              stroke: '#2f4fd855',
+              strokeWidth: 2,
+              dash: [8, 6],
+              fill: 'transparent',
+              draggable: t.drag,
+            });
+            r.on('mousedown touchstart', () => {
+              part.current = t.key;
+              transformer.nodes([r]);
+              layer.batchDraw();
+            });
+            r.on('mouseenter', () => (stage.container().style.cursor = 'move'));
+            r.on('mouseleave', () => (stage.container().style.cursor = ''));
+            r.on('click tap', (e) => (e.cancelBubble = true));
+            if (t.key === 'price')
+              r.on('dblclick dbltap', () => {
+                part.current = 'num';
+                buildEdit();
+              });
+            const dx = () => r.x() - t.box.x,
+              dy = () => r.y() - t.box.y;
+            r.on('dragend', () => {
+              const next = structuredClone(current);
+              if (t.key === 'photo') {
+                next.imageX += dx() / info.area.w;
+                next.imageY += dy() / info.area.h;
+              } else if (t.key === 'name') {
+                next.nameX += dx() / info.area.w;
+                next.nameY += dy() / info.area.h;
+              } else if (t.key === 'price') {
+                next.priceX += dx() / info.area.w;
+                next.priceY += dy() / info.area.h;
+              } else if (info.price) {
+                next.parts[t.key].x += dx() / info.price.h;
+                next.parts[t.key].y += dy() / info.price.h;
+              }
+              callbacks.current.onAdjust?.(active, next);
+            });
+            r.on('transformend', () => {
+              const ratio = (r.width() * r.scaleX()) / t.box.w;
+              const next = structuredClone(current);
+              if (t.key === 'photo') next.image *= ratio;
+              else if (t.key === 'name') next.name *= ratio;
+              else if (t.key === 'price') next.price *= ratio;
+              else next.parts[t.key].s *= ratio;
+              callbacks.current.onAdjust?.(active, next);
+            });
+            layer.add(r);
+            return { key: t.key, r };
+          });
+          layer.add(transformer);
+          const first = rects.find((x) => x.key === part.current) || rects[0];
+          if (first) {
+            part.current = first.key;
+            transformer.nodes([first.r]);
+          }
+          layer.draw();
+        };
+        buildEdit();
         if (selection) {
           const outlines = new K.Layer();
           stage.add(outlines);
@@ -197,10 +633,67 @@ export default function CanvasPreview({
             };
             r.on('dragend transformend', change);
           }
+          // Cada parte do espaço (foto, nome, preço) e a validade também se escolhem direto na arte.
+          const pick = (
+            box: { x: number; y: number; w: number; h: number },
+            text: string,
+            next: Selection,
+          ) => {
+            const p = new K.Rect({
+              x: box.x,
+              y: box.y,
+              width: box.w,
+              height: box.h,
+              stroke: '#0089ff',
+              strokeWidth: 1.5,
+              dash: [6, 4],
+              fill: 'transparent',
+            });
+            p.on('mouseenter', () => (stage.container().style.cursor = 'pointer'));
+            p.on('mouseleave', () => (stage.container().style.cursor = 'default'));
+            p.on('click tap', () => callbacks.current.onSelect?.(next));
+            outlines.add(p);
+            outlines.add(
+              new K.Text({
+                x: box.x + 3,
+                y: box.y + 2,
+                text,
+                fontSize: Math.max(10, Math.min(16, box.h * 0.35)),
+                fill: '#0089ff',
+                listening: false,
+              }),
+            );
+          };
+          if (s) {
+            (
+              [
+                ['image', 'Foto'],
+                ['description', 'Nome'],
+                ['price', 'Preço'],
+              ] as const
+            ).forEach(([k, t]) => {
+              if (selection.part !== k)
+                pick(absolute(s, s[k], W, H), t, { index: selection.index, part: k });
+            });
+          }
+          if (selection.part !== 'validity')
+            pick(
+              {
+                x: mold.validity.x * W,
+                y: mold.validity.y * H,
+                w: mold.validity.w * W,
+                h: mold.validity.h * H,
+              },
+              'Validade',
+              { index: selection.index, part: 'validity' },
+            );
           outlines.draw();
         }
-        destroy = () => {
-          cancelAnimationFrame(frame);
+        // Troca a cena antiga pela nova no mesmo quadro.
+        el.style.display = '';
+        shown.current?.();
+        setError('');
+        shown.current = () => {
           observer.disconnect();
           stage.destroy();
           el.remove();
@@ -212,11 +705,23 @@ export default function CanvasPreview({
       });
     return () => {
       disposed = true;
-      destroy();
+      cancelAnimationFrame(frame);
+      if (el.style.display === 'none') el.remove();
     };
-  }, [mold, offers, validity, selection, selectedIds, clickable, activeOffer]);
+  }, [
+    mold,
+    offers,
+    validity,
+    selection,
+    selectedIds,
+    clickable,
+    activeOffer,
+    validityActive,
+    editsValidity,
+    coarse,
+  ]);
   return (
-    <div ref={wrapper} className="canvas-wrap">
+    <div ref={wrapper} className={'canvas-wrap' + (zoom > 1 ? ' zoomed' : '')}>
       {error && (
         <div role="alert" className="notice">
           {error}

@@ -35,6 +35,16 @@ export type Mold = {
     priceBg: string;
     priceText: string;
     validityColor: string;
+    /** Tamanho do selo de preço em % (100 = medida da arte da Canva). */
+    priceSize?: number;
+    /** 'grande': selo alto com o número quase do tamanho dele (modelo oficial de outras artes). */
+    priceStyle?: 'compacto' | 'grande' | 'caixa';
+    /** Cor de uma plaquinha atrás do nome (artes de promoção). */
+    nameBg?: string;
+    /** Tamanho do texto da validade em % (100 = padrão). */
+    validitySize?: number;
+    /** Texto livre da validade; vazio usa "OFERTAS VÁLIDAS" + a data da edição. */
+    validityText?: string;
   };
   archived?: boolean;
   version: number;
@@ -45,6 +55,8 @@ export type Offer = {
   description: string;
   cents: number | null;
   unit: string;
+  /** Símbolo da moeda; vazio usa R$. */
+  currency?: string;
   assets: Asset[];
   productId?: string;
   confirmed: boolean;
@@ -61,7 +73,17 @@ export type OfferAdjust = {
   imageY?: number;
   /** Quantas vezes a mesma foto aparece lado a lado (1 a 3). */
   copies?: number;
+  /** Posição do selo e do nome, em fração do bloco. */
+  priceX?: number;
+  priceY?: number;
+  nameX?: number;
+  nameY?: number;
+  /** Peças do selo (cifrão, número, centavos, unidade): deslocamento em alturas do selo e escala. */
+  parts?: Partial<Record<PartKey, PartAdjust>>;
 };
+export type PartKey = 'cur' | 'num' | 'dec' | 'unit';
+export type PartAdjust = { x?: number; y?: number; s?: number };
+export const PART_KEYS: PartKey[] = ['cur', 'num', 'dec', 'unit'];
 export const OFFSET_MAX = 0.5;
 export const COPIES_MAX = 3;
 export const ADJUST_MIN = 0.5;
@@ -165,11 +187,59 @@ export function adjustment(o: Pick<Offer, 'adjust'>) {
         : Math.min(COPIES_MAX, Math.max(1, Math.round(copies))),
   };
 }
+/** Posições e peças do selo, limitadas ao permitido. */
+export function layoutAdjust(o: Pick<Offer, 'adjust'>) {
+  const n = (v: number | undefined, lim: number) =>
+    v === undefined || !Number.isFinite(v) ? 0 : Math.min(lim, Math.max(-lim, v));
+  const parts = {} as Record<PartKey, { x: number; y: number; s: number }>;
+  for (const k of PART_KEYS) {
+    const a = o.adjust?.parts?.[k];
+    parts[k] = {
+      x: n(a?.x, 3),
+      y: n(a?.y, 3),
+      s:
+        a?.s === undefined || !Number.isFinite(a.s)
+          ? 1
+          : Math.min(PART_SCALE_MAX, Math.max(PART_SCALE_MIN, a.s)),
+    };
+  }
+  return {
+    priceX: n(o.adjust?.priceX, OFFSET_MAX),
+    priceY: n(o.adjust?.priceY, OFFSET_MAX),
+    nameX: n(o.adjust?.nameX, OFFSET_MAX),
+    nameY: n(o.adjust?.nameY, OFFSET_MAX),
+    parts,
+  };
+}
+export const PART_SCALE_MIN = 0.4;
+export const PART_SCALE_MAX = 2.5;
+/** Tudo o que se ajusta num produto, já normalizado. */
+export function fullAdjust(o: Pick<Offer, 'adjust'>) {
+  return { ...adjustment(o), ...layoutAdjust(o) };
+}
 /** Ajuste igual ao padrão do molde não precisa ser guardado. */
-export function cleanAdjust(a: ReturnType<typeof adjustment>): OfferAdjust | undefined {
+export function cleanAdjust(a: ReturnType<typeof fullAdjust>): OfferAdjust | undefined {
+  const parts: NonNullable<OfferAdjust['parts']> = {};
+  for (const k of PART_KEYS) {
+    const v = a.parts[k];
+    if (v.x || v.y || v.s !== 1) parts[k] = v;
+  }
   const neutral =
-    a.image === 1 && a.name === 1 && a.price === 1 && !a.imageX && !a.imageY && a.copies === 1;
-  return neutral ? undefined : a;
+    a.image === 1 &&
+    a.name === 1 &&
+    a.price === 1 &&
+    !a.imageX &&
+    !a.imageY &&
+    a.copies === 1 &&
+    !a.priceX &&
+    !a.priceY &&
+    !a.nameX &&
+    !a.nameY &&
+    !Object.keys(parts).length;
+  if (neutral) return undefined;
+  const rest: Record<string, unknown> = { ...a };
+  delete rest.parts;
+  return (Object.keys(parts).length ? { ...rest, parts } : rest) as OfferAdjust;
 }
 /**
  * Aumenta ou reduz uma caixa a partir do centro, sem sair dos limites (o espaço do produto).
@@ -249,8 +319,26 @@ function indexed(p: Product) {
   }
   return entry;
 }
+/** "Produto 1 / Produto 2" (barra com espaços) vira até 3 produtos no mesmo bloco. */
+export function splitProducts(description: string) {
+  return description
+    .split(/\s+\/\s+/)
+    .map((x) => x.trim())
+    .filter(Boolean)
+    .slice(0, 3);
+}
 export function suggest(offer: Offer, products: Product[]) {
-  const n = normalize(offer.description);
+  const parts = splitProducts(offer.description);
+  if (parts.length < 2) return suggestOne(offer.description, products);
+  const lists = parts.map((x) => suggestOne(x, products));
+  const out: ReturnType<typeof suggestOne> = [];
+  for (let i = 0; out.length < 8 && i < 8; i++)
+    for (const l of lists)
+      if (l[i] && !out.some((x) => x.product.id === l[i].product.id)) out.push(l[i]);
+  return out.slice(0, 8);
+}
+function suggestOne(description: string, products: Product[]) {
+  const n = normalize(description);
   const target = canonical(n);
   const words = new Set(n.split(' '));
   return products
@@ -272,6 +360,21 @@ export function suggest(offer: Offer, products: Product[]) {
 }
 export function associate(offers: Offer[], products: Product[]) {
   return offers.map((o) => {
+    const parts = splitProducts(o.description);
+    if (parts.length > 1) {
+      const found = parts.map((x) => {
+        const ex = suggestOne(x, products).filter((y) => y.exact);
+        return ex.length === 1 && ex[0].product.assets.length ? ex[0].product : null;
+      });
+      if (found.every(Boolean)) {
+        const assets = found
+          .flatMap((p) => structuredClone(p!.assets))
+          .filter((a, i, all) => all.findIndex((b) => b.id === a.id) === i)
+          .slice(0, 8);
+        return { ...o, assets, unit: found[0]!.unit, confirmed: true };
+      }
+      return o;
+    }
     const s = suggest(o, products);
     const exact = s.filter((x) => x.exact);
     if (exact.length === 1 && exact[0].product.assets.length) {
@@ -405,4 +508,126 @@ export function moldProblems(m: Mold) {
     }
   });
   return errors;
+}
+
+/** Estilo do selo: moldes em Poppins seguem a arte compacta; os demais, o selo grande. */
+export function priceStyleOf(style: Mold['style']): 'compacto' | 'grande' | 'caixa' {
+  return style.priceStyle ?? (style.font === 'Poppins' ? 'compacto' : 'grande');
+}
+
+/** Texto da faixa de validade: o digitado livremente ou o padrão com a data da edição. */
+export function validityLine(style: Mold['style'], validity: string) {
+  if (style.validityText !== undefined)
+    return style.validityText.replaceAll('{data}', validity.trim().toUpperCase()).trim();
+  return validity.trim() ? 'OFERTAS VÁLIDAS ' + validity.toUpperCase() : '';
+}
+
+export type Change = {
+  id: string;
+  kind: 'preco' | 'remover' | 'incluir' | 'igual' | 'duvida';
+  line: string;
+  /** Posição da oferta atual afetada (preço, remover). */
+  index?: number;
+  from?: number | null;
+  offer?: Offer;
+  note?: string;
+};
+const removeWords =
+  /^(?:(?:favor\s+)?(?:tirar|tire|retirar|retire|remover|remova|excluir|exclua|cortar|corte|sai|saiu|saem|saia|fora)\b[:\s-]*|-\s+|[–—]\s+)/i;
+const removeTail = /\s*[-–—(]?\s*\b(?:sai|saiu|fora|retirar|tirar)\b\)?\s*$/i;
+const addWords =
+  /^(?:(?:incluir|inclui|incluam|inclua|entra|entrou|entram|novo|nova|adicionar|adiciona|add)\b[:\s-]*|\+\s*)/i;
+const noiseHeader =
+  /:\s*$|^(?:altera[çc][õo]es|mudan[çc]as|segue|ol[áa]|oi|bom dia|boa tarde|boa noite|obrigad)/i;
+function overlapScore(a: string, b: string) {
+  const x = normalize(a).split(' ').filter(Boolean);
+  const y = new Set(normalize(b).split(' ').filter(Boolean));
+  if (!x.length || !y.size) return 0;
+  return x.filter((w) => y.has(w)).length / Math.max(x.length, y.size);
+}
+/** Procura a oferta atual que mais se parece com o nome informado (só devolve se for clara). */
+function findOffer(name: string, offers: Offer[]) {
+  const scored = offers
+    .map((o, index) => {
+      const qa = quantities(name),
+        qb = quantities(o.description);
+      const clash = qa && qb && qa !== qb;
+      const canon = canonical(name) === canonical(o.description);
+      return { index, score: canon ? 2 : clash ? 0 : overlapScore(name, o.description) };
+    })
+    .filter((x) => x.score >= 0.5)
+    .sort((a, b) => b.score - a.score);
+  if (!scored.length) return null;
+  if (scored[1] && scored[1].score >= scored[0].score - 0.1 && scored[0].score < 2) return null;
+  return scored[0].index;
+}
+/**
+ * Entende uma lista parcial do cliente sobre um encarte já montado:
+ * "Coca 2L 8,99" (preço novo), "Tirar Fanta" / "Fanta sai" (retirada) e
+ * "Incluir Guaraná 2L 7,49" ou qualquer produto novo com preço (inclusão).
+ */
+export function parseChanges(text: string, offers: Offer[], products: Product[]): Change[] {
+  const out: Change[] = [];
+  const removed = new Set<number>();
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw
+      .trim()
+      .replace(/^\d+[.)]\s*/, '')
+      .replace(/[*`]/g, '')
+      .trim();
+    if (!line || line.startsWith('```') || /^🛒/.test(line)) continue;
+    const id = uid();
+    if (removeWords.test(line) || (removeTail.test(line) && !linePrice.test(line))) {
+      const name = line.replace(removeWords, '').replace(removeTail, '').trim();
+      const index = findOffer(name.replace(linePrice, '').trim() || name, offers);
+      if (index === null || removed.has(index))
+        out.push({
+          id,
+          kind: 'duvida',
+          line,
+          note: 'Não achei este produto no encarte para tirar.',
+        });
+      else {
+        removed.add(index);
+        out.push({ id, kind: 'remover', line, index });
+      }
+      continue;
+    }
+    const adding = addWords.test(line);
+    const [parsed] = parseList(line.replace(addWords, ''));
+    if (!parsed || !parsed.description) continue;
+    if (parsed.cents === null) {
+      if (noiseHeader.test(line)) continue;
+      out.push({ id, kind: 'duvida', line, note: 'Sem preço. Confira esta linha.' });
+      continue;
+    }
+    const index = adding ? null : findOffer(parsed.description, offers);
+    if (index !== null) {
+      const same = offers[index].cents === parsed.cents;
+      out.push({
+        id,
+        kind: same ? 'igual' : 'preco',
+        line,
+        index,
+        from: offers[index].cents,
+        offer: parsed,
+      });
+    } else out.push({ id, kind: 'incluir', line, offer: associate([parsed], products)[0] });
+  }
+  return out;
+}
+/** Aplica as mudanças aceitas: preço novo, retiradas e inclusões no fim da lista. */
+export function applyChanges(offers: Offer[], changes: Change[]): Offer[] {
+  const next = offers.map((o) => structuredClone(o));
+  const drop = new Set<number>();
+  const add: Offer[] = [];
+  for (const c of changes) {
+    if (c.kind === 'preco' && c.index !== undefined && c.offer) {
+      next[c.index].cents = c.offer.cents;
+      next[c.index].unit = c.offer.unit;
+      if (c.offer.original) next[c.index].original = c.offer.original;
+    } else if (c.kind === 'remover' && c.index !== undefined) drop.add(c.index);
+    else if (c.kind === 'incluir' && c.offer) add.push(c.offer);
+  }
+  return [...next.filter((_, i) => !drop.has(i)), ...add];
 }
