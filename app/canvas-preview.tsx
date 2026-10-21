@@ -254,7 +254,13 @@ export default function CanvasPreview({
           stage.scale({ x: ratio, y: ratio });
           stage.draw();
         };
-        const observer = new ResizeObserver(scale);
+        // Redimensiona no próximo quadro: mudar a altura do canvas pode alterar a largura do
+        // contêiner (barra de rolagem) e disparar o observador em laço.
+        let frame = 0;
+        const observer = new ResizeObserver(() => {
+          cancelAnimationFrame(frame);
+          frame = requestAnimationFrame(scale);
+        });
         if (wrapper.current) observer.observe(wrapper.current);
         rescale.current = scale;
         let buildEdit: () => void = () => {};

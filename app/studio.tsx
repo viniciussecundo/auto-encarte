@@ -1,5 +1,5 @@
 'use client';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -54,7 +54,14 @@ import BgRemover from './bg-remover';
 import PhotoImport from './photo-import';
 import MoldEditor from './mold-editor';
 import MoldProfiles, { MoldSelection } from './mold-profiles';
-import { profileDay, profileMolds, createVariant } from '@/lib/mold-profiles';
+import {
+  profileDay,
+  profileMolds,
+  createVariant,
+  dayLabel,
+  todayDay,
+  bestCapacity,
+} from '@/lib/mold-profiles';
 import ProductEditor from './product-editor';
 import ProductLibrary from './product-library';
 import HistoryView from './history-view';
@@ -85,8 +92,8 @@ import {
   type Asset,
   type Edition,
 } from '@/lib/encarte';
-import { exportEdition } from '@/lib/render';
-import { downloadBackup } from '@/lib/backup';
+import { exportEdition, type ExportDownload } from '@/lib/render';
+import { downloadBackup, type BackupDownload } from '@/lib/backup';
 import { sample } from '@/lib/sample';
 import { importedMold } from '@/lib/import';
 import { PROMO_MOLDS } from '@/lib/promo-molds';
@@ -99,9 +106,15 @@ type Data = {
   user: { email: string; name: string };
 };
 const emptyOffers: Offer[] = [];
+const emptyProducts: Product[] = [];
+type ExportFormat = 'png' | 'jpg' | 'pdf';
+const formats: ExportFormat[] = ['pdf', 'png', 'jpg'];
+const formatKey = 'auto-encarte:formato';
 export default function Studio() {
-  const [moldDay, setMoldDay] = useState('Sábado'),
+  const [moldDay, setMoldDay] = useState(todayDay),
     [capacity, setCapacity] = useState('24'),
+    [capacityTouched, setCapacityTouched] = useState(false),
+    [previousValidity, setPreviousValidity] = useState(''),
     [profile, setProfile] = useState('Segunda-feira');
   const [productStatus, setProductStatus] = useState('pending');
   const [productOrigin, setProductOrigin] = useState<string | null>(null);
@@ -120,6 +133,8 @@ export default function Studio() {
     [page, setPage] = useState(0),
     [busy, setBusy] = useState(false),
     [dirty, setDirty] = useState(false),
+    [backupFile, setBackupFile] = useState<BackupDownload | null>(null),
+    [exportFile, setExportFile] = useState<ExportDownload | null>(null),
     [editingMold, setEditingMold] = useState<{ mold: Mold; edition: boolean } | null>(null),
     [adjusting, setAdjusting] = useState<number | null>(null),
     [zoom, setZoom] = useState(1),
@@ -134,6 +149,7 @@ export default function Studio() {
     [cutting, setCutting] = useState<Asset | null>(null),
     [query, setQuery] = useState(''),
     [warnings, setWarnings] = useState<string[]>([]),
+    [format, setFormat] = useState<ExportFormat>('pdf'),
     [conflict, setConflict] = useState(false),
     [revision, setRevision] = useState(0),
     [recovered, setRecovered] = useState(false);
@@ -152,6 +168,18 @@ export default function Studio() {
     }
   }, []);
   useEffect(() => setTheme(savedTheme()), []);
+  useEffect(
+    () => () => {
+      if (backupFile?.url) URL.revokeObjectURL(backupFile.url);
+    },
+    [backupFile],
+  );
+  useEffect(
+    () => () => {
+      if (exportFile?.url) URL.revokeObjectURL(exportFile.url);
+    },
+    [exportFile],
+  );
   useEffect(() => {
     let active = true;
     request<Data>('/api/data')
@@ -192,19 +220,26 @@ export default function Studio() {
         setValidity(draft.validity || '');
         setMoldDay(draft.moldDay || 'Sábado');
         setCapacity(draft.capacity || '24');
+        setCapacityTouched(true);
         setMoldId(draft.moldId || '');
         setDirty(true);
         setRecovered(true);
       }
     } catch {}
   }, []);
+  const listCount = useMemo(() => (text.trim() ? parseList(text).length : 0), [text]);
+  // Sem escolha manual, a quantidade de espaços segue o tamanho da lista.
+  const autoCapacity = capacityTouched
+    ? undefined
+    : bestCapacity(data?.molds || [], moldDay, listCount)?.cap;
+  const effectiveCapacity = autoCapacity ? String(autoCapacity) : capacity;
   useEffect(() => {
     if (edition || !dirty) return;
     localStorage.setItem(
       'auto-encarte-draft-v1',
-      JSON.stringify({ text, name, validity, moldDay, capacity, moldId }),
+      JSON.stringify({ text, name, validity, moldDay, capacity: effectiveCapacity, moldId }),
     );
-  }, [edition, dirty, text, name, validity, moldDay, capacity, moldId]);
+  }, [edition, dirty, text, name, validity, moldDay, effectiveCapacity, moldId]);
   useEffect(() => {
     if (!dirty) return;
     const f = (e: BeforeUnloadEvent) => {
@@ -219,7 +254,7 @@ export default function Studio() {
     const timer = setTimeout(() => setStatus(''), 4500);
     return () => clearTimeout(timer);
   }, [status]);
-  const availableMolds = profileMolds(data?.molds || [], moldDay, capacity);
+  const availableMolds = profileMolds(data?.molds || [], moldDay, effectiveCapacity);
   const selectedMold = availableMolds.find((m) => m.id === moldId) || availableMolds[0];
   const currentMold = edition?.mold || selectedMold;
   const chunks = useMemo(
@@ -238,8 +273,8 @@ export default function Studio() {
       ? edition?.offers[adjusting]
       : undefined;
   const activeLocal = adjustingOffer ? (adjusting ?? 0) - pageStart : null;
-  const allProducts = data?.products || [];
-  const products = allProducts.filter((p) => !p.deletedAt);
+  const allProducts = data?.products ?? emptyProducts;
+  const products = useMemo(() => allProducts.filter((p) => !p.deletedAt), [allProducts]);
   const unresolved = edition?.offers.filter(pending).length || 0;
   useEffect(() => {
     if (!fullscreen) return;
@@ -269,9 +304,11 @@ export default function Studio() {
     return () => cancelAnimationFrame(frame);
   }, [adjusting, fullscreen, page]);
   const onWarnings = useCallback((w: string[]) => setWarnings(w), []);
+  const canReview = Boolean(currentMold && text.trim() && validity.trim());
   const review = async (value = text) => {
     if (!currentMold) throw Error('Cadastre ou escolha um molde.');
     if (!value.trim()) throw Error('Cole a lista de ofertas.');
+    if (!validity.trim()) throw Error('Informe a validade das ofertas.');
     const offers = associate(parseList(value), products);
     if (offers.length > 500) throw Error('Use até 500 ofertas por edição.');
     const draft: Edition = {
@@ -524,6 +561,67 @@ export default function Studio() {
     else if (adjusting === j) setAdjusting(index);
     setDirty(true);
   }
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(formatKey);
+      if (formats.includes(saved as ExportFormat)) setFormat(saved as ExportFormat);
+    } catch {}
+  }, []);
+  function chooseFormat(f: ExportFormat) {
+    setFormat(f);
+    try {
+      localStorage.setItem(formatKey, f);
+    } catch {}
+  }
+  function exportNow() {
+    if (!edition || busy || !edition.offers.length) return;
+    if (exportFile?.url) URL.revokeObjectURL(exportFile.url);
+    setExportFile(null);
+    void run(async () => {
+      const result = await exportEdition(
+        edition.mold,
+        edition.offers,
+        validity,
+        format,
+        (name || edition.name).replace(/[^\p{L}\p{N} _-]/gu, '').slice(0, 100) || 'encarte',
+      );
+      setWarnings(result.warnings);
+      setExportFile(result);
+      setStatus(`Exportação pronta: ${result.filename}`);
+    });
+  }
+  function showPending() {
+    if (!edition) return;
+    const index = edition.offers.findIndex(pending);
+    if (index < 0) return;
+    setPage(Math.floor(index / (edition.mold.slots.length || 1)));
+    setTimeout(() =>
+      document
+        .getElementById('offer-' + edition.offers[index].id)
+        ?.scrollIntoView({ block: 'center', behavior: 'smooth' }),
+    );
+  }
+  const shortcuts = useRef<(e: KeyboardEvent) => void>(() => {});
+  const onShortcut = (e: KeyboardEvent) => {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey || !edition || view !== 'new') return;
+    if (document.querySelector('[role="dialog"]')) return;
+    const key = e.key.toLowerCase();
+    if (key === 's') {
+      e.preventDefault();
+      if (!busy) void saveEdition();
+    } else if (key === 'e' && edition.stage !== 'catalog') {
+      e.preventDefault();
+      exportNow();
+    }
+  };
+  useEffect(() => {
+    shortcuts.current = onShortcut;
+  });
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => shortcuts.current(e);
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
+  }, []);
   async function run(action: () => Promise<void>) {
     setBusy(true);
     setError('');
@@ -714,6 +812,9 @@ export default function Studio() {
     setEdition(null);
     setName('');
     setValidity('');
+    setPreviousValidity('');
+    setCapacityTouched(false);
+    setMoldDay(todayDay());
     setText('');
     setPage(0);
     setDirty(false);
@@ -749,7 +850,7 @@ export default function Studio() {
         <h1>Auto Encarte</h1>
         <p>
           {auth === 401
-            ? 'Entre com sua conta do ChatGPT para acessar os moldes e encartes do Mercado Padrão.'
+            ? 'Entre com sua conta do ChatGPT para acessar seus moldes e encartes.'
             : error}
         </p>
         <a
@@ -891,7 +992,11 @@ export default function Studio() {
             <span>por Turbine Tech</span>
           </div>
         </div>
-        <span className="market">MERCADO PADRÃO</span>
+        {view === 'new' && edition && (
+          <span className="market">
+            {name || edition.name} · {edition.mold.name}
+          </span>
+        )}
         <ThemeSwitch theme={theme} onChange={setTheme} />
         <span className="account-chip">{data?.user.email || 'Conectando…'}</span>
       </header>
@@ -913,6 +1018,8 @@ export default function Studio() {
                     <SidebarMenuButton
                       isActive={view === key}
                       onClick={() => {
+                        // Moldes abre no dia escolhido para a edição.
+                        if (key === 'molds' && view !== 'molds') setProfile(moldDay);
                         setView(String(key));
                         setEditingMold(null);
                       }}
@@ -925,55 +1032,6 @@ export default function Studio() {
               })}
             </SidebarMenu>
             <div className="aside-note">
-              <p className="aside-title">Biblioteca</p>
-              <button
-                onClick={() => {
-                  setView('library');
-                  setProductStatus('all');
-                }}
-              >
-                <span>Produtos</span>
-                <strong>{productCounts.all}</strong>
-              </button>
-              <button
-                onClick={() => {
-                  setView('library');
-                  setProductStatus('ready');
-                }}
-              >
-                <span>Com imagem</span>
-                <strong>{productCounts.ready}</strong>
-              </button>
-              <button
-                onClick={() => {
-                  setView('library');
-                  setProductStatus('pending');
-                }}
-              >
-                <span>Pendentes</span>
-                <strong>{productCounts.pending}</strong>
-              </button>
-              <button
-                onClick={() => {
-                  setView('library');
-                  setProductStatus('archived');
-                }}
-              >
-                <span>Arquivados</span>
-                <strong>{productCounts.archived}</strong>
-              </button>
-              <button
-                onClick={() => {
-                  setView('library');
-                  setProductStatus('trash');
-                }}
-              >
-                <span>Lixeira</span>
-                <strong>{productCounts.trash}</strong>
-              </button>
-              <div className="aside-meta">
-                <span>{data?.molds.length || 0} moldes</span>
-              </div>
               <Button variant="outline" disabled={loading || busy} onClick={() => void load()}>
                 Atualizar dados
               </Button>
@@ -982,16 +1040,25 @@ export default function Studio() {
                 disabled={loading || busy}
                 onClick={() =>
                   void run(async () => {
+                    if (backupFile?.url) URL.revokeObjectURL(backupFile.url);
+                    setBackupFile(null);
                     const r = await downloadBackup(setStatus);
+                    if (!r.saved) setBackupFile(r);
                     setStatus(
-                      `Backup baixado: ${r.produtos} produtos, ${r.moldes} moldes, ${r.edicoes} edições e ${r.imagensBaixadas} imagens` +
-                        (r.falhas.length ? ` (${r.falhas.length} com falha).` : '.'),
+                      r.saved
+                        ? `Backup salvo: ${r.produtos} produtos, ${r.moldes} moldes, ${r.edicoes} edições e ${r.imagensBaixadas} imagens${r.falhas.length ? ` (${r.falhas.length} com falha).` : '.'}`
+                        : `Backup preparado: ${r.produtos} produtos, ${r.moldes} moldes, ${r.edicoes} edições e ${r.imagensBaixadas} imagens${r.falhas.length ? ` (${r.falhas.length} com falha).` : '. Clique em “Salvar arquivo ZIP” para baixar.'}`,
                     );
                   })
                 }
               >
                 Baixar backup
               </Button>
+              {backupFile?.url && (
+                <a className="backup-download" href={backupFile.url} download={backupFile.filename}>
+                  <Download size={16} /> Salvar arquivo ZIP
+                </a>
+              )}
               <a href="/signout-with-chatgpt?return_to=/" target="_top">
                 Sair da conta
               </a>
@@ -1017,17 +1084,7 @@ export default function Studio() {
             <>
               <div className="page-title">
                 <div>
-                  <p className="eyebrow">{view === 'new' ? 'MONTAGEM' : 'ÁREA DE TRABALHO'}</p>
                   <h1>{title}</h1>
-                  <p>
-                    {view === 'new'
-                      ? 'Sua lista de ofertas, no molde certo.'
-                      : view === 'molds'
-                        ? 'Cadastre uma vez. Reutilize todos os dias.'
-                        : view === 'library'
-                          ? 'As imagens certas para cada oferta.'
-                          : 'Continue uma edição ou reutilize uma montagem anterior.'}
-                  </p>
                 </div>
                 <span className={'save-state ' + (dirty ? 'pending' : 'saved')}>
                   {busy ? 'Salvando…' : dirty ? 'Alterações pendentes' : 'Salvo'}
@@ -1080,26 +1137,32 @@ export default function Studio() {
                       <span>3</span> Montar e exportar
                     </b>
                   </div>
+                  {edition && (
+                    <div className="panel two-fields edition-bar">
+                      <TextField
+                        label="Nome da edição"
+                        value={name}
+                        onChange={(v) => {
+                          setName(v);
+                          setDirty(true);
+                        }}
+                      />
+                      <TextField
+                        label="Validade das ofertas"
+                        value={validity}
+                        placeholder="Ex.: 10 a 12/09"
+                        error={
+                          validity.trim() ? undefined : 'Obrigatória: sai impressa no encarte.'
+                        }
+                        onChange={(v) => {
+                          setValidity(v);
+                          setDirty(true);
+                        }}
+                      />
+                    </div>
+                  )}
                   {edition?.stage === 'catalog' ? (
                     <>
-                      <div className="panel two-fields">
-                        <TextField
-                          label="Nome da edição"
-                          value={name}
-                          onChange={(v) => {
-                            setName(v);
-                            setDirty(true);
-                          }}
-                        />
-                        <TextField
-                          label="Validade das ofertas"
-                          value={validity}
-                          onChange={(v) => {
-                            setValidity(v);
-                            setDirty(true);
-                          }}
-                        />
-                      </div>
                       <CatalogReview
                         offers={edition.offers}
                         products={products}
@@ -1120,26 +1183,40 @@ export default function Studio() {
                       />
                     </>
                   ) : (
-                    <div className="work-grid">
+                    <div className={'work-grid' + (edition ? ' layout-grid' : '')}>
                       <section className="panel">
-                        <div className="two-fields">
-                          <TextField
-                            label="Nome da edição"
-                            value={name}
-                            onChange={(v) => {
-                              setName(v);
-                              setDirty(true);
-                            }}
-                          />
-                          <TextField
-                            label="Validade das ofertas"
-                            value={validity}
-                            onChange={(v) => {
-                              setValidity(v);
-                              setDirty(true);
-                            }}
-                          />
-                        </div>
+                        {!edition && (
+                          <div className="two-fields">
+                            <TextField
+                              label="Nome da edição"
+                              value={name}
+                              onChange={(v) => {
+                                setName(v);
+                                setDirty(true);
+                              }}
+                            />
+                            <TextField
+                              label="Validade das ofertas"
+                              value={validity}
+                              placeholder={
+                                previousValidity
+                                  ? 'Anterior: ' + previousValidity
+                                  : 'Ex.: 10 a 12/09'
+                              }
+                              error={
+                                validity.trim()
+                                  ? undefined
+                                  : previousValidity
+                                    ? 'Informe a nova validade deste encarte.'
+                                    : 'Obrigatória: sai impressa no encarte.'
+                              }
+                              onChange={(v) => {
+                                setValidity(v);
+                                setDirty(true);
+                              }}
+                            />
+                          </div>
+                        )}
                         {!edition ? (
                           <>
                             <h2>Sua lista de ofertas</h2>
@@ -1153,23 +1230,36 @@ export default function Studio() {
                                 setDirty(true);
                                 setRecovered(false);
                               }}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && canReview) {
+                                  e.preventDefault();
+                                  void run(async () => {
+                                    await review();
+                                  });
+                                }
+                              }}
                               placeholder={
                                 'Arroz Tio José 5kg — R$ 15,95\nFeijão preto Tio Lano kg — R$ 4,99'
                               }
                             />
                             <div className="panel-footer">
+                              {!text.trim() ? (
+                                <Button
+                                  variant="ghost"
+                                  onClick={() => {
+                                    setText(sample);
+                                    setDirty(true);
+                                    setRecovered(false);
+                                  }}
+                                >
+                                  Usar lista de exemplo
+                                </Button>
+                              ) : (
+                                <span />
+                              )}
                               <Button
-                                variant="ghost"
-                                onClick={() => {
-                                  setText(sample);
-                                  setDirty(true);
-                                  setRecovered(false);
-                                }}
-                              >
-                                Usar lista de exemplo
-                              </Button>
-                              <Button
-                                disabled={!currentMold || !text.trim()}
+                                disabled={!canReview}
+                                title="Ctrl+Enter"
                                 onClick={() =>
                                   void run(async () => {
                                     await review();
@@ -1207,6 +1297,7 @@ export default function Studio() {
                                 return (
                                   <article
                                     key={o.id}
+                                    id={'offer-' + o.id}
                                     data-offer-index={index}
                                     className={
                                       'offer-card ' +
@@ -1507,7 +1598,8 @@ export default function Studio() {
                           <MoldSelection
                             molds={data?.molds || []}
                             day={moldDay}
-                            capacity={capacity}
+                            capacity={effectiveCapacity}
+                            auto={Boolean(autoCapacity)}
                             value={selectedMold?.id || ''}
                             onDay={(d) => {
                               setMoldDay(d);
@@ -1515,6 +1607,7 @@ export default function Studio() {
                             }}
                             onCapacity={(c) => {
                               setCapacity(c);
+                              setCapacityTouched(true);
                               setMoldId('');
                             }}
                             onSelect={setMoldId}
@@ -1522,6 +1615,7 @@ export default function Studio() {
                               setProfile(moldDay);
                               setView('molds');
                             }}
+                            offerCount={listCount}
                           />
                         )}{' '}
                         {currentMold ? (
@@ -1644,51 +1738,89 @@ export default function Studio() {
                         )}
                         {edition && (
                           <>
-                            <div className="button-row">
-                              <Button onClick={() => saveEdition()} disabled={busy}>
-                                <Save /> Salvar encarte
+                            {unresolved > 0 && (
+                              <div className="export-pending">
+                                <p>
+                                  {unresolved === 1
+                                    ? '1 oferta incompleta'
+                                    : unresolved + ' ofertas incompletas'}
+                                  : o que faltar (foto, nome ou preço) sai em branco.
+                                </p>
+                                <Button variant="outline" size="sm" onClick={showPending}>
+                                  Ver pendentes
+                                </Button>
+                              </div>
+                            )}
+                            <div className="export-bar">
+                              <div
+                                className="format-choice"
+                                role="radiogroup"
+                                aria-label="Formato de exportação"
+                              >
+                                {formats.map((f) => (
+                                  <button
+                                    key={f}
+                                    type="button"
+                                    role="radio"
+                                    aria-checked={format === f}
+                                    onClick={() => chooseFormat(f)}
+                                  >
+                                    {f.toUpperCase()}
+                                  </button>
+                                ))}
+                              </div>
+                              <Button
+                                disabled={busy || !edition.offers.length}
+                                title="Ctrl+E"
+                                onClick={exportNow}
+                              >
+                                <Download /> Exportar {format.toUpperCase()}
                               </Button>
                             </div>
-                            <h2>Exportar</h2>
                             <p className="small">
-                              PDF A4 vertical com margens. PNG/JPG em arquivos por página.
+                              {format === 'pdf'
+                                ? 'PDF A4 vertical com margens, todas as páginas num arquivo.'
+                                : 'Um arquivo por página; várias páginas saem num ZIP.'}
                             </p>
-                            <div className="button-row">
-                              {(['png', 'jpg', 'pdf'] as const).map((format) => (
-                                <Button
-                                  key={format}
-                                  variant="outline"
-                                  disabled={busy || !edition.offers.length}
-                                  onClick={() =>
-                                    run(async () => {
-                                      const ws = await exportEdition(
-                                        edition.mold,
-                                        edition.offers,
-                                        validity,
-                                        format,
-                                        (name || edition.name)
-                                          .replace(/[^\p{L}\p{N} _-]/gu, '')
-                                          .slice(0, 100) || 'encarte',
-                                      );
-                                      setWarnings(ws);
-                                      setStatus(
-                                        'Exportação concluída. Confira os arquivos baixados.',
-                                      );
-                                    })
-                                  }
-                                >
-                                  <Download /> {format.toUpperCase()}
-                                </Button>
-                              ))}
-                            </div>
-                            {unresolved > 0 && (
-                              <p className="small warning-text">
-                                {unresolved === 1
-                                  ? '1 oferta incompleta'
-                                  : unresolved + ' ofertas incompletas'}
-                                : no arquivo, o que faltar (foto, nome ou preço) sai em branco.
-                              </p>
+                            {exportFile?.url && (
+                              <div className="export-ready" role="status" aria-live="polite">
+                                <strong>Seu arquivo está pronto</strong>
+                                <p className="small">
+                                  Toque em “Baixar arquivo agora”. Se o navegador não iniciar o
+                                  download, abra o arquivo e use “Salvar” no visualizador.
+                                </p>
+                                <div className="button-row">
+                                  <a
+                                    className="backup-download export-download"
+                                    href={exportFile.url}
+                                    download={exportFile.filename}
+                                  >
+                                    <Download size={16} /> Baixar arquivo agora
+                                  </a>
+                                  <a
+                                    className="backup-download export-download export-open"
+                                    href={exportFile.url}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                  >
+                                    Abrir para salvar
+                                  </a>
+                                </div>
+                              </div>
                             )}
+                            <div className="button-row">
+                              <Button
+                                variant="outline"
+                                onClick={() => saveEdition()}
+                                disabled={busy}
+                              >
+                                <Save /> Salvar encarte
+                              </Button>
+                              <span className="small shortcut-hint">
+                                <kbd>Ctrl</kbd>+<kbd>S</kbd> salva · <kbd>Ctrl</kbd>+<kbd>E</kbd>{' '}
+                                exporta
+                              </span>
+                            </div>
                             <CanvaPanel
                               edition={edition}
                               dirty={dirty}
@@ -1735,7 +1867,7 @@ export default function Studio() {
                       void run(async () => {
                         const bg = await upload(file);
                         setEditingMold({
-                          mold: createVariant(bg, file.name.replace(/\.[^.]+$/, ''), day, n),
+                          mold: createVariant(bg, dayLabel(day) + ' · ' + n + ' espaços', day, n),
                           edition: false,
                         });
                       })
@@ -1806,6 +1938,23 @@ export default function Studio() {
                     setPage(0);
                     setView('new');
                     setDirty(true);
+                  }}
+                  onRepeat={(e) => {
+                    newEdition();
+                    setName(e.name);
+                    setPreviousValidity(e.validity);
+                    const original = data?.molds.find((m) => m.id === e.mold.id && !m.archived);
+                    if (original) {
+                      const n = original.slots.length;
+                      setMoldDay(profileDay(original));
+                      setCapacity([16, 20, 24].includes(n) ? String(n) : 'other');
+                      setCapacityTouched(true);
+                      setMoldId(original.id);
+                      setStatus('Cole a lista nova e informe a validade.');
+                    } else
+                      setStatus(
+                        'O molde original não está mais ativo: escolha outro e cole a lista.',
+                      );
                   }}
                   onChanged={(message) => {
                     setRevision((v) => v + 1);

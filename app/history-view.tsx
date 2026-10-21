@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useState } from 'react';
-import { Copy, FolderOpen, Search, Trash2, RotateCcw, MoreHorizontal } from 'lucide-react';
+import { Copy, FolderOpen, Search, Trash2, RotateCcw, MoreHorizontal, Repeat2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
@@ -41,6 +41,7 @@ type Confirmation = { edition: Summary; action: 'trash' | 'delete' };
 export default function HistoryView({
   revision,
   onOpen,
+  onRepeat,
   onDuplicate,
   onUpdate,
   onNew,
@@ -50,6 +51,7 @@ export default function HistoryView({
   onOpen: (e: Edition) => void;
   onDuplicate: (e: Edition) => void;
   onUpdate: (e: Edition) => void;
+  onRepeat: (e: Edition) => void;
   onNew: () => void;
   onChanged: (message: string) => void;
 }) {
@@ -85,12 +87,18 @@ export default function HistoryView({
       controller.abort();
     };
   }, [q, filter, cursor, revision]);
-  async function open(id: string, mode: 'open' | 'duplicate' | 'update' = 'open') {
+  async function open(id: string, mode: 'open' | 'duplicate' | 'repeat' | 'update' = 'open') {
     setOpening(id);
     setError('');
     try {
       const edition = await request<Edition>('/api/editions/' + encodeURIComponent(id));
-      (mode === 'duplicate' ? onDuplicate : mode === 'update' ? onUpdate : onOpen)(edition);
+      (mode === 'duplicate'
+        ? onDuplicate
+        : mode === 'repeat'
+          ? onRepeat
+          : mode === 'update'
+            ? onUpdate
+            : onOpen)(edition);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -276,6 +284,14 @@ export default function HistoryView({
                     <>
                       <Button disabled={opening === e.id} onClick={() => void open(e.id)}>
                         Abrir encarte
+                      </Button>
+                      <Button
+                        variant="outline"
+                        disabled={opening === e.id}
+                        title="Mesmo nome e molde, com uma lista e validade novas"
+                        onClick={() => void open(e.id, 'repeat')}
+                      >
+                        <Repeat2 /> Repetir com lista nova
                       </Button>
                       <Button
                         variant="outline"

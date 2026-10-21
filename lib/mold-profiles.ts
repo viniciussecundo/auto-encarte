@@ -28,3 +28,19 @@ export function duplicateVariant(m: Mold, day: string): Mold {
     archived: false,
   };
 }
+// Dia da semana atual no formato dos moldes (getDay: 0 = domingo).
+export function todayDay(date = new Date()) {
+  const d = date.getDay();
+  return days[d === 0 ? 7 : d];
+}
+// Capacidade com menos páginas e, empatando, menos espaços vazios na última.
+export function bestCapacity(molds: Mold[], day: string, count: number) {
+  if (!count) return undefined;
+  return [16, 20, 24]
+    .filter((cap) => profileMolds(molds, day, String(cap)).length)
+    .map((cap) => {
+      const pages = Math.ceil(count / cap);
+      return { cap, pages, empty: pages * cap - count };
+    })
+    .sort((a, b) => a.pages - b.pages || a.empty - b.empty)[0];
+}

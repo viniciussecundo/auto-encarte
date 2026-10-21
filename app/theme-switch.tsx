@@ -2,10 +2,10 @@
 import { Moon, Sun, Waves } from 'lucide-react';
 
 export type Theme = 'light' | 'dark' | 'blue';
-const themes: [Theme, string, typeof Sun][] = [
-  ['light', 'Tema claro', Sun],
-  ['dark', 'Tema escuro', Moon],
-  ['blue', 'Tema azul escuro', Waves],
+const themes: [Theme, string, string, typeof Sun][] = [
+  ['light', 'Claro', 'Fundo claro e cores padrão', Sun],
+  ['dark', 'Escuro', 'Fundo escuro neutro', Moon],
+  ['blue', 'Azul escuro', 'Fundo azul escuro', Waves],
 ];
 const KEY = 'auto-encarte-tema';
 
@@ -23,9 +23,11 @@ export function savedTheme(): Theme {
 export default function ThemeSwitch({
   theme,
   onChange,
+  showLabels = false,
 }: {
   theme: Theme;
   onChange: (t: Theme) => void;
+  showLabels?: boolean;
 }) {
   const choose = (t: Theme) => {
     window.document.documentElement.setAttribute('data-theme', t);
@@ -35,19 +37,29 @@ export default function ThemeSwitch({
     onChange(t);
   };
   return (
-    <div className="theme-switch" role="radiogroup" aria-label="Tema">
-      {themes.map(([t, label, Icon]) => (
+    <div
+      className={'theme-switch' + (showLabels ? ' labeled' : '')}
+      role="radiogroup"
+      aria-label="Tema da interface"
+    >
+      {themes.map(([t, label, description, Icon]) => (
         <button
           key={t}
           type="button"
           role="radio"
           aria-checked={theme === t}
-          title={label}
-          aria-label={label}
+          title={`Tema ${label.toLowerCase()}`}
+          aria-label={`Tema ${label.toLowerCase()}`}
           className={theme === t ? 'active' : ''}
           onClick={() => choose(t)}
         >
           <Icon size={16} />
+          {showLabels && (
+            <span>
+              <strong>{label}</strong>
+              <small>{description}</small>
+            </span>
+          )}
         </button>
       ))}
     </div>
