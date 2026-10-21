@@ -2251,3 +2251,8 @@ h2 {
     order: -1;
   }
 }
+/* Sem o passo de quantidade (dias especiais), o botão não ocupa a linha toda. */
+.mold-profile-picker > button {
+  justify-self: start;
+  width: auto;
+}

@@ -61,6 +61,8 @@ import {
   dayLabel,
   todayDay,
   bestCapacity,
+  SPECIAL_DAY,
+  isSpecialDay,
 } from '@/lib/mold-profiles';
 import ProductEditor from './product-editor';
 import ProductLibrary from './product-library';
@@ -671,18 +673,42 @@ export default function Studio() {
       );
     });
   }
-  /** Instala os moldes de promoção que já vêm no site, sem precisar escolher pasta. */
+  /**
+   * Instala os moldes de dias especiais que já vêm no site, sem escolher pasta. Os que já
+   * existem (mesmo nome) não são duplicados: só passam para "Dias especiais" se estiverem
+   * em outro dia, como os instalados antes desta categoria existir.
+   */
   async function installPromos() {
+    const molds = data?.molds || [];
     const files: File[] = [];
-    for (const slug of Object.keys(PROMO_MOLDS)) {
-      const r = await fetch('/promo/' + slug + '.jpg');
-      if (!r.ok) {
-        setError('Não consegui carregar o fundo ' + slug + '.');
-        return;
+    let moved = 0,
+      ok = false;
+    await run(async () => {
+      for (const [slug, promo] of Object.entries(PROMO_MOLDS)) {
+        const existing = molds.find((m) => m.name === promo.name && !m.archived);
+        if (existing) {
+          if (existing.day !== SPECIAL_DAY) {
+            await saveMold({ ...existing, day: SPECIAL_DAY });
+            moved++;
+          }
+          continue;
+        }
+        const r = await fetch('/promo/' + slug + '.jpg');
+        if (!r.ok) throw Error('Não consegui carregar o fundo ' + slug + '.');
+        files.push(new File([await r.blob()], slug + '.jpg', { type: 'image/jpeg' }));
       }
-      files.push(new File([await r.blob()], slug + '.jpg', { type: 'image/jpeg' }));
-    }
-    await importFolder(files, 'molds');
+      ok = true;
+    });
+    if (!ok) return;
+    if (files.length) await importFolder(files, 'molds');
+    else
+      setStatus(
+        moved
+          ? moved + ' moldes movidos para Dias especiais.'
+          : 'Os moldes de dias especiais já estão instalados.',
+      );
+    setMoldDay(SPECIAL_DAY);
+    setProfile(SPECIAL_DAY);
   }
   function chooseCatalog(id: string, p: Product) {
     setEdition((e) => (e ? { ...e, offers: applyCatalogProduct(e.offers, id, p) } : e));
@@ -1612,6 +1638,7 @@ export default function Studio() {
                             }}
                             onSelect={setMoldId}
                             onAdd={() => {
+                              if (isSpecialDay(moldDay)) return void installPromos();
                               setProfile(moldDay);
                               setView('molds');
                             }}
@@ -1852,7 +1879,7 @@ export default function Studio() {
                       />
                     </label>
                     <Button variant="outline" disabled={busy} onClick={() => void installPromos()}>
-                      Instalar moldes de promoção
+                      Instalar dias especiais
                     </Button>
                     <Button variant="outline" onClick={() => setView('new')}>
                       Voltar à montagem

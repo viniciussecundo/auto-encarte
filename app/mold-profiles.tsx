@@ -16,6 +16,7 @@ import {
   profileMolds,
   duplicateVariant,
   bestCapacity,
+  isSpecialDay,
 } from '@/lib/mold-profiles';
 import { type Mold } from '@/lib/encarte';
 const capacities = ['16', '20', '24', 'other'];
@@ -47,8 +48,15 @@ export function MoldSelection({
     const pages = Math.ceil(offerCount / cap);
     return { cap, pages, empty: pages * cap - offerCount };
   };
+  const special = isSpecialDay(day);
+  const chosen = matches.find((m) => m.id === value) || matches[0];
   const best = bestCapacity(molds, day, offerCount);
-  const current = Number(capacity) ? fit(Number(capacity)) : null;
+  // Nos dias especiais a quantidade vem da campanha escolhida.
+  const current = special
+    ? chosen && fit(chosen.slots.length)
+    : Number(capacity)
+      ? fit(Number(capacity))
+      : null;
   const describe = (f: { pages: number; empty: number }) =>
     (f.pages === 1 ? '1 página' : f.pages + ' páginas') +
     (f.empty ? ' · ' + (f.empty === 1 ? '1 espaço vazio' : f.empty + ' espaços vazios') : '');
@@ -60,17 +68,19 @@ export function MoldSelection({
         onChange={onDay}
         options={profileDays.map((d) => ({ value: d, label: dayLabel(d) }))}
       />
-      <Choice
-        label="2. Quantidade de espaços"
-        value={capacity}
-        onChange={onCapacity}
-        options={[16, 20, 24]
-          .map((n) => ({ value: String(n), label: n + ' espaços' }))
-          .concat([{ value: 'other', label: 'Outras quantidades' }])}
-      />
+      {!special && (
+        <Choice
+          label="2. Quantidade de espaços"
+          value={capacity}
+          onChange={onCapacity}
+          options={[16, 20, 24]
+            .map((n) => ({ value: String(n), label: n + ' espaços' }))
+            .concat([{ value: 'other', label: 'Outras quantidades' }])}
+        />
+      )}
       {matches.length ? (
         <Choice
-          label="3. Molde"
+          label={special ? '2. Campanha' : '3. Molde'}
           value={value}
           onChange={onSelect}
           options={matches.map((m) => ({
@@ -80,16 +90,20 @@ export function MoldSelection({
         />
       ) : (
         <div className="notice">
-          <p>Nenhum molde ativo nesta opção.</p>
+          <p>
+            {special
+              ? 'Nenhum molde de dia especial instalado.'
+              : 'Nenhum molde ativo nesta opção.'}
+          </p>
           <Button variant="outline" onClick={onAdd}>
-            Cadastrar molde nesta opção
+            {special ? 'Instalar dias especiais' : 'Cadastrar molde nesta opção'}
           </Button>
         </div>
       )}
       {offerCount > 0 &&
         current &&
         matches.length > 0 &&
-        (best && best.cap !== current.cap && best.empty < current.empty ? (
+        (!special && best && best.cap !== current.cap && best.empty < current.empty ? (
           <div className="mold-hint warn">
             <p>
               {offerCount} ofertas em {current.cap} espaços: {describe(current)}. Com {best.cap}:{' '}
@@ -193,22 +207,24 @@ export default function MoldProfiles({
           onChange={onDay}
           options={profileDays.map((d) => ({ value: d, label: dayLabel(d) }))}
         />
-        <div className="field">
-          <span>Quantidade e variações</span>
-          <div className="capacity-buttons">
-            {available
-              .sort((a, b) => Number(b.count > 0) - Number(a.count > 0))
-              .map(({ cap, count }) => (
-                <Button
-                  key={cap}
-                  variant={capacity === cap ? 'default' : 'outline'}
-                  onClick={() => setCapacity(cap)}
-                >
-                  {cap === 'other' ? 'Outras' : cap} <span>{count}</span>
-                </Button>
-              ))}
+        {!isSpecialDay(day) && (
+          <div className="field">
+            <span>Quantidade e variações</span>
+            <div className="capacity-buttons">
+              {available
+                .sort((a, b) => Number(b.count > 0) - Number(a.count > 0))
+                .map(({ cap, count }) => (
+                  <Button
+                    key={cap}
+                    variant={capacity === cap ? 'default' : 'outline'}
+                    onClick={() => setCapacity(cap)}
+                  >
+                    {cap === 'other' ? 'Outras' : cap} <span>{count}</span>
+                  </Button>
+                ))}
+            </div>
           </div>
-        </div>
+        )}
         <Button variant="outline" onClick={() => setArchived(!archived)}>
           {archived ? 'Mostrar ativos' : 'Mostrar arquivados'}
         </Button>
@@ -242,7 +258,11 @@ export default function MoldProfiles({
           <div>
             <p className="eyebrow">{dayLabel(day)}</p>
             <h2>
-              {capacity === 'other' ? 'Outras quantidades' : capacity + ' espaços'}{' '}
+              {isSpecialDay(day)
+                ? 'Campanhas e datas'
+                : capacity === 'other'
+                  ? 'Outras quantidades'
+                  : capacity + ' espaços'}{' '}
               <span className="tag">{matches.length} variação(ões)</span>
             </h2>
           </div>
