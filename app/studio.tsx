@@ -2052,7 +2052,9 @@ export default function Studio() {
                       assets: prod.assets.map((x) => (x.id === cutting.id ? fresh : x)),
                     })
                       .then(updateProduct)
-                      .catch(() => setStatus('Foto trocada no encarte; o cadastro não foi atualizado.'));
+                      .catch(() =>
+                        setStatus('Foto trocada no encarte; o cadastro não foi atualizado.'),
+                      );
                   setCutting(null);
                 }}
               />
@@ -2077,7 +2079,9 @@ export default function Studio() {
                     <img src={'/api/assets/' + p.assets[0]?.id} alt="" />
                     <span>
                       {p.name}
-                      {p.assets.some((a) => a.name.startsWith('v2-')) && <b className="badge-v2"> 2.0</b>}
+                      {p.assets.some((a) => a.name.startsWith('v2-')) && (
+                        <b className="badge-v2"> 2.0</b>
+                      )}
                       <small>{p.pack}</small>
                     </span>
                     <Button

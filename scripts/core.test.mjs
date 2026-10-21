@@ -122,7 +122,12 @@ console.log(
 {
   const { splitProducts } = await import('../lib/encarte.ts');
   const prod = (id, name) => ({
-    id, name, aliases: [], pack: '', brand: '', unit: 'CADA',
+    id,
+    name,
+    aliases: [],
+    pack: '',
+    brand: '',
+    unit: 'CADA',
     assets: [{ id: 'a' + id, name: 'v2-000' + id + '.png', width: 1, height: 1 }],
   });
   const products = [prod(1, 'Coca Cola 2L'), prod(2, 'Fanta 2L')];

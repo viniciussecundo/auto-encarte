@@ -101,7 +101,8 @@ export default function PhotoImport({
   const oldOnly = useMemo(
     () =>
       products.filter(
-        (p) => !p.archived && p.assets.length > 0 && p.assets.every((a) => !a.name.startsWith(PREFIX)),
+        (p) =>
+          !p.archived && p.assets.length > 0 && p.assets.every((a) => !a.name.startsWith(PREFIX)),
       ).length,
     [products],
   );
@@ -355,8 +356,8 @@ export default function PhotoImport({
             <h2>Limpar fotos antigas</h2>
             <p className="small">
               As fotos novas têm o nome <strong>v2-0000.png</strong>, então dá para separar das
-              antigas. {dirty.length} produtos já têm foto 2.0 e ainda guardam a antiga;{' '}
-              {oldOnly} produtos só têm foto antiga (ficam como estão).
+              antigas. {dirty.length} produtos já têm foto 2.0 e ainda guardam a antiga; {oldOnly}{' '}
+              produtos só têm foto antiga (ficam como estão).
             </p>
             <Button
               size="sm"
@@ -368,7 +369,11 @@ export default function PhotoImport({
                 ? `Limpando ${cleaning.done}/${cleaning.total}…`
                 : `Remover fotos antigas de ${dirty.length} produtos`}
             </Button>
-            {cleanMsg && <p role="status" className="small">{cleanMsg}</p>}
+            {cleanMsg && (
+              <p role="status" className="small">
+                {cleanMsg}
+              </p>
+            )}
           </div>
         ) : (
           <>

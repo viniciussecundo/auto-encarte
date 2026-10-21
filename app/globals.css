@@ -2050,6 +2050,7 @@ summary {
   max-width: 100%;
   max-height: 55vh;
   object-fit: contain;
+}
 .export-pending {
   display: flex;
   align-items: center;

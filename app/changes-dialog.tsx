@@ -13,7 +13,9 @@ const label = {
   duvida: 'Conferir',
 } as const;
 const money = (c: number | null | undefined) =>
-  c === null || c === undefined ? '—' : (c / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2 });
+  c === null || c === undefined
+    ? '—'
+    : (c / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2 });
 
 /** Atualiza um encarte pronto com uma lista parcial: preços novos, saídas e inclusões. */
 export default function ChangesDialog({
@@ -33,7 +35,9 @@ export default function ChangesDialog({
     () => parseChanges(text, edition.offers, products),
     [text, edition.offers, products],
   );
-  const accepted = changes.filter((c) => !off[c.id] && ['preco', 'remover', 'incluir'].includes(c.kind));
+  const accepted = changes.filter(
+    (c) => !off[c.id] && ['preco', 'remover', 'incluir'].includes(c.kind),
+  );
   const count = (k: string) => accepted.filter((c) => c.kind === k).length;
   function apply() {
     const offers = applyChanges(edition.offers, accepted);
@@ -49,8 +53,8 @@ export default function ChangesDialog({
         <DialogTitle>Atualizar &quot;{edition.name}&quot; só com as mudanças</DialogTitle>
         <DialogDescription>
           Cole só o que o cliente mandou. Preço de produto que já está no encarte vira preço novo;
-          &quot;Tirar …&quot; ou &quot;… sai&quot; retira; &quot;Incluir …&quot; ou produto novo com preço entra no
-          fim. Será criada uma cópia, o encarte original não muda.
+          &quot;Tirar …&quot; ou &quot;… sai&quot; retira; &quot;Incluir …&quot; ou produto novo com
+          preço entra no fim. Será criada uma cópia, o encarte original não muda.
         </DialogDescription>
         <Textarea
           aria-label="Mudanças recebidas"

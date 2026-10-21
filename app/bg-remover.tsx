@@ -68,8 +68,8 @@ export default function BgRemover({
       <DialogContent className="max-w-xl">
         <DialogTitle>Tirar fundo da foto</DialogTitle>
         <DialogDescription>
-          Apaga o fundo liso que encosta nas bordas. Se comer parte do produto, diminua a
-          força; se sobrar fundo, aumente.
+          Apaga o fundo liso que encosta nas bordas. Se comer parte do produto, diminua a força; se
+          sobrar fundo, aumente.
         </DialogDescription>
         <div className="bg-check">
           <canvas ref={canvas} />

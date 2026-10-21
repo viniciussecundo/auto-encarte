@@ -535,8 +535,10 @@ export type Change = {
 const removeWords =
   /^(?:(?:favor\s+)?(?:tirar|tire|retirar|retire|remover|remova|excluir|exclua|cortar|corte|sai|saiu|saem|saia|fora)\b[:\s-]*|-\s+|[–—]\s+)/i;
 const removeTail = /\s*[-–—(]?\s*\b(?:sai|saiu|fora|retirar|tirar)\b\)?\s*$/i;
-const addWords = /^(?:(?:incluir|inclui|incluam|inclua|entra|entrou|entram|novo|nova|adicionar|adiciona|add)\b[:\s-]*|\+\s*)/i;
-const noiseHeader = /:\s*$|^(?:altera[çc][õo]es|mudan[çc]as|segue|ol[áa]|oi|bom dia|boa tarde|boa noite|obrigad)/i;
+const addWords =
+  /^(?:(?:incluir|inclui|incluam|inclua|entra|entrou|entram|novo|nova|adicionar|adiciona|add)\b[:\s-]*|\+\s*)/i;
+const noiseHeader =
+  /:\s*$|^(?:altera[çc][õo]es|mudan[çc]as|segue|ol[áa]|oi|bom dia|boa tarde|boa noite|obrigad)/i;
 function overlapScore(a: string, b: string) {
   const x = normalize(a).split(' ').filter(Boolean);
   const y = new Set(normalize(b).split(' ').filter(Boolean));
@@ -579,7 +581,12 @@ export function parseChanges(text: string, offers: Offer[], products: Product[])
       const name = line.replace(removeWords, '').replace(removeTail, '').trim();
       const index = findOffer(name.replace(linePrice, '').trim() || name, offers);
       if (index === null || removed.has(index))
-        out.push({ id, kind: 'duvida', line, note: 'Não achei este produto no encarte para tirar.' });
+        out.push({
+          id,
+          kind: 'duvida',
+          line,
+          note: 'Não achei este produto no encarte para tirar.',
+        });
       else {
         removed.add(index);
         out.push({ id, kind: 'remover', line, index });
