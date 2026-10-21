@@ -130,87 +130,6 @@
   --sidebar-border: #1c336c;
   --sidebar-ring: #4f8cff;
 }
-/* Temas escuros: só trocam as variáveis; a arte do encarte não muda. */
-:root[data-theme='dark'] {
-  color-scheme: dark;
-  --background: #0f1115;
-  --foreground: #e8eaf0;
-  --card: #181b21;
-  --card-foreground: #e8eaf0;
-  --popover: #1d2027;
-  --popover-foreground: #e8eaf0;
-  --primary: #6b7dff;
-  --primary-hover: #8191ff;
-  --primary-active: #5568f0;
-  --primary-foreground: #fff;
-  --primary-soft: #232842;
-  --primary-soft-border: #3d4680;
-  --secondary: #23262e;
-  --secondary-foreground: #e8eaf0;
-  --muted: #20232a;
-  --muted-foreground: #9aa1b2;
-  --accent: #262a35;
-  --accent-foreground: #e8eaf0;
-  --destructive: #f0606f;
-  --destructive-hover: #ff7584;
-  --success: #4cc79a;
-  --success-soft: #16291f;
-  --warning: #f0b45a;
-  --warning-soft: #2b2416;
-  --info: #5aa9f0;
-  --info-soft: #172433;
-  --border: #2c3039;
-  --input: #363b46;
-  --ring: #6b7dff;
-  --sidebar: #15181d;
-  --sidebar-foreground: #d6d9e2;
-  --sidebar-primary: #6b7dff;
-  --sidebar-primary-foreground: #fff;
-  --sidebar-accent: #232842;
-  --sidebar-accent-foreground: #e8eaf0;
-  --sidebar-border: #262a32;
-  --sidebar-ring: #6b7dff;
-}
-:root[data-theme='blue'] {
-  color-scheme: dark;
-  --background: #0a1430;
-  --foreground: #e6ecff;
-  --card: #10204a;
-  --card-foreground: #e6ecff;
-  --popover: #132554;
-  --popover-foreground: #e6ecff;
-  --primary: #4f8cff;
-  --primary-hover: #6aa0ff;
-  --primary-active: #3c77ec;
-  --primary-foreground: #fff;
-  --primary-soft: #16306b;
-  --primary-soft-border: #2f4f9c;
-  --secondary: #152a5e;
-  --secondary-foreground: #e6ecff;
-  --muted: #13265a;
-  --muted-foreground: #9fb0db;
-  --accent: #173070;
-  --accent-foreground: #e6ecff;
-  --destructive: #ff6b7a;
-  --destructive-hover: #ff8592;
-  --success: #4fd1a1;
-  --success-soft: #0f2e35;
-  --warning: #f5bb5f;
-  --warning-soft: #2c2a2a;
-  --info: #66b3ff;
-  --info-soft: #132f5c;
-  --border: #213a78;
-  --input: #2a4588;
-  --ring: #4f8cff;
-  --sidebar: #0d1a3d;
-  --sidebar-foreground: #d5defa;
-  --sidebar-primary: #4f8cff;
-  --sidebar-primary-foreground: #fff;
-  --sidebar-accent: #16306b;
-  --sidebar-accent-foreground: #e6ecff;
-  --sidebar-border: #1c336c;
-  --sidebar-ring: #4f8cff;
-}
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -2202,7 +2121,8 @@ h2 {
   background: #1c2c63;
   color: #fff;
 }
-:root:not([data-theme]) .app-sidebar [data-active='true'] {
+:root:not([data-theme]) .app-sidebar [data-active='true'],
+:root:not([data-theme]) .app-sidebar [data-active='true']:hover {
   background: #ffd23f;
   color: #0f1d4a;
   box-shadow: none;
