@@ -106,6 +106,10 @@ export default function DownloadPanel({
     separate,
   };
   const plan = exportPlan(mold, opts);
+  // O arquivo pronto só vale para as escolhas com que foi gerado.
+  const key = JSON.stringify(opts);
+  const [madeWith, setMadeWith] = useState<string | null>(null);
+  const fresh = result?.url && madeWith === key;
   const count = pageList ? pageList.length : pageCount;
   const ratioChanged =
     artboard &&
@@ -337,7 +341,7 @@ export default function DownloadPanel({
             gerar.
           </p>
         )}
-        {result?.warnings.length ? (
+        {fresh && result?.warnings.length ? (
           <details className="dl-warnings">
             <summary>{result.warnings.length} observações</summary>
             {result.warnings.map((w) => (
@@ -348,7 +352,7 @@ export default function DownloadPanel({
           </details>
         ) : null}
 
-        {result?.url ? (
+        {fresh ? (
           <div className="export-ready" role="status" aria-live="polite">
             <strong>Seu arquivo está pronto</strong>
             <div className="button-row">
@@ -373,7 +377,10 @@ export default function DownloadPanel({
         <Button
           className="dl-go"
           disabled={busy || (pages === 'selecao' && !selected.length)}
-          onClick={() => onExport(opts)}
+          onClick={() => {
+            setMadeWith(key);
+            onExport(opts);
+          }}
         >
           {busy ? (
             'Gerando…'
