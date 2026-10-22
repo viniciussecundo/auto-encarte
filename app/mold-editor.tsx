@@ -16,6 +16,17 @@ import {
   type Offer,
   type Product,
   type SlotColors,
+  ARTBOARD_MAX,
+  ARTBOARD_PRESETS,
+  type Artboard,
+  type ArtboardPreset,
+  type Align,
+  alignToPage,
+  distribute,
+  elementFromPx,
+  elementPx,
+  frame,
+  lockRatio,
 } from '@/lib/encarte';
 const boxKeys = ['x', 'y', 'w', 'h'] as const;
 const labels = { x: 'Esquerda %', y: 'Topo %', w: 'Largura %', h: 'Altura %' };
@@ -36,7 +47,11 @@ export default function MoldEditor({
   edition?: boolean;
 }) {
   const [m, setM] = useState<Mold>(structuredClone(initial)),
-    [tab, setTab] = useState<'slots' | 'colors' | 'style'>('slots'),
+    [tab, setTab] = useState<'slots' | 'colors' | 'style' | 'size'>('slots'),
+    /** Tamanho da arte em teste: só vira definitivo numa cópia do molde. */
+    [size, setSize] = useState<Artboard | undefined>(initial.artboard),
+    [cutNotes, setCutNotes] = useState<string[]>([]),
+    [lock, setLock] = useState(false),
     [selection, setSelection] = useState<Selection>({ index: 0, part: 'slot' }),
     [rows, setRows] = useState(new Set(initial.slots.map((s) => Math.round(s.y * 10000))).size),
     [cols, setCols] = useState(new Set(initial.slots.map((s) => Math.round(s.x * 10000))).size),
@@ -45,8 +60,11 @@ export default function MoldEditor({
     [error, setError] = useState(''),
     [zoom, setZoom] = useState(100);
   const [selected, setSelected] = useState<string[]>([initial.slots[0]?.id].filter(Boolean));
-  const keptIds = selected.filter((id) => m.slots.some((s) => s.id === id));
-  const activeIds = keptIds.length ? keptIds : [m.slots[selection.index]?.id].filter(Boolean);
+  // Lista estável entre renderizações: a prévia só é refeita quando a seleção muda de fato.
+  const activeIds = useMemo(() => {
+    const kept = selected.filter((id) => m.slots.some((s) => s.id === id));
+    return kept.length ? kept : [m.slots[selection.index]?.id].filter(Boolean);
+  }, [selected, m.slots, selection.index]);
   function select(s: Selection) {
     setSelection(s);
     if (!activeIds.includes(m.slots[s.index]?.id))
@@ -130,14 +148,134 @@ export default function MoldEditor({
             type="number"
             min={0}
             max={100}
-            step={0.1}
-            value={Math.round(b[k] * 10000) / 100}
+            step="any"
+            // Mostra até 6 casas: o valor guardado não é arredondado ao editar.
+            value={Number((b[k] * 100).toFixed(6))}
             onChange={(e) => change({ ...b, [k]: Number(e.target.value) / 100 })}
           />
         </label>
       ))}
     </div>
   );
+  /** Molde como aparece na prévia (com o tamanho em teste). */
+  const shown = size === m.artboard ? m : { ...m, artboard: size };
+  /** Painel de Posição, como no Canva: px da área de trabalho, sem arredondar o que é salvo. */
+  function positionPanel() {
+    const px = elementPx(shown, selection.index, selection.part);
+    if (!px) return null;
+    const f = frame(shown);
+    const margin = m.safeMargin ?? 0;
+    const setPx = (next: Box) =>
+      updateBox(elementFromPx(shown, selection.index, selection.part, next));
+    const outside =
+      px.x < margin - 0.01 ||
+      px.y < margin - 0.01 ||
+      px.x + px.w > f.W - margin + 0.01 ||
+      px.y + px.h > f.H - margin + 0.01;
+    const many = selection.part === 'slot' && activeIds.length >= 3;
+    const distributeSlots = (axis: 'x' | 'y') => {
+      const ids = activeIds;
+      const idx = ids.map((id) => m.slots.findIndex((s) => s.id === id)).filter((i) => i >= 0);
+      const boxes = idx.map((i) => elementPx(shown, i, 'slot')!);
+      const done = distribute(boxes, axis);
+      const n = structuredClone(m);
+      idx.forEach((i, k) => {
+        const fr = elementFromPx(shown, i, 'slot', done[k]);
+        const dx = fr.x - n.slots[i].x,
+          dy = fr.y - n.slots[i].y;
+        n.slots[i].x += dx;
+        n.slots[i].y += dy;
+      });
+      setM(n);
+    };
+    return (
+      <div className="position-panel">
+        <div className="four-fields">
+          {(
+            [
+              ['x', 'X (px)'],
+              ['y', 'Y (px)'],
+              ['w', 'Largura (px)'],
+              ['h', 'Altura (px)'],
+            ] as const
+          ).map(([k, label]) => (
+            <label key={k} className="field">
+              <span>{label}</span>
+              <Input
+                type="number"
+                step="any"
+                value={Number(px[k].toFixed(2))}
+                onChange={(e) => {
+                  const v = Number(e.target.value);
+                  if (!Number.isFinite(v)) return;
+                  setPx(
+                    lock && (k === 'w' || k === 'h') && v > 0
+                      ? lockRatio(px, k, v)
+                      : { ...px, [k]: v },
+                  );
+                }}
+              />
+            </label>
+          ))}
+        </div>
+        <label className="dl-switch">
+          <input type="checkbox" checked={lock} onChange={(e) => setLock(e.target.checked)} />
+          Travar proporção
+        </label>
+        <div className="align-row" role="group" aria-label="Alinhar à página">
+          {(
+            [
+              ['left', 'Esquerda'],
+              ['center', 'Centro'],
+              ['right', 'Direita'],
+              ['top', 'Topo'],
+              ['middle', 'Meio'],
+              ['bottom', 'Base'],
+            ] as [Align, string][]
+          ).map(([how, label]) => (
+            <Button
+              key={how}
+              size="sm"
+              variant="outline"
+              title={'Alinhar à ' + label.toLowerCase() + ' da página'}
+              onClick={() => setPx(alignToPage(f, px, how, margin))}
+            >
+              {label}
+            </Button>
+          ))}
+        </div>
+        {many && (
+          <div className="align-row" role="group" aria-label="Distribuir">
+            <Button size="sm" variant="outline" onClick={() => distributeSlots('x')}>
+              Distribuir na horizontal
+            </Button>
+            <Button size="sm" variant="outline" onClick={() => distributeSlots('y')}>
+              Distribuir na vertical
+            </Button>
+          </div>
+        )}
+        <label className="field">
+          <span>Margem de segurança (px) · guia tracejada na prévia</span>
+          <Input
+            type="number"
+            min={0}
+            step="any"
+            value={margin}
+            onChange={(e) =>
+              setM({ ...m, safeMargin: Math.max(0, Number(e.target.value) || 0) || undefined })
+            }
+          />
+        </label>
+        {outside && margin > 0 && (
+          <p className="notice small">Este elemento passa da margem de segurança.</p>
+        )}
+        <p className="small">
+          Área da arte: {Math.round(f.W)} × {Math.round(f.H)} px. Arraste na prévia: o elemento
+          encaixa nas bordas, no centro, na margem e nos outros espaços.
+        </p>
+      </div>
+    );
+  }
   const colorKeys = [
     ['text', 'Descrição'],
     ['priceBg', 'Fundo do preço'],
@@ -163,6 +301,29 @@ export default function MoldEditor({
       ...m,
       slots: m.slots.map((s) => (activeIds.includes(s.id) ? { ...s, colors: undefined } : s)),
     });
+  }
+  /** Tamanho novo vira uma cópia do molde (o original fica intacto); no encarte, vale só nele. */
+  async function submitSized() {
+    const label = size
+      ? size.preset === 'custom'
+        ? `${size.width}×${size.height}`
+        : size.preset === 'original'
+          ? 'Original'
+          : ARTBOARD_PRESETS[size.preset].label
+      : 'Original';
+    const sized = { ...m, artboard: size };
+    setBusy(true);
+    setError('');
+    try {
+      await onSave(
+        edition ? sized : { ...sized, id: uid(), version: 0, name: m.name + ' — ' + label },
+      );
+      onClose();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
   }
   async function submit(copy = false) {
     setError('');
@@ -259,6 +420,7 @@ export default function MoldEditor({
                 ['slots', '1. Espaços'],
                 ['colors', '2. Cores'],
                 ['style', '3. Estilo'],
+                ['size', '4. Tamanho da arte'],
               ] as const
             ).map(([key, label]) => (
               <button
@@ -325,7 +487,7 @@ export default function MoldEditor({
                   ['validity', 'Validade no cabeçalho'],
                 ].map(([value, label]) => ({ value, label }))}
               />
-              {box && boxInputs(box, updateBox)}
+              {box && positionPanel()}
               <p className="small">
                 Arraste a área azul ou seus cantos na prévia. Imagem, descrição e preço usam medidas
                 relativas ao espaço.
@@ -409,6 +571,129 @@ export default function MoldEditor({
               </div>
               <Button variant="outline" disabled={!hasColorOverrides} onClick={resetSlotColors}>
                 Restaurar cores gerais nos selecionados
+              </Button>
+            </>
+          )}
+          {tab === 'size' && (
+            <>
+              <h2>Tamanho da arte</h2>
+              <p className="small">
+                Teste outro tamanho na prévia. Para usar de vez, crie uma cópia do molde nesse
+                tamanho: o molde original continua igual.
+              </p>
+              <Choice
+                label="Tamanho"
+                value={size?.preset ?? 'original'}
+                onChange={(v) => {
+                  const preset = v as ArtboardPreset;
+                  if (preset === 'original') return setSize(undefined);
+                  const p =
+                    preset === 'custom'
+                      ? {
+                          width: size?.width ?? m.background.width,
+                          height: size?.height ?? m.background.height,
+                        }
+                      : ARTBOARD_PRESETS[preset];
+                  setSize({
+                    preset,
+                    width: p.width,
+                    height: p.height,
+                    mode: size?.mode ?? 'ajustar',
+                    band: size?.band,
+                  });
+                }}
+                options={[
+                  {
+                    value: 'original',
+                    label: `Original do molde · ${m.background.width} × ${m.background.height}`,
+                  },
+                  ...Object.entries(ARTBOARD_PRESETS).map(([value, p]) => ({
+                    value,
+                    label: `${p.label} · ${p.width} × ${p.height}`,
+                  })),
+                  { value: 'custom', label: 'Personalizado' },
+                ]}
+              />
+              {size?.preset === 'custom' && (
+                <div className="two-fields">
+                  {(['width', 'height'] as const).map((k) => (
+                    <label key={k} className="field">
+                      <span>{k === 'width' ? 'Largura (px)' : 'Altura (px)'}</span>
+                      <Input
+                        type="number"
+                        min={1}
+                        max={ARTBOARD_MAX}
+                        value={size[k]}
+                        onChange={(e) =>
+                          setSize({
+                            ...size,
+                            [k]: Math.min(ARTBOARD_MAX, Math.max(1, Number(e.target.value) || 1)),
+                          })
+                        }
+                      />
+                    </label>
+                  ))}
+                </div>
+              )}
+              {size && (
+                <>
+                  <div className="dl-group" role="radiogroup" aria-label="Como encaixar a arte">
+                    {(
+                      [
+                        ['ajustar', 'Ajustar', 'Arte inteira, com faixas'],
+                        ['preencher', 'Preencher', 'Ocupa tudo, corta as bordas'],
+                      ] as const
+                    ).map(([v, label, hint]) => (
+                      <button
+                        key={v}
+                        type="button"
+                        role="radio"
+                        aria-checked={size.mode === v}
+                        onClick={() => setSize({ ...size, mode: v })}
+                      >
+                        <strong>{label}</strong>
+                        <small>{hint}</small>
+                      </button>
+                    ))}
+                  </div>
+                  {size.mode === 'ajustar' && (
+                    <div className="two-fields">
+                      <label className="dl-switch">
+                        <input
+                          type="checkbox"
+                          checked={size.band === undefined}
+                          onChange={(e) =>
+                            setSize({ ...size, band: e.target.checked ? undefined : '#ffffff' })
+                          }
+                        />
+                        Cor das faixas automática (borda do fundo)
+                      </label>
+                      {size.band !== undefined && (
+                        <TextField
+                          label="Cor das faixas"
+                          type="color"
+                          value={size.band}
+                          onChange={(band) => setSize({ ...size, band })}
+                        />
+                      )}
+                    </div>
+                  )}
+                </>
+              )}
+              {cutNotes.length > 0 && (
+                <div className="notice small" role="status">
+                  <strong>{cutNotes.length} elementos cortados</strong> (marcados em vermelho na
+                  prévia):
+                  {cutNotes.map((n) => (
+                    <div key={n}>{n.replace(' Ajuste no editor ou use o modo Ajustar.', '')}</div>
+                  ))}
+                </div>
+              )}
+              <Button
+                disabled={busy || size === initial.artboard}
+                onClick={() => void submitSized()}
+              >
+                {edition ? 'Usar este tamanho neste encarte' : 'Criar cópia do molde neste tamanho'}
               </Button>
             </>
           )}
@@ -561,9 +846,14 @@ export default function MoldEditor({
                 zoom={zoom / 100}
                 minZoom={0.6}
                 onZoom={(z) => setZoom(Math.round(z * 100))}
-                mold={m}
+                mold={shown}
                 offers={sample}
                 validity="10 A 12/09/2026"
+                onWarnings={(w) => {
+                  const cuts = w.filter((x) => x.includes('cortado'));
+                  // Só atualiza quando os avisos mudam (senão a prévia se redesenha em laço).
+                  setCutNotes((old) => (old.join('|') === cuts.join('|') ? old : cuts));
+                }}
                 selection={selection}
                 selectedIds={activeIds}
                 onSelect={select}

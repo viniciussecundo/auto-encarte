@@ -27,6 +27,7 @@ export default function CanvasPreview({
   onWarnings,
   activeOffer,
   onOfferSelect,
+  onHoverSlot,
   onAdjust,
   zoom = 1,
   minZoom = 1,
@@ -47,6 +48,8 @@ export default function CanvasPreview({
   activeOffer?: number | null;
   /** Torna cada produto clicável na prévia da montagem. */
   onOfferSelect?: (local: number | null) => void;
+  /** Bloco sob o mouse (para colar foto nele); null ao sair. */
+  onHoverSlot?: (local: number | null) => void;
   /** Edição direta do produto em destaque: mover e redimensionar foto, nome e selo. */
   onAdjust?: (local: number, patch: ReturnType<typeof fullAdjust>) => void;
   /** Ampliação só da prévia (1 = ajustada à largura). Ctrl + roda do mouse também amplia. */
@@ -67,6 +70,7 @@ export default function CanvasPreview({
     onChange,
     onWarnings,
     onOfferSelect,
+    onHoverSlot,
     onAdjust,
     onZoom,
     onValiditySelect,
@@ -200,6 +204,7 @@ export default function CanvasPreview({
       onChange,
       onWarnings,
       onOfferSelect,
+      onHoverSlot,
       onAdjust,
       onZoom,
       onValiditySelect,
@@ -210,6 +215,7 @@ export default function CanvasPreview({
     onChange,
     onWarnings,
     onOfferSelect,
+    onHoverSlot,
     onAdjust,
     onZoom,
     onValiditySelect,
@@ -241,16 +247,20 @@ export default function CanvasPreview({
         }
         const { stage, K } = scene;
         callbacks.current.onWarnings?.(scene.warnings);
-        const W = mold.background.width,
-          H = mold.background.height;
+        // W×H: medidas do fundo, em que os elementos são editados; a área de trabalho (frame)
+        // pode ter outro tamanho, e as camadas de edição recebem a mesma escala da arte.
+        const f = scene.frame;
+        const W = f.W0,
+          H = f.H0;
+        const fit = { x: f.ox, y: f.oy, scaleX: f.s, scaleY: f.s };
         let lastWidth = 0;
         const scale = () => {
           const width = (wrapper.current?.clientWidth || 500) * zoomRef.current;
           if (Math.abs(width - lastWidth) < 0.5) return;
           lastWidth = width;
-          const ratio = width / W;
+          const ratio = width / f.W;
           stage.width(width);
-          stage.height(H * ratio);
+          stage.height(f.H * ratio);
           stage.scale({ x: ratio, y: ratio });
           stage.draw();
         };
@@ -268,7 +278,8 @@ export default function CanvasPreview({
         stage.on('mousedown touchstart', (e) => {
           panMoved.current = false;
           const t = e.target;
-          if (t !== stage && (t.draggable() || t.findAncestor('Transformer'))) return;
+          if (t !== stage && (t.draggable() || t.findAncestor('Transformer') || t.attrs.editorPart))
+            return;
           const ev = e.evt as MouseEvent | TouchEvent;
           if ('touches' in ev && ev.touches.length > 1) return;
           const pt = 'touches' in ev ? ev.touches[0] : ev;
@@ -304,9 +315,9 @@ export default function CanvasPreview({
         }
         scale();
         if (clickable && !selection) {
-          const hits = new K.Layer();
+          const hits = new K.Layer(fit);
           stage.add(hits);
-          mold.slots.slice(0, offers.length).forEach((s, i) => {
+          mold.slots.forEach((s, i) => {
             const active = i === activeOffer;
             const r = new K.Rect({
               x: s.x * W,
@@ -318,14 +329,21 @@ export default function CanvasPreview({
               fill: active ? '#2f4fd812' : 'transparent',
             });
             r.on('mouseenter', () => {
+              callbacks.current.onHoverSlot?.(i);
               stage.container().style.cursor = 'pointer';
               if (!active) r.stroke('#2f4fd880').strokeWidth(4);
               hits.batchDraw();
             });
             r.on('mouseleave', () => {
+              callbacks.current.onHoverSlot?.(null);
               stage.container().style.cursor = '';
               if (!active) r.stroke('transparent').strokeWidth(0);
               hits.batchDraw();
+            });
+            r.on('mousedown touchstart', () => {
+              // Como no Canva: clicar na arte tira o cursor dos campos de texto.
+              const el = document.activeElement;
+              if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) el.blur();
             });
             r.on('click tap', () => {
               if (panMoved.current) return;
@@ -350,7 +368,7 @@ export default function CanvasPreview({
           });
         // Validade: clicar seleciona; arrastar move; as alças mudam o tamanho do texto.
         if (clickable && !selection && editsValidity) {
-          const vl = new K.Layer();
+          const vl = new K.Layer(fit);
           stage.add(vl);
           // A seleção cobre só o texto; arrastar e redimensionar atualizam a caixa do molde.
           const mb = {
@@ -449,7 +467,7 @@ export default function CanvasPreview({
             targets.push({ key: 'name', box: info.name, drag: true });
             if (info.price) targets.push({ key: 'price', box: info.price, drag: true });
           }
-          const layer = new K.Layer();
+          const layer = new K.Layer(fit);
           editLayer = layer;
           stage.add(layer);
           if (inside && info.price)
@@ -540,8 +558,36 @@ export default function CanvasPreview({
           layer.draw();
         };
         buildEdit();
+        // Elementos cortados pelo tamanho da arte (modo Preencher): contorno vermelho na prévia.
+        if (scene.cuts.length) {
+          const marks = new K.Layer({ ...fit, listening: false });
+          for (const c of scene.cuts) {
+            const b =
+              c.index < 0
+                ? scene.validityBox
+                : c.part === 'produto'
+                  ? scene.boxes[c.index]?.photo
+                  : c.part === 'preço'
+                    ? scene.boxes[c.index]?.price
+                    : scene.boxes[c.index]?.name;
+            if (b)
+              marks.add(
+                new K.Rect({
+                  x: b.x,
+                  y: b.y,
+                  width: b.w,
+                  height: b.h,
+                  stroke: '#e11d48',
+                  strokeWidth: 3 / f.s,
+                  dash: [10 / f.s, 6 / f.s],
+                }),
+              );
+          }
+          stage.add(marks);
+          marks.draw();
+        }
         if (selection) {
-          const outlines = new K.Layer();
+          const outlines = new K.Layer(fit);
           stage.add(outlines);
           mold.slots.forEach((s, i) => {
             const r = new K.Rect({
@@ -580,6 +626,9 @@ export default function CanvasPreview({
                   ? { x: s.x * W, y: s.y * H, w: s.w * W, h: s.h * H }
                   : absolute(s, s[selection.part], W, H)
                 : null;
+          /** Área azul em edição; as áreas das partes por cima repassam o arrasto para ela. */
+          let selectedRect: InstanceType<typeof K.Rect> | null = null;
+          let dragged = false;
           if (b) {
             const r = new K.Rect({
               x: b.x,
@@ -592,6 +641,8 @@ export default function CanvasPreview({
               draggable: true,
             });
             outlines.add(r);
+            selectedRect = r;
+            r.on('dragstart', () => (dragged = true));
             const t = new K.Transformer({
               nodes: [r],
               rotateEnabled: false,
@@ -631,7 +682,81 @@ export default function CanvasPreview({
                 });
               callbacks.current.onChange?.(next);
             };
+            // Encaixe magnético ao arrastar: bordas e centro da arte, margem e outros espaços.
+            const L0 = -f.ox / f.s,
+              T0 = -f.oy / f.s,
+              R0 = (f.W - f.ox) / f.s,
+              B0 = (f.H - f.oy) / f.s,
+              mg = (mold.safeMargin ?? 0) / f.s;
+            const others = mold.slots.filter((_, k) => k !== selection.index);
+            const xs = [L0, L0 + mg, (L0 + R0) / 2, R0 - mg, R0].concat(
+              others.flatMap((o) => [o.x * W, (o.x + o.w / 2) * W, (o.x + o.w) * W]),
+            );
+            const ys = [T0, T0 + mg, (T0 + B0) / 2, B0 - mg, B0].concat(
+              others.flatMap((o) => [o.y * H, (o.y + o.h / 2) * H, (o.y + o.h) * H]),
+            );
+            const guides: InstanceType<typeof K.Line>[] = [];
+            const clearGuides = () => {
+              guides.splice(0).forEach((g) => g.destroy());
+            };
+            r.on('dragmove', () => {
+              clearGuides();
+              const th = 8 / (stage.scaleX() * f.s);
+              const w = r.width() * r.scaleX(),
+                h = r.height() * r.scaleY();
+              const snap = (pos: number, size: number, targets: number[]) => {
+                let best: { d: number; to: number; line: number } | null = null;
+                for (const edge of [0, size / 2, size])
+                  for (const t of targets) {
+                    const d = Math.abs(pos + edge - t);
+                    if (d < th && (!best || d < best.d)) best = { d, to: t - edge, line: t };
+                  }
+                return best;
+              };
+              const sx = snap(r.x(), w, xs),
+                sy = snap(r.y(), h, ys);
+              if (sx) {
+                r.x(sx.to);
+                guides.push(
+                  new K.Line({
+                    points: [sx.line, T0, sx.line, B0],
+                    stroke: '#e11d48',
+                    strokeWidth: 1 / (stage.scaleX() * f.s),
+                    listening: false,
+                  }),
+                );
+              }
+              if (sy) {
+                r.y(sy.to);
+                guides.push(
+                  new K.Line({
+                    points: [L0, sy.line, R0, sy.line],
+                    stroke: '#e11d48',
+                    strokeWidth: 1 / (stage.scaleX() * f.s),
+                    listening: false,
+                  }),
+                );
+              }
+              guides.forEach((g) => outlines.add(g));
+            });
+            r.on('dragend', clearGuides);
             r.on('dragend transformend', change);
+          }
+          // Margem de segurança: guia tracejada dentro da área da arte.
+          if (mold.safeMargin) {
+            const mg = mold.safeMargin / f.s;
+            outlines.add(
+              new K.Rect({
+                x: -f.ox / f.s + mg,
+                y: -f.oy / f.s + mg,
+                width: f.W / f.s - mg * 2,
+                height: f.H / f.s - mg * 2,
+                stroke: '#e11d48',
+                strokeWidth: 1.5 / f.s,
+                dash: [12 / f.s, 8 / f.s],
+                listening: false,
+              }),
+            );
           }
           // Cada parte do espaço (foto, nome, preço) e a validade também se escolhem direto na arte.
           const pick = (
@@ -648,10 +773,23 @@ export default function CanvasPreview({
               strokeWidth: 1.5,
               dash: [6, 4],
               fill: 'transparent',
+              // Parte do editor: apertar aqui não rola a tela (o arrasto vai para o espaço).
+              editorPart: true,
             });
             p.on('mouseenter', () => (stage.container().style.cursor = 'pointer'));
             p.on('mouseleave', () => (stage.container().style.cursor = 'default'));
-            p.on('click tap', () => callbacks.current.onSelect?.(next));
+            // Arrastar sobre uma parte move o espaço selecionado; clique simples escolhe a parte.
+            p.on('mousedown touchstart', () => {
+              dragged = false;
+              if (selection.part === 'slot' && next.part !== 'validity') selectedRect?.startDrag();
+            });
+            p.on('click tap', () => {
+              if (dragged) {
+                dragged = false;
+                return;
+              }
+              callbacks.current.onSelect?.(next);
+            });
             outlines.add(p);
             outlines.add(
               new K.Text({

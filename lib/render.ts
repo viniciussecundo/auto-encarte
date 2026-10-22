@@ -12,6 +12,11 @@ import {
   type Offer,
   type Box,
   type Slot,
+  type Artboard,
+  type ExportOptions,
+  exportPlan,
+  frame as artFrame,
+  hiddenShare,
 } from './encarte';
 export type ExportDownload = {
   warnings: string[];
@@ -20,6 +25,45 @@ export type ExportDownload = {
   url?: string;
 };
 const cache = new Map<string, Promise<HTMLImageElement>>();
+/**
+ * Cor predominante da borda do fundo, para as faixas do modo Ajustar. Usa a cor mais frequente
+ * (e não a média), para logotipos e selos encostados na borda não mudarem o tom.
+ */
+export function edgeColor(img: HTMLImageElement) {
+  const N = 96;
+  const c = document.createElement('canvas');
+  c.width = N;
+  c.height = N;
+  const ctx = c.getContext('2d');
+  if (!ctx) return '#ffffff';
+  ctx.drawImage(img, 0, 0, N, N);
+  const d = ctx.getImageData(0, 0, N, N).data;
+  const groups = new Map<number, { n: number; r: number; g: number; b: number }>();
+  for (let i = 0; i < N; i++)
+    for (const [x, y] of [
+      [i, 0],
+      [i, N - 1],
+      [0, i],
+      [N - 1, i],
+    ]) {
+      const k = (y * N + x) * 4;
+      // Agrupa tons parecidos (passos de 16) e guarda a média real de cada grupo.
+      const key = ((d[k] >> 4) << 8) | ((d[k + 1] >> 4) << 4) | (d[k + 2] >> 4);
+      const g = groups.get(key) ?? { n: 0, r: 0, g: 0, b: 0 };
+      g.n++;
+      g.r += d[k];
+      g.g += d[k + 1];
+      g.b += d[k + 2];
+      groups.set(key, g);
+    }
+  const top = [...groups.values()].sort((a, b) => b.n - a.n)[0];
+  if (!top) return '#ffffff';
+  const hex = (v: number) =>
+    Math.round(v / top.n)
+      .toString(16)
+      .padStart(2, '0');
+  return '#' + hex(top.r) + hex(top.g) + hex(top.b);
+}
 export function loadImage(id: string) {
   if (!cache.has(id))
     cache.set(
@@ -125,13 +169,25 @@ export async function compose(
   validity: string,
   /** Arquivo final: o que estiver incompleto fica em branco, sem avisos na arte. */
   print = false,
+  /** Tamanho da arte só para esta vez (exportação); sem ele vale o do molde. */
+  artboard?: Artboard,
 ) {
   const K = (await import('konva')).default;
   await loadFont(m.style.font);
-  const W = m.background.width,
-    H = m.background.height;
-  const stage = new K.Stage({ container, width: W, height: H });
-  const layer = new K.Layer();
+  // Tudo abaixo é medido no tamanho do fundo (W×H); a camada leva a arte para a área de
+  // trabalho com uma escala única, então nada é esticado. No tamanho original é a identidade.
+  const f = artFrame(m, artboard);
+  const W = f.W0,
+    H = f.H0;
+  const stage = new K.Stage({ container, width: f.W, height: f.H });
+  const original = f.s === 1 && !f.ox && !f.oy && f.W === W && f.H === H;
+  if (!original) {
+    const base = new K.Layer({ listening: false });
+    const band = (artboard ?? m.artboard)?.band ?? edgeColor(await loadImage(m.background.id));
+    base.add(new K.Rect({ width: f.W, height: f.H, fill: band }));
+    stage.add(base);
+  }
+  const layer = new K.Layer({ x: f.ox, y: f.oy, scaleX: f.s, scaleY: f.s });
   stage.add(layer);
   const warnings: string[] = [];
   /** Caixas finais de cada produto (foto, nome, selo), para editar direto na prévia. */
@@ -212,6 +268,30 @@ export async function compose(
         size = adjustment(o);
       // Ajustes por produto crescem a partir do centro, sem sair do espaço.
       const area = { x: s.x * W, y: s.y * H, w: s.w * W, h: s.h * H };
+      if (o.empty) {
+        // Espaço livre: em branco no arquivo; na prévia, só um contorno para achar e colar.
+        boxes.push({ area, photo: null, name: area, price: null, parts: null });
+        if (!print)
+          layer.add(
+            new K.Rect({
+              ...{ x: area.x + 6, y: area.y + 6, width: area.w - 12, height: area.h - 12 },
+              stroke: '#94a3b8',
+              strokeWidth: 2,
+              dash: [10, 8],
+            }),
+            new K.Text({
+              x: area.x,
+              y: area.y + area.h / 2 - 12,
+              width: area.w,
+              text: 'ESPAÇO VAZIO',
+              align: 'center',
+              fontSize: Math.max(12, area.w * 0.06),
+              fontStyle: 'bold',
+              fill: '#94a3b8',
+            }),
+          );
+        continue;
+      }
       const imbox = scaleBox(absolute(s, s.image, W, H), size.image, area);
       if (!o.assets.length && !print) {
         layer.add(
@@ -418,8 +498,42 @@ export async function compose(
       fitText(o.unit, unit.at, unit.size, colors.priceText, 'center', true);
       box.parts = parts;
     }
+    // Elementos que a área de trabalho corta (modo Preencher) são sinalizados, nunca escondidos.
+    const cuts: {
+      index: number;
+      part: 'produto' | 'preço' | 'nome' | 'validade';
+      hidden: number;
+    }[] = [];
+    if (!original) {
+      const check = (index: number, part: (typeof cuts)[number]['part'], b: Box | null) => {
+        const hidden = b ? hiddenShare(f, b) : 0;
+        if (hidden > 0.001) cuts.push({ index, part, hidden });
+      };
+      boxes.forEach((b, i) => {
+        check(i, 'produto', b.photo);
+        check(i, 'nome', b.name);
+        check(i, 'preço', b.price);
+      });
+      if (validityBox) check(-1, 'validade', validityBox);
+      for (const c of cuts)
+        warnings.push(
+          (c.index < 0 ? 'Validade' : 'Espaço ' + (c.index + 1) + ': ' + c.part) +
+            ' cortado ' +
+            Math.ceil(c.hidden * 100) +
+            '% pelo tamanho da arte. Ajuste no editor ou use o modo Ajustar.',
+        );
+    }
     layer.draw();
-    return { stage, layer, K, boxes, validityBox, warnings: [...new Set(warnings)] };
+    return {
+      stage,
+      layer,
+      K,
+      boxes,
+      validityBox,
+      frame: f,
+      cuts,
+      warnings: [...new Set(warnings)],
+    };
   } catch (e) {
     stage.destroy();
     throw e;
@@ -429,52 +543,86 @@ export async function exportEdition(
   m: Mold,
   offers: Offer[],
   validity: string,
-  format: 'png' | 'jpg' | 'pdf',
+  /** Formato simples (como antes) ou as escolhas do painel "Baixar". */
+  choice: 'png' | 'jpg' | 'pdf' | ExportOptions,
   name: string,
 ) {
+  const opts: ExportOptions = typeof choice === 'string' ? { format: choice } : choice;
+  const format = opts.format;
   // Ofertas incompletas não bloqueiam: o espaço sai só com o que estiver preenchido.
   if (!offers.length) throw Error('Adicione pelo menos uma oferta para exportar.');
   const errors = moldProblems(m);
   if (errors.length) throw Error(errors.join(' '));
-  const pageCount = Math.ceil(offers.length / m.slots.length);
-  const suggestedName =
-    format === 'pdf'
+  const plan = exportPlan(m, opts);
+  const all = pages(offers, m.slots.length);
+  const chosen = (opts.pages?.length ? opts.pages : all.map((_, i) => i)).filter(
+    (i) => i >= 0 && i < all.length,
+  );
+  if (!chosen.length) throw Error('Escolha pelo menos uma página.');
+  const separate = format === 'pdf' && opts.separate && chosen.length > 1;
+  const many = format !== 'pdf' ? chosen.length > 1 : separate;
+  const suggestedName = many
+    ? name + '-' + format + '.zip'
+    : format === 'pdf'
       ? name + '.pdf'
-      : pageCount > 1
-        ? name + '-' + format + '.zip'
-        : name + '-1.' + format;
+      : name + '-' + (chosen[0] + 1) + '.' + format;
   // Entrega o arquivo por um link real acionado pelo usuário após a renderização.
   // showSaveFilePicker pode ser bloqueado dentro do iframe do Site, mesmo quando
   // o botão original foi clicado; nesse caso o aplicativo acabava mostrando só
   // uma mensagem sem uma ação de download que funcionasse nesse contexto.
   const { jsPDF } = await import('jspdf');
-  const doc =
-    format === 'pdf' ? new jsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait' }) : null;
-  const list = pages(offers, m.slots.length);
-  const outputs: { url: string; filename: string }[] = [];
+  const newDoc = () =>
+    plan.page
+      ? new jsPDF({
+          unit: 'mm',
+          format: [plan.page.w, plan.page.h],
+          orientation: plan.page.w > plan.page.h ? 'landscape' : 'portrait',
+        })
+      : null;
+  let doc = format === 'pdf' && !separate ? newDoc() : null;
+  const outputs: { url?: string; bytes?: Uint8Array; filename: string }[] = [];
   const warnings: string[] = [];
+  if (plan.capped)
+    warnings.push(
+      `Tamanho reduzido para ${plan.width} × ${plan.height} px: é o máximo que o navegador consegue gerar.`,
+    );
   try {
-    for (let i = 0; i < list.length; i++) {
+    for (const [n, i] of chosen.entries()) {
       const host = document.createElement('div');
       host.style.cssText = 'position:fixed;left:-20000px;top:0';
       document.body.appendChild(host);
       let scene: Awaited<ReturnType<typeof compose>> | undefined;
       try {
-        scene = await compose(host, m, list[i], validity, true);
+        scene = await compose(host, m, all[i], validity, true, opts.artboard);
         warnings.push(...scene.warnings);
         if (scene.warnings.some((x) => x.startsWith('Texto')))
           throw Error('Há textos que não cabem. Ajuste o molde ou as descrições.');
-        const ratio = Math.min(4, Math.max(1, 3390 / m.background.height));
+        // Desenha direto na resolução final (texto e fotos de origem), sem ampliar imagem.
         const data = scene.stage.toDataURL({
-          pixelRatio: ratio,
-          mimeType: format === 'jpg' ? 'image/jpeg' : 'image/png',
-          quality: 0.95,
+          pixelRatio: plan.ratio,
+          mimeType: plan.mime,
+          quality: plan.quality,
         });
-        if (doc) {
-          if (i) doc.addPage();
-          const w = Math.min(200, (287 * m.background.width) / m.background.height),
-            h = (w * m.background.height) / m.background.width;
-          doc.addImage(data, 'PNG', (210 - w) / 2, (297 - h) / 2, w, h);
+        if (format === 'pdf' && plan.page) {
+          const page = plan.page;
+          if (separate) doc = newDoc();
+          else if (n) doc!.addPage([page.w, page.h], page.w > page.h ? 'landscape' : 'portrait');
+          doc!.addImage(
+            data,
+            plan.mime === 'image/jpeg' ? 'JPEG' : 'PNG',
+            page.x,
+            page.y,
+            page.iw,
+            page.ih,
+            undefined,
+            // Compressão sem perda: arquivo menor, imagem idêntica.
+            'FAST',
+          );
+          if (separate)
+            outputs.push({
+              bytes: new Uint8Array(doc!.output('arraybuffer')),
+              filename: name + '-' + (i + 1) + '.pdf',
+            });
         } else outputs.push({ url: data, filename: name + '-' + (i + 1) + '.' + format });
       } finally {
         scene?.stage.destroy();
@@ -483,25 +631,32 @@ export async function exportEdition(
     }
     let filename = suggestedName;
     let blob: Blob;
-    if (doc) {
-      blob = doc.output('blob');
+    if (format === 'pdf' && !separate) {
+      blob = doc!.output('blob');
     } else if (outputs.length > 1) {
       const { zip, dataUrlBytes } = await import('./zip');
-      const archive = zip(outputs.map((o) => ({ name: o.filename, data: dataUrlBytes(o.url) })));
+      const archive = zip(
+        outputs.map((o) => ({ name: o.filename, data: o.bytes ?? dataUrlBytes(o.url!) })),
+      );
       blob = new Blob([archive as BlobPart], { type: 'application/zip' });
     } else {
       const output = outputs[0];
       filename = output.filename;
-      const encoded = output.url.slice(output.url.indexOf(',') + 1);
-      const binary = atob(encoded);
-      const bytes = Uint8Array.from(binary, (c) => c.charCodeAt(0));
-      blob = new Blob([bytes], { type: format === 'jpg' ? 'image/jpeg' : 'image/png' });
+      if (output.bytes) blob = new Blob([output.bytes as BlobPart], { type: 'application/pdf' });
+      else {
+        const encoded = output.url!.slice(output.url!.indexOf(',') + 1);
+        const binary = atob(encoded);
+        const bytes = Uint8Array.from(binary, (c) => c.charCodeAt(0));
+        blob = new Blob([bytes], { type: format === 'jpg' ? 'image/jpeg' : 'image/png' });
+      }
     }
     return {
       warnings: [...new Set(warnings)],
       filename,
       saved: false as const,
       url: URL.createObjectURL(blob),
+      width: plan.width,
+      height: plan.height,
     };
   } catch (e) {
     throw e;

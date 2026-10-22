@@ -98,6 +98,16 @@ const mold = z.object({
     validitySize: z.number().min(50).max(400).optional(),
     validityText: z.string().max(200).optional(),
   }),
+  safeMargin: z.number().min(0).max(2000).optional(),
+  artboard: z
+    .object({
+      preset: z.enum(['original', 'story', 'retrato', 'quadrado', 'a4', 'custom']),
+      width: z.number().min(1).max(12000),
+      height: z.number().min(1).max(12000),
+      mode: z.enum(['ajustar', 'preencher']),
+      band: color.optional(),
+    })
+    .optional(),
   archived: z.boolean().optional(),
   version: z.number().int().min(0),
 });
@@ -119,6 +129,7 @@ const offer = z.object({
   productId: z.string().optional(),
   confirmed: z.boolean(),
   note: z.string().max(500).optional(),
+  empty: z.boolean().optional(),
   adjust: z
     .object({
       image: z.number().min(0.5).max(1.8).optional(),

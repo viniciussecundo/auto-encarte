@@ -46,6 +46,10 @@ export type Mold = {
     /** Texto livre da validade; vazio usa "OFERTAS VÁLIDAS" + a data da edição. */
     validityText?: string;
   };
+  /** Área de trabalho (tamanho da arte). Sem ela vale o tamanho original do fundo. */
+  artboard?: Artboard;
+  /** Margem de segurança em px da área de trabalho (guia no editor). */
+  safeMargin?: number;
   archived?: boolean;
   version: number;
 };
@@ -63,7 +67,22 @@ export type Offer = {
   note?: string;
   /** Ajuste de tamanho só desta oferta (1 = tamanho do molde). */
   adjust?: OfferAdjust;
+  /** Espaço vazio: a oferta foi retirada e o lugar fica livre (as seguintes não andam). */
+  empty?: boolean;
 };
+/** Espaço livre, deixado no lugar de uma oferta retirada ou aberto para colar uma foto. */
+export function emptyOffer(): Offer {
+  return {
+    id: uid(),
+    original: '',
+    description: '',
+    cents: null,
+    unit: 'CADA',
+    assets: [],
+    confirmed: false,
+    empty: true,
+  };
+}
 export type OfferAdjust = {
   image?: number;
   name?: number;
@@ -268,6 +287,12 @@ export function slotColors(m: Mold, s: Slot) {
  * Aceita "15,95", "15.95", "9,9", "1.299,90" e "R$ 10".
  * Inteiros só valem com "R$" para não confundir quantidades com preços.
  */
+/** Preço digitado num campo: aceita também número inteiro ("10" = R$ 10,00). */
+export function parseTypedPrice(s: string): number | null {
+  const v = s.trim().replace(/^R\$\s*/i, '');
+  if (/^\d{1,6}$/.test(v)) return Number(v) * 100;
+  return parsePrice(s);
+}
 export function parsePrice(s: string): number | null {
   const raw = s.trim();
   const currency = /^R\$/i.test(raw);
@@ -393,6 +418,7 @@ export function associate(offers: Offer[], products: Product[]) {
   });
 }
 export function catalogStatus(o: Offer, products: Product[]): 'found' | 'review' | 'missing' {
+  if (o.empty) return 'found';
   if (o.confirmed && o.assets.length) return 'found';
   return o.productId || o.assets.length || suggest(o, products).length ? 'review' : 'missing';
 }
@@ -480,6 +506,7 @@ export function pages(offers: Offer[], capacity: number) {
   );
 }
 export function pending(o: Offer) {
+  if (o.empty) return false;
   return (
     !o.description.trim() || o.cents === null || o.cents <= 0 || !o.assets.length || !o.confirmed
   );
@@ -632,4 +659,262 @@ export function applyChanges(offers: Offer[], changes: Change[]): Offer[] {
     else if (c.kind === 'incluir' && c.offer) add.push(c.offer);
   }
   return [...next.filter((_, i) => !drop.has(i)), ...add];
+}
+
+/** Tamanho da arte: área de trabalho do molde, independente do tamanho do fundo. */
+export type ArtboardPreset = 'original' | 'story' | 'retrato' | 'quadrado' | 'a4' | 'custom';
+/**
+ * `ajustar`: a arte inteira cabe e sobram faixas; `preencher`: ocupa tudo e o excedente é cortado.
+ * `band`: cor das faixas (sem ela, usa a cor detectada na borda do fundo).
+ */
+export type Artboard = {
+  preset: ArtboardPreset;
+  width: number;
+  height: number;
+  mode: 'ajustar' | 'preencher';
+  band?: string;
+};
+export const ARTBOARD_PRESETS: Record<
+  Exclude<ArtboardPreset, 'original' | 'custom'>,
+  { label: string; width: number; height: number }
+> = {
+  story: { label: 'Story / Status', width: 1080, height: 1920 },
+  retrato: { label: 'Instagram retrato', width: 1080, height: 1350 },
+  quadrado: { label: 'Instagram quadrado', width: 1080, height: 1080 },
+  a4: { label: 'A4 para impressão (300 DPI)', width: 2480, height: 3508 },
+};
+export const ARTBOARD_MAX = 12000;
+/**
+ * Como a arte do molde (fundo e elementos, medidos no tamanho do fundo W0×H0) entra na área de
+ * trabalho W×H: escala única `s` nos dois eixos e deslocamento (ox, oy). Nada é esticado.
+ * No tamanho original é a identidade (s = 1, sem deslocamento).
+ */
+export type Frame = {
+  W: number;
+  H: number;
+  W0: number;
+  H0: number;
+  s: number;
+  ox: number;
+  oy: number;
+};
+export function frame(m: Pick<Mold, 'background' | 'artboard'>, override?: Artboard): Frame {
+  const W0 = m.background.width,
+    H0 = m.background.height;
+  const a = override ?? m.artboard;
+  if (!a || a.preset === 'original') return { W: W0, H: H0, W0, H0, s: 1, ox: 0, oy: 0 };
+  const W = Math.min(ARTBOARD_MAX, Math.max(1, a.width)),
+    H = Math.min(ARTBOARD_MAX, Math.max(1, a.height));
+  const s = a.mode === 'preencher' ? Math.max(W / W0, H / H0) : Math.min(W / W0, H / H0);
+  return { W, H, W0, H0, s, ox: (W - W0 * s) / 2, oy: (H - H0 * s) / 2 };
+}
+/** Caixa medida no fundo original (px) levada para a área de trabalho (px). */
+export function toArtboard(f: Frame, b: Box): Box {
+  return { x: f.ox + b.x * f.s, y: f.oy + b.y * f.s, w: b.w * f.s, h: b.h * f.s };
+}
+/** Fração da caixa que fica fora da área de trabalho (0 = inteira, 1 = toda cortada). */
+export function hiddenShare(f: Frame, b: Box) {
+  const a = toArtboard(f, b);
+  const area = a.w * a.h;
+  if (area <= 0) return 0;
+  const w = Math.max(0, Math.min(a.x + a.w, f.W) - Math.max(a.x, 0)),
+    h = Math.max(0, Math.min(a.y + a.h, f.H) - Math.max(a.y, 0));
+  const hidden = 1 - (w * h) / area;
+  // Arredonda o ruído de ponto flutuante: "quase nada" cortado conta como inteiro.
+  return hidden < 1e-9 ? 0 : Math.min(1, hidden);
+}
+
+/** Escolhas do painel "Baixar". Sem elas, a exportação sai exatamente como antes. */
+export type ExportOptions = {
+  format: 'png' | 'jpg' | 'pdf';
+  /** Tamanho da arte só para este download (não muda o molde). */
+  artboard?: Artboard;
+  /** Multiplicador de tamanho (PNG/JPG), de 1 a 2. */
+  scale?: number;
+  /** JPG: nível de compressão. */
+  quality?: 'compressao' | 'alta' | 'maxima';
+  /** PDF: leve para enviar ou 300 DPI para imprimir. */
+  pdf?: 'digital' | 'impressao';
+  /** Páginas (começando em 0); sem elas, todas. */
+  pages?: number[];
+  /** PDF: um arquivo por página (num ZIP). */
+  separate?: boolean;
+};
+export const JPG_QUALITY = { compressao: 0.8, alta: 0.95, maxima: 1 } as const;
+/** Limite seguro de canvas nos navegadores (iPhone incluso). */
+export const CANVAS_MAX_SIDE = 16384;
+export const CANVAS_MAX_AREA = 60_000_000;
+const MM_PER_INCH = 25.4;
+/**
+ * Resolução e página de cada exportação. A arte é desenhada direto nessa resolução
+ * (vetores e fotos de origem), nunca ampliando uma imagem pequena.
+ */
+export function exportPlan(m: Pick<Mold, 'background' | 'artboard'>, opts: ExportOptions) {
+  const f = frame(m, opts.artboard);
+  const original = f.s === 1 && !f.ox && !f.oy && f.W === f.W0 && f.H === f.H0;
+  // Tamanho de sempre no original: cerca de 3390 px de altura.
+  const legacy = Math.min(4, Math.max(1, 3390 / f.H0));
+  const scale = Math.min(2, Math.max(1, opts.scale ?? 1));
+  let ratio: number;
+  let mime: 'image/png' | 'image/jpeg' = 'image/png';
+  let quality = 0.95;
+  // Página do PDF em mm e posição da arte nela.
+  let page: { w: number; h: number; x: number; y: number; iw: number; ih: number } | null = null;
+  if (opts.format === 'pdf') {
+    if (original) {
+      // A4 com margem, como sempre; em Impressão a arte chega a 300 DPI na página.
+      const iw = Math.min(200, (287 * f.W) / f.H),
+        ih = (iw * f.H) / f.W;
+      page = { w: 210, h: 297, x: (210 - iw) / 2, y: (297 - ih) / 2, iw, ih };
+      ratio =
+        opts.pdf === 'impressao' ? Math.max(legacy, ((iw / MM_PER_INCH) * 300) / f.W) : legacy;
+    } else {
+      // Página no tamanho físico da arte a 300 DPI (A4 2480×3508 = 210×297 mm), sem margem.
+      // A4 é papel: página exata de 210 × 297 mm (2480 × 3508 px dá ≈ 300 DPI nela).
+      const a4 = (opts.artboard ?? m.artboard)?.preset === 'a4';
+      const w = a4 ? 210 : (f.W / 300) * MM_PER_INCH,
+        h = a4 ? 297 : (f.H / 300) * MM_PER_INCH;
+      page = { w, h, x: 0, y: 0, iw: w, ih: h };
+      ratio = 1;
+    }
+    if (opts.pdf === 'digital' && !original) {
+      mime = 'image/jpeg';
+      quality = 0.85;
+    }
+  } else {
+    ratio = (original ? legacy : 1) * scale;
+    if (opts.format === 'jpg') {
+      mime = 'image/jpeg';
+      quality = JPG_QUALITY[opts.quality ?? 'alta'];
+    }
+  }
+  // Limite do navegador: reduz o mínimo necessário e avisa.
+  const limit = Math.min(
+    CANVAS_MAX_SIDE / f.W,
+    CANVAS_MAX_SIDE / f.H,
+    Math.sqrt(CANVAS_MAX_AREA / (f.W * f.H)),
+  );
+  const capped = ratio > limit;
+  if (capped) ratio = limit;
+  return {
+    frame: f,
+    original,
+    ratio,
+    // O canvas arredonda para baixo: o número mostrado é o tamanho real do arquivo.
+    width: Math.floor(f.W * ratio + 1e-6),
+    height: Math.floor(f.H * ratio + 1e-6),
+    mime,
+    quality,
+    page,
+    capped,
+  };
+}
+/** Estimativa grosseira do peso de cada página, só para orientar a escolha. */
+export function estimateBytes(plan: ReturnType<typeof exportPlan>) {
+  // Médias medidas em encartes reais (bytes por pixel).
+  const px = plan.width * plan.height;
+  if (plan.mime === 'image/png') return px * 0.3;
+  return (
+    px *
+    (plan.quality >= 1 ? 0.27 : plan.quality >= 0.95 ? 0.15 : plan.quality >= 0.85 ? 0.08 : 0.07)
+  );
+}
+
+/** Caixa da área de trabalho (px) levada de volta para o fundo original (px). */
+export function fromArtboard(f: Frame, a: Box): Box {
+  return { x: (a.x - f.ox) / f.s, y: (a.y - f.oy) / f.s, w: a.w / f.s, h: a.h / f.s };
+}
+export type MoldPart = 'slot' | 'image' | 'description' | 'price' | 'validity';
+/** Caixa do elemento do molde em px da área de trabalho (o que o painel de Posição mostra). */
+export function elementPx(
+  m: Pick<Mold, 'background' | 'artboard' | 'slots' | 'validity'>,
+  index: number,
+  part: MoldPart,
+): Box | null {
+  const f = frame(m);
+  const W = f.W0,
+    H = f.H0;
+  let b: Box;
+  if (part === 'validity')
+    b = { x: m.validity.x * W, y: m.validity.y * H, w: m.validity.w * W, h: m.validity.h * H };
+  else {
+    const s = m.slots[index];
+    if (!s) return null;
+    b =
+      part === 'slot'
+        ? { x: s.x * W, y: s.y * H, w: s.w * W, h: s.h * H }
+        : {
+            x: (s.x + s[part].x * s.w) * W,
+            y: (s.y + s[part].y * s.h) * H,
+            w: s[part].w * s.w * W,
+            h: s[part].h * s.h * H,
+          };
+  }
+  return toArtboard(f, b);
+}
+/** Caixa em px da área de trabalho convertida para como o molde guarda aquele elemento (frações). */
+export function elementFromPx(
+  m: Pick<Mold, 'background' | 'artboard' | 'slots' | 'validity'>,
+  index: number,
+  part: MoldPart,
+  px: Box,
+): Box {
+  const f = frame(m);
+  const b = fromArtboard(f, px);
+  const W = f.W0,
+    H = f.H0;
+  if (part === 'slot' || part === 'validity')
+    return { x: b.x / W, y: b.y / H, w: b.w / W, h: b.h / H };
+  const s = m.slots[index];
+  return {
+    x: (b.x / W - s.x) / s.w,
+    y: (b.y / H - s.y) / s.h,
+    w: b.w / W / s.w,
+    h: b.h / H / s.h,
+  };
+}
+export type Align = 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom';
+/** Alinha a caixa (px da área de trabalho) à página, respeitando a margem de segurança. */
+export function alignToPage(f: Frame, b: Box, how: Align, margin = 0): Box {
+  const L = margin,
+    T = margin,
+    R = f.W - margin,
+    B = f.H - margin;
+  switch (how) {
+    case 'left':
+      return { ...b, x: L };
+    case 'center':
+      return { ...b, x: (L + R - b.w) / 2 };
+    case 'right':
+      return { ...b, x: R - b.w };
+    case 'top':
+      return { ...b, y: T };
+    case 'middle':
+      return { ...b, y: (T + B - b.h) / 2 };
+    case 'bottom':
+      return { ...b, y: B - b.h };
+  }
+}
+/** Distribui as caixas com o mesmo espaço entre elas (as das pontas ficam onde estão). */
+export function distribute(boxes: Box[], axis: 'x' | 'y'): Box[] {
+  if (boxes.length < 3) return boxes;
+  const size = axis === 'x' ? 'w' : 'h';
+  const order = boxes.map((b, i) => ({ b, i })).sort((p, q) => p.b[axis] - q.b[axis]);
+  const first = order[0].b,
+    last = order[order.length - 1].b;
+  const total = last[axis] + last[size] - first[axis];
+  const used = order.reduce((n, o) => n + o.b[size], 0);
+  const gap = (total - used) / (order.length - 1);
+  const out = [...boxes];
+  let at = first[axis];
+  for (const o of order) {
+    out[o.i] = { ...o.b, [axis]: at };
+    at += o.b[size] + gap;
+  }
+  return out;
+}
+/** Muda largura ou altura mantendo a proporção da caixa. */
+export function lockRatio(b: Box, key: 'w' | 'h', value: number): Box {
+  const r = b.w / b.h;
+  return key === 'w' ? { ...b, w: value, h: value / r } : { ...b, h: value, w: value * r };
 }
