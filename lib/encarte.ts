@@ -698,3 +698,96 @@ export function hiddenShare(f: Frame, b: Box) {
   // Arredonda o ruído de ponto flutuante: "quase nada" cortado conta como inteiro.
   return hidden < 1e-9 ? 0 : Math.min(1, hidden);
 }
+
+/** Escolhas do painel "Baixar". Sem elas, a exportação sai exatamente como antes. */
+export type ExportOptions = {
+  format: 'png' | 'jpg' | 'pdf';
+  /** Tamanho da arte só para este download (não muda o molde). */
+  artboard?: Artboard;
+  /** Multiplicador de tamanho (PNG/JPG), de 1 a 2. */
+  scale?: number;
+  /** JPG: nível de compressão. */
+  quality?: 'compressao' | 'alta' | 'maxima';
+  /** PDF: leve para enviar ou 300 DPI para imprimir. */
+  pdf?: 'digital' | 'impressao';
+  /** Páginas (começando em 0); sem elas, todas. */
+  pages?: number[];
+  /** PDF: um arquivo por página (num ZIP). */
+  separate?: boolean;
+};
+export const JPG_QUALITY = { compressao: 0.8, alta: 0.95, maxima: 1 } as const;
+/** Limite seguro de canvas nos navegadores (iPhone incluso). */
+export const CANVAS_MAX_SIDE = 16384;
+export const CANVAS_MAX_AREA = 60_000_000;
+const MM_PER_INCH = 25.4;
+/**
+ * Resolução e página de cada exportação. A arte é desenhada direto nessa resolução
+ * (vetores e fotos de origem), nunca ampliando uma imagem pequena.
+ */
+export function exportPlan(m: Pick<Mold, 'background' | 'artboard'>, opts: ExportOptions) {
+  const f = frame(m, opts.artboard);
+  const original = f.s === 1 && !f.ox && !f.oy && f.W === f.W0 && f.H === f.H0;
+  // Tamanho de sempre no original: cerca de 3390 px de altura.
+  const legacy = Math.min(4, Math.max(1, 3390 / f.H0));
+  const scale = Math.min(2, Math.max(1, opts.scale ?? 1));
+  let ratio: number;
+  let mime: 'image/png' | 'image/jpeg' = 'image/png';
+  let quality = 0.95;
+  // Página do PDF em mm e posição da arte nela.
+  let page: { w: number; h: number; x: number; y: number; iw: number; ih: number } | null = null;
+  if (opts.format === 'pdf') {
+    if (original) {
+      // A4 com margem, como sempre; em Impressão a arte chega a 300 DPI na página.
+      const iw = Math.min(200, (287 * f.W) / f.H),
+        ih = (iw * f.H) / f.W;
+      page = { w: 210, h: 297, x: (210 - iw) / 2, y: (297 - ih) / 2, iw, ih };
+      ratio =
+        opts.pdf === 'impressao' ? Math.max(legacy, ((iw / MM_PER_INCH) * 300) / f.W) : legacy;
+    } else {
+      // Página no tamanho físico da arte a 300 DPI (A4 2480×3508 = 210×297 mm), sem margem.
+      // A4 é papel: página exata de 210 × 297 mm (2480 × 3508 px dá ≈ 300 DPI nela).
+      const a4 = (opts.artboard ?? m.artboard)?.preset === 'a4';
+      const w = a4 ? 210 : (f.W / 300) * MM_PER_INCH,
+        h = a4 ? 297 : (f.H / 300) * MM_PER_INCH;
+      page = { w, h, x: 0, y: 0, iw: w, ih: h };
+      ratio = 1;
+    }
+    if (opts.pdf === 'digital' && !original) {
+      mime = 'image/jpeg';
+      quality = 0.85;
+    }
+  } else {
+    ratio = (original ? legacy : 1) * scale;
+    if (opts.format === 'jpg') {
+      mime = 'image/jpeg';
+      quality = JPG_QUALITY[opts.quality ?? 'alta'];
+    }
+  }
+  // Limite do navegador: reduz o mínimo necessário e avisa.
+  const limit = Math.min(
+    CANVAS_MAX_SIDE / f.W,
+    CANVAS_MAX_SIDE / f.H,
+    Math.sqrt(CANVAS_MAX_AREA / (f.W * f.H)),
+  );
+  const capped = ratio > limit;
+  if (capped) ratio = limit;
+  return {
+    frame: f,
+    original,
+    ratio,
+    width: Math.round(f.W * ratio),
+    height: Math.round(f.H * ratio),
+    mime,
+    quality,
+    page,
+    capped,
+  };
+}
+/** Estimativa grosseira do peso de cada página, só para orientar a escolha. */
+export function estimateBytes(plan: ReturnType<typeof exportPlan>) {
+  const px = plan.width * plan.height;
+  if (plan.mime === 'image/png') return px * 1.1;
+  return (
+    px * (plan.quality >= 1 ? 0.6 : plan.quality >= 0.95 ? 0.3 : plan.quality >= 0.85 ? 0.18 : 0.12)
+  );
+}

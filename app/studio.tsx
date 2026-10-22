@@ -52,6 +52,7 @@ import OfferAdjustPanel from './offer-adjust';
 import ChangesDialog from './changes-dialog';
 import BgRemover from './bg-remover';
 import PhotoImport from './photo-import';
+import DownloadPanel from './download-panel';
 import MoldEditor from './mold-editor';
 import MoldProfiles, { MoldSelection } from './mold-profiles';
 import {
@@ -92,6 +93,7 @@ import {
   type Offer,
   type Product,
   type Asset,
+  type ExportOptions,
   type Edition,
 } from '@/lib/encarte';
 import { exportEdition, type ExportDownload } from '@/lib/render';
@@ -109,9 +111,6 @@ type Data = {
 };
 const emptyOffers: Offer[] = [];
 const emptyProducts: Product[] = [];
-type ExportFormat = 'png' | 'jpg' | 'pdf';
-const formats: ExportFormat[] = ['pdf', 'png', 'jpg'];
-const formatKey = 'auto-encarte:formato';
 const COPY_MARK = 'auto-encarte:fotos';
 export default function Studio() {
   const [moldDay, setMoldDay] = useState(todayDay),
@@ -138,6 +137,7 @@ export default function Studio() {
     [dirty, setDirty] = useState(false),
     [backupFile, setBackupFile] = useState<BackupDownload | null>(null),
     [exportFile, setExportFile] = useState<ExportDownload | null>(null),
+    [downloadOpen, setDownloadOpen] = useState(false),
     [editingMold, setEditingMold] = useState<{ mold: Mold; edition: boolean } | null>(null),
     [adjusting, setAdjusting] = useState<number | null>(null),
     [zoom, setZoom] = useState(1),
@@ -153,7 +153,6 @@ export default function Studio() {
     [dragging, setDragging] = useState(false),
     [query, setQuery] = useState(''),
     [warnings, setWarnings] = useState<string[]>([]),
-    [format, setFormat] = useState<ExportFormat>('pdf'),
     [conflict, setConflict] = useState(false),
     [revision, setRevision] = useState(0),
     [recovered, setRecovered] = useState(false);
@@ -567,19 +566,7 @@ export default function Studio() {
     else if (adjusting === j) setAdjusting(index);
     setDirty(true);
   }
-  useEffect(() => {
-    try {
-      const saved = localStorage.getItem(formatKey);
-      if (formats.includes(saved as ExportFormat)) setFormat(saved as ExportFormat);
-    } catch {}
-  }, []);
-  function chooseFormat(f: ExportFormat) {
-    setFormat(f);
-    try {
-      localStorage.setItem(formatKey, f);
-    } catch {}
-  }
-  function exportNow() {
+  function exportNow(opts: ExportOptions) {
     if (!edition || busy || !edition.offers.length) return;
     if (exportFile?.url) URL.revokeObjectURL(exportFile.url);
     setExportFile(null);
@@ -588,7 +575,7 @@ export default function Studio() {
         edition.mold,
         edition.offers,
         validity,
-        format,
+        opts,
         (name || edition.name).replace(/[^\p{L}\p{N} _-]/gu, '').slice(0, 100) || 'encarte',
       );
       setWarnings(result.warnings);
@@ -617,7 +604,7 @@ export default function Studio() {
       if (!busy) void saveEdition();
     } else if (key === 'e' && edition.stage !== 'catalog') {
       e.preventDefault();
-      exportNow();
+      setDownloadOpen(true);
     }
   };
   useEffect(() => {
@@ -1969,61 +1956,27 @@ export default function Studio() {
                               </div>
                             )}
                             <div className="export-bar">
-                              <div
-                                className="format-choice"
-                                role="radiogroup"
-                                aria-label="Formato de exportação"
-                              >
-                                {formats.map((f) => (
-                                  <button
-                                    key={f}
-                                    type="button"
-                                    role="radio"
-                                    aria-checked={format === f}
-                                    onClick={() => chooseFormat(f)}
-                                  >
-                                    {f.toUpperCase()}
-                                  </button>
-                                ))}
-                              </div>
                               <Button
                                 disabled={busy || !edition.offers.length}
                                 title="Ctrl+E"
-                                onClick={exportNow}
+                                onClick={() => setDownloadOpen(true)}
                               >
-                                <Download /> Exportar {format.toUpperCase()}
+                                <Download /> Baixar
                               </Button>
                             </div>
                             <p className="small">
-                              {format === 'pdf'
-                                ? 'PDF A4 vertical com margens, todas as páginas num arquivo.'
-                                : 'Um arquivo por página; várias páginas saem num ZIP.'}
+                              Escolha formato, tamanho, qualidade e páginas na hora de baixar.
                             </p>
-                            {exportFile?.url && (
-                              <div className="export-ready" role="status" aria-live="polite">
-                                <strong>Seu arquivo está pronto</strong>
-                                <p className="small">
-                                  Toque em “Baixar arquivo agora”. Se o navegador não iniciar o
-                                  download, abra o arquivo e use “Salvar” no visualizador.
-                                </p>
-                                <div className="button-row">
-                                  <a
-                                    className="backup-download export-download"
-                                    href={exportFile.url}
-                                    download={exportFile.filename}
-                                  >
-                                    <Download size={16} /> Baixar arquivo agora
-                                  </a>
-                                  <a
-                                    className="backup-download export-download export-open"
-                                    href={exportFile.url}
-                                    target="_blank"
-                                    rel="noreferrer"
-                                  >
-                                    Abrir para salvar
-                                  </a>
-                                </div>
-                              </div>
+                            {downloadOpen && (
+                              <DownloadPanel
+                                mold={edition.mold}
+                                pageCount={chunks.length}
+                                currentPage={page}
+                                busy={busy}
+                                result={exportFile}
+                                onExport={exportNow}
+                                onClose={() => setDownloadOpen(false)}
+                              />
                             )}
                             <div className="button-row">
                               <Button

@@ -86,3 +86,79 @@ test('personalizado é limitado a 12000 px e valores não são arredondados', ()
   assert.deepEqual(back, art);
   assert.deepEqual(frame(mold(back)), frame(mold(art)));
 });
+
+import { exportPlan, JPG_QUALITY } from '../lib/encarte.ts';
+
+test('exportação do original sem escolhas = a de sempre (≈3390 px, A4 com margem)', () => {
+  const m = mold();
+  for (const format of ['png', 'jpg']) {
+    const p = exportPlan(m, { format });
+    close(p.ratio, 3390 / 2000);
+    assert.equal(p.height, 3390);
+    assert.equal(p.quality, 0.95);
+  }
+  const pdf = exportPlan(m, { format: 'pdf' });
+  close(pdf.ratio, 3390 / 2000);
+  assert.equal(pdf.mime, 'image/png');
+  assert.deepEqual(
+    [pdf.page.w, pdf.page.h].map((v) => Math.round(v)),
+    [210, 297],
+  );
+  close(pdf.page.iw, Math.min(200, (287 * 1250) / 2000));
+  close(pdf.page.x, (210 - pdf.page.iw) / 2);
+});
+
+test('Story: arquivo no tamanho exato da arte, multiplicador renderiza direto maior', () => {
+  const story = { preset: 'story', width: 1080, height: 1920, mode: 'ajustar' };
+  const p1 = exportPlan(mold(), { format: 'png', artboard: story });
+  assert.deepEqual([p1.width, p1.height], [1080, 1920]);
+  const p2 = exportPlan(mold(), { format: 'png', artboard: story, scale: 2 });
+  assert.deepEqual([p2.width, p2.height], [2160, 3840]);
+  close(p2.ratio, 2);
+  // Escala fora do intervalo é limitada a 1–2.
+  assert.equal(exportPlan(mold(), { format: 'png', artboard: story, scale: 9 }).ratio, 2);
+});
+
+test('qualidade do JPG: Compressão < Alta < Máxima', () => {
+  const q = (quality) => exportPlan(mold(), { format: 'jpg', quality }).quality;
+  assert.equal(q('compressao'), JPG_QUALITY.compressao);
+  assert.equal(q('alta'), JPG_QUALITY.alta);
+  assert.equal(q('maxima'), 1);
+  assert.ok(q('compressao') < q('alta') && q('alta') < q('maxima'));
+});
+
+test('PDF A4 300 DPI: página física de 210 × 297 mm, arte sem margem, 2480 × 3508 px', () => {
+  const a4 = { preset: 'a4', width: 2480, height: 3508, mode: 'ajustar' };
+  const p = exportPlan(mold(), { format: 'pdf', pdf: 'impressao', artboard: a4 });
+  close(p.page.w, 210, 0.01);
+  close(p.page.h, 297, 0.01);
+  assert.deepEqual([p.page.x, p.page.y], [0, 0]);
+  close(p.page.iw, p.page.w);
+  assert.deepEqual([p.width, p.height], [2480, 3508]);
+  assert.equal(p.mime, 'image/png');
+  // Digital: mesmo tamanho de página, imagem JPG mais leve.
+  const d = exportPlan(mold(), { format: 'pdf', pdf: 'digital', artboard: a4 });
+  assert.equal(d.mime, 'image/jpeg');
+  close(d.page.w, 210, 0.01);
+});
+
+test('PDF de Story impresso: 1080 × 1920 px a 300 DPI = 91,44 × 162,56 mm', () => {
+  const story = { preset: 'story', width: 1080, height: 1920, mode: 'preencher' };
+  const p = exportPlan(mold(), { format: 'pdf', pdf: 'impressao', artboard: story });
+  close(p.page.w, 91.44, 1e-9);
+  close(p.page.h, 162.56, 1e-9);
+});
+
+test('limite do navegador: reduz e avisa em vez de falhar', () => {
+  const big = { preset: 'custom', width: 12000, height: 12000, mode: 'ajustar' };
+  const p = exportPlan(mold(), { format: 'png', artboard: big, scale: 2 });
+  assert.ok(p.capped);
+  assert.ok(p.width <= 16384 && p.height <= 16384 && p.width * p.height <= 60_000_000 + 1e5);
+  const a4max = exportPlan(mold(), {
+    format: 'png',
+    scale: 2,
+    artboard: { preset: 'a4', width: 2480, height: 3508, mode: 'ajustar' },
+  });
+  assert.equal(a4max.capped, false);
+  assert.deepEqual([a4max.width, a4max.height], [4960, 7016]);
+});

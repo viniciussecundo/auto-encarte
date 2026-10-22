@@ -1,0 +1,399 @@
+'use client';
+import { useEffect, useState } from 'react';
+import { Download } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/dialog';
+import { Choice } from './fields';
+import {
+  ARTBOARD_MAX,
+  ARTBOARD_PRESETS,
+  estimateBytes,
+  exportPlan,
+  type Artboard,
+  type ArtboardPreset,
+  type ExportOptions,
+  type Mold,
+} from '@/lib/encarte';
+import type { ExportDownload } from '@/lib/render';
+
+const memoryKey = 'auto-encarte:baixar-v1';
+const formatInfo = {
+  png: 'PNG — melhor para WhatsApp e Instagram (sem perda)',
+  jpg: 'JPG — arquivo mais leve',
+  pdf: 'PDF — para enviar ou imprimir',
+} as const;
+type Pages = 'tudo' | 'esta' | 'selecao';
+type Remembered = Pick<ExportOptions, 'format' | 'quality' | 'pdf' | 'scale' | 'separate'>;
+
+function remembered(): Remembered | null {
+  try {
+    const v = JSON.parse(localStorage.getItem(memoryKey) || 'null');
+    return v && ['png', 'jpg', 'pdf'].includes(v.format) ? v : null;
+  } catch {
+    return null;
+  }
+}
+const mb = (bytes: number) =>
+  bytes < 1e6 ? Math.max(1, Math.round(bytes / 1e3)) + ' KB' : (bytes / 1e6).toFixed(1) + ' MB';
+
+/** Painel "Baixar": formato, tamanho da arte, qualidade e páginas, escolhidos na hora. */
+export default function DownloadPanel({
+  mold,
+  pageCount,
+  currentPage,
+  busy,
+  result,
+  onExport,
+  onClose,
+}: {
+  mold: Mold;
+  pageCount: number;
+  currentPage: number;
+  busy: boolean;
+  result: ExportDownload | null;
+  onExport: (opts: ExportOptions) => void;
+  onClose: () => void;
+}) {
+  const start = remembered();
+  const [format, setFormat] = useState<ExportOptions['format']>(start?.format ?? 'pdf');
+  const [quality, setQuality] = useState<NonNullable<ExportOptions['quality']>>(
+    start?.quality ?? 'alta',
+  );
+  const [pdfMode, setPdfMode] = useState<NonNullable<ExportOptions['pdf']>>(
+    start?.pdf ?? 'digital',
+  );
+  const [scale, setScale] = useState(start?.scale ?? 1);
+  const [separate, setSeparate] = useState(start?.separate ?? false);
+  const [remember, setRemember] = useState(Boolean(start));
+  // Tamanho da arte: começa no do molde e só vale para este download.
+  const moldPreset: ArtboardPreset = mold.artboard?.preset ?? 'original';
+  const [preset, setPreset] = useState<ArtboardPreset>(moldPreset);
+  const [custom, setCustom] = useState({
+    width: mold.artboard?.width ?? mold.background.width,
+    height: mold.artboard?.height ?? mold.background.height,
+  });
+  const [mode, setMode] = useState<Artboard['mode']>(mold.artboard?.mode ?? 'ajustar');
+  const [pages, setPages] = useState<Pages>('tudo');
+  const [selected, setSelected] = useState<number[]>([currentPage]);
+
+  const artboard: Artboard | undefined =
+    preset === 'original'
+      ? undefined
+      : preset === 'custom'
+        ? { preset, width: custom.width, height: custom.height, mode, band: mold.artboard?.band }
+        : {
+            preset,
+            width: ARTBOARD_PRESETS[preset].width,
+            height: ARTBOARD_PRESETS[preset].height,
+            mode,
+            band: mold.artboard?.band,
+          };
+  const pageList =
+    pages === 'tudo'
+      ? undefined
+      : pages === 'esta'
+        ? [currentPage]
+        : [...selected].sort((a, b) => a - b);
+  const opts: ExportOptions = {
+    format,
+    // Sem tamanho escolhido no painel, vale o do molde (o original fica igual ao de sempre).
+    artboard: preset === moldPreset && !mold.artboard ? undefined : (artboard ?? originalOf(mold)),
+    scale,
+    quality,
+    pdf: pdfMode,
+    pages: pageList,
+    separate,
+  };
+  const plan = exportPlan(mold, opts);
+  const count = pageList ? pageList.length : pageCount;
+  const ratioChanged =
+    artboard &&
+    Math.abs(artboard.width / artboard.height - mold.background.width / mold.background.height) >
+      0.005;
+
+  useEffect(() => {
+    if (!remember) return;
+    try {
+      localStorage.setItem(
+        memoryKey,
+        JSON.stringify({ format, quality, pdf: pdfMode, scale, separate } satisfies Remembered),
+      );
+    } catch {}
+  }, [remember, format, quality, pdfMode, scale, separate]);
+
+  return (
+    <Dialog open onOpenChange={(v) => !v && !busy && onClose()}>
+      <DialogContent className="download-panel max-w-md">
+        <DialogTitle>Baixar</DialogTitle>
+        <DialogDescription>
+          Escolha como o arquivo vai sair. Nada aqui muda o molde.
+        </DialogDescription>
+
+        <Choice
+          label="Formato de arquivo"
+          value={format}
+          onChange={(v) => setFormat(v as ExportOptions['format'])}
+          options={(['png', 'jpg', 'pdf'] as const).map((f) => ({
+            value: f,
+            label: formatInfo[f],
+          }))}
+        />
+
+        <Choice
+          label="Tamanho da arte"
+          value={preset}
+          onChange={(v) => setPreset(v as ArtboardPreset)}
+          options={[
+            {
+              value: 'original',
+              label: `Original do molde · ${mold.background.width} × ${mold.background.height}`,
+            },
+            ...Object.entries(ARTBOARD_PRESETS).map(([value, p]) => ({
+              value,
+              label: `${p.label} · ${p.width} × ${p.height}`,
+            })),
+            { value: 'custom', label: 'Personalizado' },
+          ]}
+        />
+        {preset === 'custom' && (
+          <div className="two-fields">
+            {(['width', 'height'] as const).map((k) => (
+              <label key={k} className="field">
+                <span>{k === 'width' ? 'Largura (px)' : 'Altura (px)'}</span>
+                <Input
+                  type="number"
+                  min={1}
+                  max={ARTBOARD_MAX}
+                  value={custom[k]}
+                  onChange={(e) =>
+                    setCustom((c) => ({
+                      ...c,
+                      [k]: Math.min(ARTBOARD_MAX, Math.max(1, Number(e.target.value) || 1)),
+                    }))
+                  }
+                />
+              </label>
+            ))}
+          </div>
+        )}
+        {ratioChanged && (
+          <div className="dl-group" role="radiogroup" aria-label="Como encaixar a arte">
+            {(
+              [
+                ['ajustar', 'Ajustar', 'Arte inteira, com faixas'],
+                ['preencher', 'Preencher', 'Ocupa tudo, corta as bordas'],
+              ] as const
+            ).map(([v, label, hint]) => (
+              <button
+                key={v}
+                type="button"
+                role="radio"
+                aria-checked={mode === v}
+                onClick={() => setMode(v)}
+              >
+                <strong>{label}</strong>
+                <small>{hint}</small>
+              </button>
+            ))}
+          </div>
+        )}
+
+        {format !== 'pdf' && (
+          <label className="field">
+            <span>
+              Tamanho{' '}
+              <small>
+                · {plan.width} × {plan.height} px
+              </small>
+            </span>
+            <div className="dl-scale">
+              <input
+                type="range"
+                min={1}
+                max={2}
+                step={0.25}
+                value={scale}
+                aria-label="Multiplicador de tamanho"
+                onChange={(e) => setScale(Number(e.target.value))}
+              />
+              <output>{scale}×</output>
+            </div>
+          </label>
+        )}
+
+        <div className="field">
+          <span>{format === 'pdf' ? 'Opções predefinidas' : 'Qualidade'}</span>
+          {format === 'png' ? (
+            <p className="small">PNG sai sempre sem perda; use o Tamanho para mais nitidez.</p>
+          ) : format === 'jpg' ? (
+            <div className="dl-group" role="radiogroup" aria-label="Qualidade">
+              {(
+                [
+                  ['compressao', 'Compressão'],
+                  ['alta', 'Alta'],
+                  ['maxima', 'Tamanho máximo'],
+                ] as const
+              ).map(([v, label]) => (
+                <button
+                  key={v}
+                  type="button"
+                  role="radio"
+                  aria-checked={quality === v}
+                  onClick={() => setQuality(v)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <div className="dl-group" role="radiogroup" aria-label="Uso do PDF">
+              {(
+                [
+                  ['digital', 'Digital', 'Leve, para enviar'],
+                  ['impressao', 'Impressão', '300 DPI na página'],
+                ] as const
+              ).map(([v, label, hint]) => (
+                <button
+                  key={v}
+                  type="button"
+                  role="radio"
+                  aria-checked={pdfMode === v}
+                  onClick={() => setPdfMode(v)}
+                >
+                  <strong>{label}</strong>
+                  <small>{hint}</small>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {pageCount > 1 && (
+          <div className="field">
+            <span>Selecionar páginas</span>
+            <div className="dl-group" role="radiogroup" aria-label="Páginas">
+              {(
+                [
+                  ['tudo', 'Tudo'],
+                  ['esta', `Esta página (${currentPage + 1})`],
+                  ['selecao', 'Seleção'],
+                ] as const
+              ).map(([v, label]) => (
+                <button
+                  key={v}
+                  type="button"
+                  role="radio"
+                  aria-checked={pages === v}
+                  onClick={() => setPages(v)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            {pages === 'selecao' && (
+              <div className="slot-checks">
+                {Array.from({ length: pageCount }, (_, i) => (
+                  <label key={i}>
+                    <input
+                      type="checkbox"
+                      checked={selected.includes(i)}
+                      onChange={(e) =>
+                        setSelected((s) =>
+                          e.target.checked ? [...s, i] : s.filter((x) => x !== i),
+                        )
+                      }
+                    />{' '}
+                    {i + 1}
+                  </label>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {format === 'pdf' && count > 1 && (
+          <label className="dl-switch">
+            <input
+              type="checkbox"
+              checked={separate}
+              onChange={(e) => setSeparate(e.target.checked)}
+            />
+            Baixar páginas como arquivos separados
+          </label>
+        )}
+        <label className="dl-switch">
+          <input
+            type="checkbox"
+            checked={remember}
+            onChange={(e) => setRemember(e.target.checked)}
+          />
+          Lembrar estas escolhas neste computador
+        </label>
+
+        {plan.capped && (
+          <p className="notice small">
+            Reduzido para {plan.width} × {plan.height} px: é o máximo que o navegador consegue
+            gerar.
+          </p>
+        )}
+        {result?.warnings.length ? (
+          <details className="dl-warnings">
+            <summary>{result.warnings.length} observações</summary>
+            {result.warnings.map((w) => (
+              <p key={w} className="small">
+                {w}
+              </p>
+            ))}
+          </details>
+        ) : null}
+
+        {result?.url ? (
+          <div className="export-ready" role="status" aria-live="polite">
+            <strong>Seu arquivo está pronto</strong>
+            <div className="button-row">
+              <a
+                className="backup-download export-download"
+                href={result.url}
+                download={result.filename}
+              >
+                <Download size={16} /> Baixar arquivo agora
+              </a>
+              <a
+                className="backup-download export-download export-open"
+                href={result.url}
+                target="_blank"
+                rel="noreferrer"
+              >
+                Abrir para salvar
+              </a>
+            </div>
+          </div>
+        ) : null}
+        <Button
+          className="dl-go"
+          disabled={busy || (pages === 'selecao' && !selected.length)}
+          onClick={() => onExport(opts)}
+        >
+          {busy ? (
+            'Gerando…'
+          ) : (
+            <>
+              <Download /> Baixar · {plan.width} × {plan.height} px · ~
+              {mb(estimateBytes(plan) * count)}
+            </>
+          )}
+        </Button>
+      </DialogContent>
+    </Dialog>
+  );
+}
+/** Tamanho original explícito, para trocar um molde com tamanho próprio de volta ao original. */
+function originalOf(m: Mold): Artboard {
+  return {
+    preset: 'original',
+    width: m.background.width,
+    height: m.background.height,
+    mode: 'ajustar',
+  };
+}

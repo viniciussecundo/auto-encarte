@@ -13,6 +13,8 @@ import {
   type Box,
   type Slot,
   type Artboard,
+  type ExportOptions,
+  exportPlan,
   frame as artFrame,
   hiddenShare,
 } from './encarte';
@@ -517,52 +519,83 @@ export async function exportEdition(
   m: Mold,
   offers: Offer[],
   validity: string,
-  format: 'png' | 'jpg' | 'pdf',
+  /** Formato simples (como antes) ou as escolhas do painel "Baixar". */
+  choice: 'png' | 'jpg' | 'pdf' | ExportOptions,
   name: string,
 ) {
+  const opts: ExportOptions = typeof choice === 'string' ? { format: choice } : choice;
+  const format = opts.format;
   // Ofertas incompletas não bloqueiam: o espaço sai só com o que estiver preenchido.
   if (!offers.length) throw Error('Adicione pelo menos uma oferta para exportar.');
   const errors = moldProblems(m);
   if (errors.length) throw Error(errors.join(' '));
-  const pageCount = Math.ceil(offers.length / m.slots.length);
-  const suggestedName =
-    format === 'pdf'
+  const plan = exportPlan(m, opts);
+  const all = pages(offers, m.slots.length);
+  const chosen = (opts.pages?.length ? opts.pages : all.map((_, i) => i)).filter(
+    (i) => i >= 0 && i < all.length,
+  );
+  if (!chosen.length) throw Error('Escolha pelo menos uma página.');
+  const separate = format === 'pdf' && opts.separate && chosen.length > 1;
+  const many = format !== 'pdf' ? chosen.length > 1 : separate;
+  const suggestedName = many
+    ? name + '-' + format + '.zip'
+    : format === 'pdf'
       ? name + '.pdf'
-      : pageCount > 1
-        ? name + '-' + format + '.zip'
-        : name + '-1.' + format;
+      : name + '-' + (chosen[0] + 1) + '.' + format;
   // Entrega o arquivo por um link real acionado pelo usuário após a renderização.
   // showSaveFilePicker pode ser bloqueado dentro do iframe do Site, mesmo quando
   // o botão original foi clicado; nesse caso o aplicativo acabava mostrando só
   // uma mensagem sem uma ação de download que funcionasse nesse contexto.
   const { jsPDF } = await import('jspdf');
-  const doc =
-    format === 'pdf' ? new jsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait' }) : null;
-  const list = pages(offers, m.slots.length);
-  const outputs: { url: string; filename: string }[] = [];
+  const newDoc = () =>
+    plan.page
+      ? new jsPDF({
+          unit: 'mm',
+          format: [plan.page.w, plan.page.h],
+          orientation: plan.page.w > plan.page.h ? 'landscape' : 'portrait',
+        })
+      : null;
+  let doc = format === 'pdf' && !separate ? newDoc() : null;
+  const outputs: { url?: string; bytes?: Uint8Array; filename: string }[] = [];
   const warnings: string[] = [];
+  if (plan.capped)
+    warnings.push(
+      `Tamanho reduzido para ${plan.width} × ${plan.height} px: é o máximo que o navegador consegue gerar.`,
+    );
   try {
-    for (let i = 0; i < list.length; i++) {
+    for (const [n, i] of chosen.entries()) {
       const host = document.createElement('div');
       host.style.cssText = 'position:fixed;left:-20000px;top:0';
       document.body.appendChild(host);
       let scene: Awaited<ReturnType<typeof compose>> | undefined;
       try {
-        scene = await compose(host, m, list[i], validity, true);
+        scene = await compose(host, m, all[i], validity, true, opts.artboard);
         warnings.push(...scene.warnings);
         if (scene.warnings.some((x) => x.startsWith('Texto')))
           throw Error('Há textos que não cabem. Ajuste o molde ou as descrições.');
-        const ratio = Math.min(4, Math.max(1, 3390 / m.background.height));
+        // Desenha direto na resolução final (texto e fotos de origem), sem ampliar imagem.
         const data = scene.stage.toDataURL({
-          pixelRatio: ratio,
-          mimeType: format === 'jpg' ? 'image/jpeg' : 'image/png',
-          quality: 0.95,
+          pixelRatio: plan.ratio,
+          mimeType: plan.mime,
+          quality: plan.quality,
         });
-        if (doc) {
-          if (i) doc.addPage();
-          const w = Math.min(200, (287 * m.background.width) / m.background.height),
-            h = (w * m.background.height) / m.background.width;
-          doc.addImage(data, 'PNG', (210 - w) / 2, (297 - h) / 2, w, h);
+        if (format === 'pdf' && plan.page) {
+          const page = plan.page;
+          if (separate) doc = newDoc();
+          else if (n) doc!.addPage([page.w, page.h], page.w > page.h ? 'landscape' : 'portrait');
+          doc!.addImage(
+            data,
+            plan.mime === 'image/jpeg' ? 'JPEG' : 'PNG',
+            page.x,
+            page.y,
+            page.iw,
+            page.ih,
+          );
+          if (separate)
+            outputs.push({
+              bytes: new Uint8Array(doc!.output('arraybuffer')),
+              filename: name + '-' + (i + 1) + '.pdf',
+            });
         } else outputs.push({ url: data, filename: name + '-' + (i + 1) + '.' + format });
       } finally {
         scene?.stage.destroy();
@@ -571,25 +604,32 @@ export async function exportEdition(
     }
     let filename = suggestedName;
     let blob: Blob;
-    if (doc) {
-      blob = doc.output('blob');
+    if (format === 'pdf' && !separate) {
+      blob = doc!.output('blob');
     } else if (outputs.length > 1) {
       const { zip, dataUrlBytes } = await import('./zip');
-      const archive = zip(outputs.map((o) => ({ name: o.filename, data: dataUrlBytes(o.url) })));
+      const archive = zip(
+        outputs.map((o) => ({ name: o.filename, data: o.bytes ?? dataUrlBytes(o.url!) })),
+      );
       blob = new Blob([archive as BlobPart], { type: 'application/zip' });
     } else {
       const output = outputs[0];
       filename = output.filename;
-      const encoded = output.url.slice(output.url.indexOf(',') + 1);
-      const binary = atob(encoded);
-      const bytes = Uint8Array.from(binary, (c) => c.charCodeAt(0));
-      blob = new Blob([bytes], { type: format === 'jpg' ? 'image/jpeg' : 'image/png' });
+      if (output.bytes) blob = new Blob([output.bytes as BlobPart], { type: 'application/pdf' });
+      else {
+        const encoded = output.url!.slice(output.url!.indexOf(',') + 1);
+        const binary = atob(encoded);
+        const bytes = Uint8Array.from(binary, (c) => c.charCodeAt(0));
+        blob = new Blob([bytes], { type: format === 'jpg' ? 'image/jpeg' : 'image/png' });
+      }
     }
     return {
       warnings: [...new Set(warnings)],
       filename,
       saved: false as const,
       url: URL.createObjectURL(blob),
+      width: plan.width,
+      height: plan.height,
     };
   } catch (e) {
     throw e;
