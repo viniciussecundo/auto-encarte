@@ -311,7 +311,11 @@ export default function Studio() {
     });
     return () => cancelAnimationFrame(frame);
   }, [adjusting, fullscreen, page]);
-  const onWarnings = useCallback((w: string[]) => setWarnings(w), []);
+  // Só troca quando os avisos mudam, para não redesenhar a tela à toa.
+  const onWarnings = useCallback(
+    (w: string[]) => setWarnings((old) => (old.join('|') === w.join('|') ? old : w)),
+    [],
+  );
   const canReview = Boolean(currentMold && text.trim() && validity.trim());
   const review = async (value = text) => {
     if (!currentMold) throw Error('Cadastre ou escolha um molde.');
