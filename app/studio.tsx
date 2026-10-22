@@ -548,88 +548,6 @@ export default function Studio() {
   }
   /** Fotos copiadas de uma oferta (Ctrl+C), para colar em outra (Ctrl+V). */
   const copiedAssets = useRef<Asset[]>([]);
-  /**
-   * Coloca fotos novas (enviadas, arrastadas ou coladas) numa oferta e sempre salva no cadastro:
-   * no produto ligado à oferta, ou num produto novo com o nome da oferta.
-   */
-  async function addOfferAssets(index: number, incoming: Asset[] | File[]) {
-    const o = edition?.offers[index];
-    if (!o || !incoming.length) return;
-    await run(async () => {
-      const assets: Asset[] = [];
-      for (const item of incoming) {
-        if (item instanceof File) {
-          if (!item.type.startsWith('image/')) continue;
-          setStatus('Enviando foto ' + (assets.length + 1) + '…');
-          assets.push(await upload(item));
-        } else assets.push(item);
-      }
-      if (!assets.length) throw Error('Nenhuma imagem encontrada para adicionar.');
-      const merge = (list: Asset[]) =>
-        [...list, ...assets]
-          .filter((a, i, all) => all.findIndex((b) => b.id === a.id) === i)
-          .slice(0, 8);
-      const linked = products.find((p) => p.id === o.productId);
-      const saved = await save<Product>(
-        'products',
-        linked
-          ? { ...linked, assets: merge(linked.assets) }
-          : {
-              id: uid(),
-              name: o.description.slice(0, 250) || 'Produto sem nome',
-              brand: '',
-              pack: '',
-              unit: o.unit,
-              aliases: [],
-              assets: merge([]),
-              version: 0,
-            },
-      );
-      updateProduct(saved);
-      const added = merge(o.assets).length - o.assets.length;
-      setEdition((prev) =>
-        prev
-          ? {
-              ...prev,
-              offers: prev.offers.map((x, i) =>
-                i === index
-                  ? { ...x, assets: merge(x.assets), productId: saved.id, confirmed: true }
-                  : x,
-              ),
-            }
-          : prev,
-      );
-      setDirty(true);
-      const where = linked
-        ? 'salvas no cadastro do produto.'
-        : 'salvas num produto novo da biblioteca.';
-      setStatus(
-        added <= 0
-          ? 'Essas fotos já estavam na oferta (limite de 8 fotos por oferta).'
-          : added === 1
-            ? '1 foto adicionada e ' + where.replace('salvas', 'salva')
-            : added + ' fotos adicionadas e ' + where,
-      );
-    });
-  }
-  /** Lê imagens da área de transferência (botão "Colar imagem", útil no celular). */
-  async function pasteFromClipboard(index: number) {
-    try {
-      const items = await navigator.clipboard.read();
-      const files: File[] = [];
-      for (const item of items) {
-        const type = item.types.find((t) => t.startsWith('image/'));
-        if (type) files.push(new File([await item.getType(type)], 'colada.png', { type }));
-      }
-      if (files.length) return void addOfferAssets(index, files);
-      const text = await navigator.clipboard.readText().catch(() => '');
-      if (text.startsWith(COPY_MARK) && copiedAssets.current.length)
-        return void addOfferAssets(index, copiedAssets.current);
-      setError('Não há imagem copiada. Copie uma imagem e tente de novo.');
-    } catch {
-      setError('O navegador não liberou a área de transferência. Use Ctrl+V ou envie o arquivo.');
-    }
-  }
   /** Estilo do selo e tamanhos de selo e validade, direto na edição (valem só para este encarte). */
   function patchStyle(patch: Partial<Mold['style']>) {
     setEdition((e) =>
@@ -721,40 +639,42 @@ export default function Studio() {
     (t instanceof HTMLElement && t.isContentEditable);
   const target = () =>
     picker !== null ? picker : edition?.stage === 'layout' && adjusting !== null ? adjusting : null;
-  clip.current = {
-    copy: (e) => {
-      const i = target();
-      if (i === null || !edition || typingTarget(e.target) || window.getSelection()?.toString())
-        return;
-      const assets = edition.offers[i]?.assets || [];
-      if (!assets.length) return;
-      copiedAssets.current = assets;
-      e.clipboardData?.setData('text/plain', COPY_MARK);
-      e.preventDefault();
-      setStatus(
-        (assets.length === 1 ? '1 foto copiada' : assets.length + ' fotos copiadas') +
-          '. Selecione outra oferta e aperte Ctrl+V.',
-      );
-    },
-    paste: (e) => {
-      const i = target();
-      if (i === null || !edition || busy) return;
-      const files = Array.from(e.clipboardData?.files || []).filter((f) =>
-        f.type.startsWith('image/'),
-      );
-      if (files.length) {
+  useEffect(() => {
+    clip.current = {
+      copy: (e) => {
+        const i = target();
+        if (i === null || !edition || typingTarget(e.target) || window.getSelection()?.toString())
+          return;
+        const assets = edition.offers[i]?.assets || [];
+        if (!assets.length) return;
+        copiedAssets.current = assets;
+        e.clipboardData?.setData('text/plain', COPY_MARK);
         e.preventDefault();
-        void addOfferAssets(i, files);
-      } else if (
-        !typingTarget(e.target) &&
-        e.clipboardData?.getData('text/plain') === COPY_MARK &&
-        copiedAssets.current.length
-      ) {
-        e.preventDefault();
-        void addOfferAssets(i, copiedAssets.current);
-      }
-    },
-  };
+        setStatus(
+          (assets.length === 1 ? '1 foto copiada' : assets.length + ' fotos copiadas') +
+            '. Selecione outra oferta e aperte Ctrl+V.',
+        );
+      },
+      paste: (e) => {
+        const i = target();
+        if (i === null || !edition || busy) return;
+        const files = Array.from(e.clipboardData?.files || []).filter((f) =>
+          f.type.startsWith('image/'),
+        );
+        if (files.length) {
+          e.preventDefault();
+          void addOfferAssets(i, files);
+        } else if (
+          !typingTarget(e.target) &&
+          e.clipboardData?.getData('text/plain') === COPY_MARK &&
+          copiedAssets.current.length
+        ) {
+          e.preventDefault();
+          void addOfferAssets(i, copiedAssets.current);
+        }
+      },
+    };
+  });
   useEffect(() => {
     const copy = (e: ClipboardEvent) => clip.current.copy(e);
     const paste = (e: ClipboardEvent) => clip.current.paste(e);
@@ -776,7 +696,89 @@ export default function Studio() {
     } finally {
       setBusy(false);
     }
+  } /**
+   * Coloca fotos novas (enviadas, arrastadas ou coladas) numa oferta e sempre salva no cadastro:
+   * no produto ligado à oferta, ou num produto novo com o nome da oferta.
+   */
+  async function addOfferAssets(index: number, incoming: Asset[] | File[]) {
+    const o = edition?.offers[index];
+    if (!o || !incoming.length) return;
+    await run(async () => {
+      const assets: Asset[] = [];
+      for (const item of incoming) {
+        if (item instanceof File) {
+          if (!item.type.startsWith('image/')) continue;
+          setStatus('Enviando foto ' + (assets.length + 1) + '…');
+          assets.push(await upload(item));
+        } else assets.push(item);
+      }
+      if (!assets.length) throw Error('Nenhuma imagem encontrada para adicionar.');
+      const merge = (list: Asset[]) =>
+        [...list, ...assets]
+          .filter((a, i, all) => all.findIndex((b) => b.id === a.id) === i)
+          .slice(0, 8);
+      const linked = products.find((p) => p.id === o.productId);
+      const saved = await save<Product>(
+        'products',
+        linked
+          ? { ...linked, assets: merge(linked.assets) }
+          : {
+              id: uid(),
+              name: o.description.slice(0, 250) || 'Produto sem nome',
+              brand: '',
+              pack: '',
+              unit: o.unit,
+              aliases: [],
+              assets: merge([]),
+              version: 0,
+            },
+      );
+      updateProduct(saved);
+      const added = merge(o.assets).length - o.assets.length;
+      setEdition((prev) =>
+        prev
+          ? {
+              ...prev,
+              offers: prev.offers.map((x, i) =>
+                i === index
+                  ? { ...x, assets: merge(x.assets), productId: saved.id, confirmed: true }
+                  : x,
+              ),
+            }
+          : prev,
+      );
+      setDirty(true);
+      const where = linked
+        ? 'salvas no cadastro do produto.'
+        : 'salvas num produto novo da biblioteca.';
+      setStatus(
+        added <= 0
+          ? 'Essas fotos já estavam na oferta (limite de 8 fotos por oferta).'
+          : added === 1
+            ? '1 foto adicionada e ' + where.replace('salvas', 'salva')
+            : added + ' fotos adicionadas e ' + where,
+      );
+    });
   }
+  /** Lê imagens da área de transferência (botão "Colar imagem", útil no celular). */
+  async function pasteFromClipboard(index: number) {
+    try {
+      const items = await navigator.clipboard.read();
+      const files: File[] = [];
+      for (const item of items) {
+        const type = item.types.find((t) => t.startsWith('image/'));
+        if (type) files.push(new File([await item.getType(type)], 'colada.png', { type }));
+      }
+      if (files.length) return void addOfferAssets(index, files);
+      const text = await navigator.clipboard.readText().catch(() => '');
+      if (text.startsWith(COPY_MARK) && copiedAssets.current.length)
+        return void addOfferAssets(index, copiedAssets.current);
+      setError('Não há imagem copiada. Copie uma imagem e tente de novo.');
+    } catch {
+      setError('O navegador não liberou a área de transferência. Use Ctrl+V ou envie o arquivo.');
+    }
+  }
+
   async function importFolder(files: FileList | File[] | null, kind: 'products' | 'molds') {
     if (!files || !data) return;
     const selected = Array.from(files).filter((f) => /\.(png|jpe?g)$/i.test(f.name));
