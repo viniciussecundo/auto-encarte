@@ -2256,3 +2256,15 @@ h2 {
   justify-self: start;
   width: auto;
 }
+
+.photo-drop {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border: 2px dashed var(--border);
+  border-radius: 12px;
+}
+.photo-drop.over {
+  border-color: var(--primary);
+  background: var(--primary-soft, transparent);
+}
