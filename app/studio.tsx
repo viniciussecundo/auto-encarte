@@ -48,7 +48,7 @@ import {
   Undo2,
   Redo2,
 } from 'lucide-react';
-import { Choice, TextField } from './fields';
+import { Choice, PriceInput, TextField } from './fields';
 import CanvasPreview from './canvas-preview';
 import OfferAdjustPanel from './offer-adjust';
 import ChangesDialog from './changes-dialog';
@@ -82,13 +82,13 @@ import {
   normalize,
   splitProducts,
   parseList,
-  parsePrice,
   cleanAdjust,
   fullAdjust,
   priceStyleOf,
   validityLine,
   pending,
   emptyOffer,
+  parseTypedPrice,
   price,
   pages,
   suggest,
@@ -116,7 +116,6 @@ type Data = {
 };
 const emptyOffers: Offer[] = [];
 const emptyProducts: Product[] = [];
-const COPY_MARK = 'auto-encarte:fotos';
 export default function Studio() {
   const [moldDay, setMoldDay] = useState(todayDay),
     [capacity, setCapacity] = useState('24'),
@@ -562,6 +561,13 @@ export default function Studio() {
   }
   /** Fotos copiadas de uma oferta (Ctrl+C), para colar em outra (Ctrl+V). */
   const copiedOffer = useRef<Offer | null>(null);
+  /** Saiu da aba depois de copiar? Então o que vier no Ctrl+V pode ser outra imagem. */
+  const leftAfterCopy = useRef(false);
+  useEffect(() => {
+    const blur = () => (leftAfterCopy.current = true);
+    window.addEventListener('blur', blur);
+    return () => window.removeEventListener('blur', blur);
+  }, []);
   /** Estilo do selo e tamanhos de selo e validade, direto na edição (valem só para este encarte). */
   function patchStyle(patch: Partial<Mold['style']>) {
     setEdition((e) =>
@@ -623,7 +629,8 @@ export default function Studio() {
   const shortcuts = useRef<(e: KeyboardEvent) => void>(() => {});
   const onShortcut = (e: KeyboardEvent) => {
     if (!(e.ctrlKey || e.metaKey) || e.altKey || !edition || view !== 'new') return;
-    if (document.querySelector('[role="dialog"]')) return;
+    // A tela cheia não é uma janela que bloqueia: atalhos continuam valendo nela.
+    if (document.querySelector('[role="dialog"]:not(.fs-editor)')) return;
     const key = e.key.toLowerCase();
     const typing = e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement;
     if ((key === 'z' || key === 'y') && !typing) {
@@ -668,32 +675,35 @@ export default function Studio() {
         const i = target();
         if (i === null || !edition || typingTarget(e.target) || window.getSelection()?.toString())
           return;
-        const assets = edition.offers[i]?.assets || [];
-        if (!assets.length) return;
-        copiedOffer.current = structuredClone(edition.offers[i]);
-        e.clipboardData?.setData('text/plain', COPY_MARK);
+        if (!edition.offers[i]?.assets.length) return;
         e.preventDefault();
-        setStatus(
-          (assets.length === 1 ? '1 foto copiada' : assets.length + ' fotos copiadas') +
-            '. Selecione outra oferta e aperte Ctrl+V.',
-        );
+        copyOffer(i);
       },
       paste: (e) => {
         const i = target();
         if (i === null || !edition || busy) return;
-        const files = Array.from(e.clipboardData?.files || []).filter((f) =>
-          f.type.startsWith('image/'),
-        );
-        if (files.length) {
-          e.preventDefault();
-          void addOfferAssets(i, files);
-        } else if (
-          !typingTarget(e.target) &&
-          e.clipboardData?.getData('text/plain') === COPY_MARK &&
-          copiedOffer.current?.assets.length
-        ) {
+        // Imagens podem vir em `files` ou só em `items`, conforme o navegador e a origem.
+        const data = e.clipboardData;
+        const files = [
+          ...Array.from(data?.files || []),
+          ...Array.from(data?.items || [])
+            .filter((it) => it.kind === 'file')
+            .map((it) => it.getAsFile())
+            .filter((f): f is File => Boolean(f)),
+        ].filter((f, k, all) => f.type.startsWith('image/') && all.indexOf(f) === k);
+        const copied = copiedOffer.current;
+        const text = data?.getData('text/plain') ?? '';
+        // Copiou aqui e colou aqui sem sair da aba: é o produto copiado.
+        const internal =
+          copied?.assets.length &&
+          !leftAfterCopy.current &&
+          (files.length > 0 || text === copied.description);
+        if (internal) {
           e.preventDefault();
           pasteCopied(i);
+        } else if (files.length) {
+          e.preventDefault();
+          void addOfferAssets(i, files.slice(0, 1));
         }
       },
     };
@@ -798,6 +808,48 @@ export default function Studio() {
       );
     });
   }
+  /**
+   * Copia o produto do bloco: a foto vai para a área de transferência do computador (cola em
+   * qualquer site ou app) e, dentro do encarte, colar traz o produto inteiro.
+   */
+  function copyOffer(index: number) {
+    const o = edition?.offers[index];
+    if (!o?.assets.length) return;
+    copiedOffer.current = structuredClone(o);
+    leftAfterCopy.current = false;
+    const png = fetch('/api/assets/' + o.assets[0].id)
+      .then((r) => r.blob())
+      .then(async (blob) => {
+        if (blob.type === 'image/png') return blob;
+        // A área de transferência só aceita PNG: converte as outras imagens.
+        const bitmap = await createImageBitmap(blob);
+        const c = document.createElement('canvas');
+        c.width = bitmap.width;
+        c.height = bitmap.height;
+        c.getContext('2d')!.drawImage(bitmap, 0, 0);
+        return new Promise<Blob>((ok, fail) =>
+          c.toBlob((b) => (b ? ok(b) : fail(Error('png'))), 'image/png'),
+        );
+      });
+    const done = (image: boolean) =>
+      setStatus(
+        (image ? 'Foto copiada' : 'Produto copiado') +
+          ': aponte para outro bloco e aperte Ctrl+V' +
+          (image ? ', ou cole a foto em qualquer site.' : '.'),
+      );
+    if (typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write)
+      navigator.clipboard
+        .write([new ClipboardItem({ 'image/png': png })])
+        .then(() => done(true))
+        .catch(() => {
+          void navigator.clipboard?.writeText(o.description).catch(() => {});
+          done(false);
+        });
+    else {
+      void navigator.clipboard?.writeText(o.description).catch(() => {});
+      done(false);
+    }
+  }
   /** Cola as fotos copiadas; num bloco sem nome, cola o produto inteiro (nome, preço e cadastro). */
   function pasteCopied(index: number) {
     const src = copiedOffer.current;
@@ -828,10 +880,8 @@ export default function Studio() {
         const type = item.types.find((t) => t.startsWith('image/'));
         if (type) files.push(new File([await item.getType(type)], 'colada.png', { type }));
       }
+      if (copiedOffer.current?.assets.length && !leftAfterCopy.current) return pasteCopied(index);
       if (files.length) return void addOfferAssets(index, files);
-      const text = await navigator.clipboard.readText().catch(() => '');
-      if (text.startsWith(COPY_MARK) && copiedOffer.current?.assets.length)
-        return pasteCopied(index);
       setError('Não há imagem copiada. Copie uma imagem e tente de novo.');
     } catch {
       setError('O navegador não liberou a área de transferência. Use Ctrl+V ou envie o arquivo.');
@@ -1243,9 +1293,7 @@ export default function Studio() {
                     size="sm"
                     disabled={!adjustingOffer.assets.length}
                     onClick={() => {
-                      copiedOffer.current = structuredClone(adjustingOffer);
-                      void navigator.clipboard?.writeText(COPY_MARK).catch(() => {});
-                      setStatus('Fotos copiadas. Selecione outro produto e aperte Ctrl+V.');
+                      copyOffer(adjusting ?? 0);
                     }}
                   >
                     Copiar fotos
@@ -1673,15 +1721,13 @@ export default function Studio() {
                                       <div className="price-fields">
                                         <label className="field">
                                           <span>Preço R$</span>
-                                          <Input
-                                            aria-label={'Preço da oferta ' + (index + 1)}
-                                            key={o.id + 'price' + o.cents}
-                                            defaultValue={price(o.cents)}
-                                            onBlur={(e) =>
-                                              patchOffer(index, {
-                                                cents: parsePrice(e.target.value),
-                                              })
-                                            }
+                                          <PriceInput
+                                            key={o.id + 'price'}
+                                            label={'Preço da oferta ' + (index + 1)}
+                                            cents={o.cents}
+                                            parse={parseTypedPrice}
+                                            format={price}
+                                            onChange={(cents) => patchOffer(index, { cents })}
                                           />
                                         </label>
                                         <TextField
@@ -1804,6 +1850,32 @@ export default function Studio() {
                           <div className="preview-actions">
                             {currentMold && (
                               <span className="tag">{currentMold.slots.length} espaços</span>
+                            )}
+                            {edition && (
+                              <span
+                                className="zoom-bar"
+                                role="group"
+                                aria-label="Desfazer e refazer"
+                              >
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  title="Desfazer (Ctrl+Z)"
+                                  disabled={!history.canUndo()}
+                                  onClick={() => undo()}
+                                >
+                                  <Undo2 /> Desfazer
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  title="Refazer (Ctrl+Shift+Z)"
+                                  disabled={!history.canRedo()}
+                                  onClick={() => undo(true)}
+                                >
+                                  <Redo2 /> Refazer
+                                </Button>
+                              </span>
                             )}
                             {edition && (
                               <Button
@@ -1968,6 +2040,30 @@ export default function Studio() {
                                 <span className="fs-title">
                                   {edition.name || 'Encarte'}
                                   {dirty ? ' •' : ''}
+                                </span>
+                                <span
+                                  className="zoom-bar"
+                                  role="group"
+                                  aria-label="Desfazer e refazer"
+                                >
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    title="Desfazer (Ctrl+Z)"
+                                    disabled={!history.canUndo()}
+                                    onClick={() => undo()}
+                                  >
+                                    <Undo2 /> Desfazer
+                                  </Button>
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    title="Refazer (Ctrl+Shift+Z)"
+                                    disabled={!history.canRedo()}
+                                    onClick={() => undo(true)}
+                                  >
+                                    <Redo2 /> Refazer
+                                  </Button>
                                 </span>
                                 {chunks.length > 1 && (
                                   <span className="zoom-bar" role="group" aria-label="Página">
@@ -2387,9 +2483,7 @@ export default function Studio() {
                   variant="outline"
                   disabled={!edition.offers[picker].assets.length}
                   onClick={() => {
-                    copiedOffer.current = structuredClone(edition.offers[picker]);
-                    void navigator.clipboard?.writeText(COPY_MARK).catch(() => {});
-                    setStatus('Fotos copiadas. Abra outra oferta e cole.');
+                    copyOffer(picker);
                   }}
                 >
                   Copiar fotos

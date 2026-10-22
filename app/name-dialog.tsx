@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/dialog';
-import { parsePrice, type Asset } from '@/lib/encarte';
+import { parseTypedPrice, type Asset } from '@/lib/encarte';
 
 /** Foto nova num bloco sem produto: pergunta o nome (e o preço) para cadastrar na hora. */
 export default function NameDialog({
@@ -33,7 +33,7 @@ export default function NameDialog({
     [preview],
   );
   const [price, setPrice] = useState('');
-  const cents = price.trim() ? parsePrice(price.trim()) : null;
+  const cents = price.trim() ? parseTypedPrice(price) : null;
   const invalid = Boolean(price.trim()) && cents === null;
   const submit = () => name.trim() && !invalid && onSave(name.trim(), cents);
   return (

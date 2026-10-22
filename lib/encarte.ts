@@ -285,6 +285,12 @@ export function slotColors(m: Mold, s: Slot) {
  * Aceita "15,95", "15.95", "9,9", "1.299,90" e "R$ 10".
  * Inteiros só valem com "R$" para não confundir quantidades com preços.
  */
+/** Preço digitado num campo: aceita também número inteiro ("10" = R$ 10,00). */
+export function parseTypedPrice(s: string): number | null {
+  const v = s.trim().replace(/^R\$\s*/i, '');
+  if (/^\d{1,6}$/.test(v)) return Number(v) * 100;
+  return parsePrice(s);
+}
 export function parsePrice(s: string): number | null {
   const raw = s.trim();
   const currency = /^R\$/i.test(raw);

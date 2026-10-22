@@ -1,4 +1,5 @@
 'use client';
+import { useState } from 'react';
 import { Input } from '@/components/ui/input';
 import {
   Select,
@@ -63,5 +64,41 @@ export function TextField({
       />
       {error && <small className="field-error">{error}</small>}
     </label>
+  );
+}
+/**
+ * Preço digitado: mostra o que a pessoa digita, grava assim que é um preço válido
+ * (aceita "10", "10,5", "10,50", "R$ 10") e volta a seguir o valor salvo fora do foco.
+ */
+export function PriceInput({
+  label,
+  cents,
+  onChange,
+  parse,
+  format,
+}: {
+  label: string;
+  cents: number | null;
+  onChange: (cents: number | null) => void;
+  parse: (s: string) => number | null;
+  format: (cents: number | null) => string;
+}) {
+  const [draft, setDraft] = useState<string | null>(null);
+  return (
+    <Input
+      aria-label={label}
+      inputMode="decimal"
+      value={draft ?? format(cents)}
+      aria-invalid={draft !== null && draft.trim() !== '' && parse(draft) === null}
+      onChange={(e) => {
+        setDraft(e.target.value);
+        const c = parse(e.target.value);
+        if (c !== null) onChange(c);
+      }}
+      onBlur={() => {
+        if (draft !== null) onChange(draft.trim() ? parse(draft) : null);
+        setDraft(null);
+      }}
+    />
   );
 }
