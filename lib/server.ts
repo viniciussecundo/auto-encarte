@@ -98,6 +98,15 @@ const mold = z.object({
     validitySize: z.number().min(50).max(400).optional(),
     validityText: z.string().max(200).optional(),
   }),
+  artboard: z
+    .object({
+      preset: z.enum(['original', 'story', 'retrato', 'quadrado', 'a4', 'custom']),
+      width: z.number().min(1).max(12000),
+      height: z.number().min(1).max(12000),
+      mode: z.enum(['ajustar', 'preencher']),
+      band: color.optional(),
+    })
+    .optional(),
   archived: z.boolean().optional(),
   version: z.number().int().min(0),
 });

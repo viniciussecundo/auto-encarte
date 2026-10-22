@@ -12,6 +12,9 @@ import {
   type Offer,
   type Box,
   type Slot,
+  type Artboard,
+  frame as artFrame,
+  hiddenShare,
 } from './encarte';
 export type ExportDownload = {
   warnings: string[];
@@ -20,6 +23,45 @@ export type ExportDownload = {
   url?: string;
 };
 const cache = new Map<string, Promise<HTMLImageElement>>();
+/**
+ * Cor predominante da borda do fundo, para as faixas do modo Ajustar. Usa a cor mais frequente
+ * (e não a média), para logotipos e selos encostados na borda não mudarem o tom.
+ */
+export function edgeColor(img: HTMLImageElement) {
+  const N = 96;
+  const c = document.createElement('canvas');
+  c.width = N;
+  c.height = N;
+  const ctx = c.getContext('2d');
+  if (!ctx) return '#ffffff';
+  ctx.drawImage(img, 0, 0, N, N);
+  const d = ctx.getImageData(0, 0, N, N).data;
+  const groups = new Map<number, { n: number; r: number; g: number; b: number }>();
+  for (let i = 0; i < N; i++)
+    for (const [x, y] of [
+      [i, 0],
+      [i, N - 1],
+      [0, i],
+      [N - 1, i],
+    ]) {
+      const k = (y * N + x) * 4;
+      // Agrupa tons parecidos (passos de 16) e guarda a média real de cada grupo.
+      const key = ((d[k] >> 4) << 8) | ((d[k + 1] >> 4) << 4) | (d[k + 2] >> 4);
+      const g = groups.get(key) ?? { n: 0, r: 0, g: 0, b: 0 };
+      g.n++;
+      g.r += d[k];
+      g.g += d[k + 1];
+      g.b += d[k + 2];
+      groups.set(key, g);
+    }
+  const top = [...groups.values()].sort((a, b) => b.n - a.n)[0];
+  if (!top) return '#ffffff';
+  const hex = (v: number) =>
+    Math.round(v / top.n)
+      .toString(16)
+      .padStart(2, '0');
+  return '#' + hex(top.r) + hex(top.g) + hex(top.b);
+}
 export function loadImage(id: string) {
   if (!cache.has(id))
     cache.set(
@@ -125,13 +167,25 @@ export async function compose(
   validity: string,
   /** Arquivo final: o que estiver incompleto fica em branco, sem avisos na arte. */
   print = false,
+  /** Tamanho da arte só para esta vez (exportação); sem ele vale o do molde. */
+  artboard?: Artboard,
 ) {
   const K = (await import('konva')).default;
   await loadFont(m.style.font);
-  const W = m.background.width,
-    H = m.background.height;
-  const stage = new K.Stage({ container, width: W, height: H });
-  const layer = new K.Layer();
+  // Tudo abaixo é medido no tamanho do fundo (W×H); a camada leva a arte para a área de
+  // trabalho com uma escala única, então nada é esticado. No tamanho original é a identidade.
+  const f = artFrame(m, artboard);
+  const W = f.W0,
+    H = f.H0;
+  const stage = new K.Stage({ container, width: f.W, height: f.H });
+  const original = f.s === 1 && !f.ox && !f.oy && f.W === W && f.H === H;
+  if (!original) {
+    const base = new K.Layer({ listening: false });
+    const band = (artboard ?? m.artboard)?.band ?? edgeColor(await loadImage(m.background.id));
+    base.add(new K.Rect({ width: f.W, height: f.H, fill: band }));
+    stage.add(base);
+  }
+  const layer = new K.Layer({ x: f.ox, y: f.oy, scaleX: f.s, scaleY: f.s });
   stage.add(layer);
   const warnings: string[] = [];
   /** Caixas finais de cada produto (foto, nome, selo), para editar direto na prévia. */
@@ -418,8 +472,42 @@ export async function compose(
       fitText(o.unit, unit.at, unit.size, colors.priceText, 'center', true);
       box.parts = parts;
     }
+    // Elementos que a área de trabalho corta (modo Preencher) são sinalizados, nunca escondidos.
+    const cuts: {
+      index: number;
+      part: 'produto' | 'preço' | 'nome' | 'validade';
+      hidden: number;
+    }[] = [];
+    if (!original) {
+      const check = (index: number, part: (typeof cuts)[number]['part'], b: Box | null) => {
+        const hidden = b ? hiddenShare(f, b) : 0;
+        if (hidden > 0.001) cuts.push({ index, part, hidden });
+      };
+      boxes.forEach((b, i) => {
+        check(i, 'produto', b.photo);
+        check(i, 'nome', b.name);
+        check(i, 'preço', b.price);
+      });
+      if (validityBox) check(-1, 'validade', validityBox);
+      for (const c of cuts)
+        warnings.push(
+          (c.index < 0 ? 'Validade' : 'Espaço ' + (c.index + 1) + ': ' + c.part) +
+            ' cortado ' +
+            Math.ceil(c.hidden * 100) +
+            '% pelo tamanho da arte. Ajuste no editor ou use o modo Ajustar.',
+        );
+    }
     layer.draw();
-    return { stage, layer, K, boxes, validityBox, warnings: [...new Set(warnings)] };
+    return {
+      stage,
+      layer,
+      K,
+      boxes,
+      validityBox,
+      frame: f,
+      cuts,
+      warnings: [...new Set(warnings)],
+    };
   } catch (e) {
     stage.destroy();
     throw e;

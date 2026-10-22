@@ -46,6 +46,8 @@ export type Mold = {
     /** Texto livre da validade; vazio usa "OFERTAS VÁLIDAS" + a data da edição. */
     validityText?: string;
   };
+  /** Área de trabalho (tamanho da arte). Sem ela vale o tamanho original do fundo. */
+  artboard?: Artboard;
   archived?: boolean;
   version: number;
 };
@@ -632,4 +634,67 @@ export function applyChanges(offers: Offer[], changes: Change[]): Offer[] {
     else if (c.kind === 'incluir' && c.offer) add.push(c.offer);
   }
   return [...next.filter((_, i) => !drop.has(i)), ...add];
+}
+
+/** Tamanho da arte: área de trabalho do molde, independente do tamanho do fundo. */
+export type ArtboardPreset = 'original' | 'story' | 'retrato' | 'quadrado' | 'a4' | 'custom';
+/**
+ * `ajustar`: a arte inteira cabe e sobram faixas; `preencher`: ocupa tudo e o excedente é cortado.
+ * `band`: cor das faixas (sem ela, usa a cor detectada na borda do fundo).
+ */
+export type Artboard = {
+  preset: ArtboardPreset;
+  width: number;
+  height: number;
+  mode: 'ajustar' | 'preencher';
+  band?: string;
+};
+export const ARTBOARD_PRESETS: Record<
+  Exclude<ArtboardPreset, 'original' | 'custom'>,
+  { label: string; width: number; height: number }
+> = {
+  story: { label: 'Story / Status', width: 1080, height: 1920 },
+  retrato: { label: 'Instagram retrato', width: 1080, height: 1350 },
+  quadrado: { label: 'Instagram quadrado', width: 1080, height: 1080 },
+  a4: { label: 'A4 para impressão (300 DPI)', width: 2480, height: 3508 },
+};
+export const ARTBOARD_MAX = 12000;
+/**
+ * Como a arte do molde (fundo e elementos, medidos no tamanho do fundo W0×H0) entra na área de
+ * trabalho W×H: escala única `s` nos dois eixos e deslocamento (ox, oy). Nada é esticado.
+ * No tamanho original é a identidade (s = 1, sem deslocamento).
+ */
+export type Frame = {
+  W: number;
+  H: number;
+  W0: number;
+  H0: number;
+  s: number;
+  ox: number;
+  oy: number;
+};
+export function frame(m: Pick<Mold, 'background' | 'artboard'>, override?: Artboard): Frame {
+  const W0 = m.background.width,
+    H0 = m.background.height;
+  const a = override ?? m.artboard;
+  if (!a || a.preset === 'original') return { W: W0, H: H0, W0, H0, s: 1, ox: 0, oy: 0 };
+  const W = Math.min(ARTBOARD_MAX, Math.max(1, a.width)),
+    H = Math.min(ARTBOARD_MAX, Math.max(1, a.height));
+  const s = a.mode === 'preencher' ? Math.max(W / W0, H / H0) : Math.min(W / W0, H / H0);
+  return { W, H, W0, H0, s, ox: (W - W0 * s) / 2, oy: (H - H0 * s) / 2 };
+}
+/** Caixa medida no fundo original (px) levada para a área de trabalho (px). */
+export function toArtboard(f: Frame, b: Box): Box {
+  return { x: f.ox + b.x * f.s, y: f.oy + b.y * f.s, w: b.w * f.s, h: b.h * f.s };
+}
+/** Fração da caixa que fica fora da área de trabalho (0 = inteira, 1 = toda cortada). */
+export function hiddenShare(f: Frame, b: Box) {
+  const a = toArtboard(f, b);
+  const area = a.w * a.h;
+  if (area <= 0) return 0;
+  const w = Math.max(0, Math.min(a.x + a.w, f.W) - Math.max(a.x, 0)),
+    h = Math.max(0, Math.min(a.y + a.h, f.H) - Math.max(a.y, 0));
+  const hidden = 1 - (w * h) / area;
+  // Arredonda o ruído de ponto flutuante: "quase nada" cortado conta como inteiro.
+  return hidden < 1e-9 ? 0 : Math.min(1, hidden);
 }

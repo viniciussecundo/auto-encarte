@@ -241,16 +241,20 @@ export default function CanvasPreview({
         }
         const { stage, K } = scene;
         callbacks.current.onWarnings?.(scene.warnings);
-        const W = mold.background.width,
-          H = mold.background.height;
+        // W×H: medidas do fundo, em que os elementos são editados; a área de trabalho (frame)
+        // pode ter outro tamanho, e as camadas de edição recebem a mesma escala da arte.
+        const f = scene.frame;
+        const W = f.W0,
+          H = f.H0;
+        const fit = { x: f.ox, y: f.oy, scaleX: f.s, scaleY: f.s };
         let lastWidth = 0;
         const scale = () => {
           const width = (wrapper.current?.clientWidth || 500) * zoomRef.current;
           if (Math.abs(width - lastWidth) < 0.5) return;
           lastWidth = width;
-          const ratio = width / W;
+          const ratio = width / f.W;
           stage.width(width);
-          stage.height(H * ratio);
+          stage.height(f.H * ratio);
           stage.scale({ x: ratio, y: ratio });
           stage.draw();
         };
@@ -304,7 +308,7 @@ export default function CanvasPreview({
         }
         scale();
         if (clickable && !selection) {
-          const hits = new K.Layer();
+          const hits = new K.Layer(fit);
           stage.add(hits);
           mold.slots.slice(0, offers.length).forEach((s, i) => {
             const active = i === activeOffer;
@@ -350,7 +354,7 @@ export default function CanvasPreview({
           });
         // Validade: clicar seleciona; arrastar move; as alças mudam o tamanho do texto.
         if (clickable && !selection && editsValidity) {
-          const vl = new K.Layer();
+          const vl = new K.Layer(fit);
           stage.add(vl);
           // A seleção cobre só o texto; arrastar e redimensionar atualizam a caixa do molde.
           const mb = {
@@ -449,7 +453,7 @@ export default function CanvasPreview({
             targets.push({ key: 'name', box: info.name, drag: true });
             if (info.price) targets.push({ key: 'price', box: info.price, drag: true });
           }
-          const layer = new K.Layer();
+          const layer = new K.Layer(fit);
           editLayer = layer;
           stage.add(layer);
           if (inside && info.price)
@@ -541,7 +545,7 @@ export default function CanvasPreview({
         };
         buildEdit();
         if (selection) {
-          const outlines = new K.Layer();
+          const outlines = new K.Layer(fit);
           stage.add(outlines);
           mold.slots.forEach((s, i) => {
             const r = new K.Rect({
