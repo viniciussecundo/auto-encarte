@@ -16,6 +16,10 @@ import {
   type Offer,
   type Product,
   type SlotColors,
+  ARTBOARD_MAX,
+  ARTBOARD_PRESETS,
+  type Artboard,
+  type ArtboardPreset,
 } from '@/lib/encarte';
 const boxKeys = ['x', 'y', 'w', 'h'] as const;
 const labels = { x: 'Esquerda %', y: 'Topo %', w: 'Largura %', h: 'Altura %' };
@@ -36,7 +40,10 @@ export default function MoldEditor({
   edition?: boolean;
 }) {
   const [m, setM] = useState<Mold>(structuredClone(initial)),
-    [tab, setTab] = useState<'slots' | 'colors' | 'style'>('slots'),
+    [tab, setTab] = useState<'slots' | 'colors' | 'style' | 'size'>('slots'),
+    /** Tamanho da arte em teste: só vira definitivo numa cópia do molde. */
+    [size, setSize] = useState<Artboard | undefined>(initial.artboard),
+    [cutNotes, setCutNotes] = useState<string[]>([]),
     [selection, setSelection] = useState<Selection>({ index: 0, part: 'slot' }),
     [rows, setRows] = useState(new Set(initial.slots.map((s) => Math.round(s.y * 10000))).size),
     [cols, setCols] = useState(new Set(initial.slots.map((s) => Math.round(s.x * 10000))).size),
@@ -130,8 +137,9 @@ export default function MoldEditor({
             type="number"
             min={0}
             max={100}
-            step={0.1}
-            value={Math.round(b[k] * 10000) / 100}
+            step="any"
+            // Mostra até 6 casas: o valor guardado não é arredondado ao editar.
+            value={Number((b[k] * 100).toFixed(6))}
             onChange={(e) => change({ ...b, [k]: Number(e.target.value) / 100 })}
           />
         </label>
@@ -163,6 +171,29 @@ export default function MoldEditor({
       ...m,
       slots: m.slots.map((s) => (activeIds.includes(s.id) ? { ...s, colors: undefined } : s)),
     });
+  }
+  /** Tamanho novo vira uma cópia do molde (o original fica intacto); no encarte, vale só nele. */
+  async function submitSized() {
+    const label = size
+      ? size.preset === 'custom'
+        ? `${size.width}×${size.height}`
+        : size.preset === 'original'
+          ? 'Original'
+          : ARTBOARD_PRESETS[size.preset].label
+      : 'Original';
+    const sized = { ...m, artboard: size };
+    setBusy(true);
+    setError('');
+    try {
+      await onSave(
+        edition ? sized : { ...sized, id: uid(), version: 0, name: m.name + ' — ' + label },
+      );
+      onClose();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
   }
   async function submit(copy = false) {
     setError('');
@@ -259,6 +290,7 @@ export default function MoldEditor({
                 ['slots', '1. Espaços'],
                 ['colors', '2. Cores'],
                 ['style', '3. Estilo'],
+                ['size', '4. Tamanho da arte'],
               ] as const
             ).map(([key, label]) => (
               <button
@@ -412,6 +444,129 @@ export default function MoldEditor({
               </Button>
             </>
           )}
+          {tab === 'size' && (
+            <>
+              <h2>Tamanho da arte</h2>
+              <p className="small">
+                Teste outro tamanho na prévia. Para usar de vez, crie uma cópia do molde nesse
+                tamanho: o molde original continua igual.
+              </p>
+              <Choice
+                label="Tamanho"
+                value={size?.preset ?? 'original'}
+                onChange={(v) => {
+                  const preset = v as ArtboardPreset;
+                  if (preset === 'original') return setSize(undefined);
+                  const p =
+                    preset === 'custom'
+                      ? {
+                          width: size?.width ?? m.background.width,
+                          height: size?.height ?? m.background.height,
+                        }
+                      : ARTBOARD_PRESETS[preset];
+                  setSize({
+                    preset,
+                    width: p.width,
+                    height: p.height,
+                    mode: size?.mode ?? 'ajustar',
+                    band: size?.band,
+                  });
+                }}
+                options={[
+                  {
+                    value: 'original',
+                    label: `Original do molde · ${m.background.width} × ${m.background.height}`,
+                  },
+                  ...Object.entries(ARTBOARD_PRESETS).map(([value, p]) => ({
+                    value,
+                    label: `${p.label} · ${p.width} × ${p.height}`,
+                  })),
+                  { value: 'custom', label: 'Personalizado' },
+                ]}
+              />
+              {size?.preset === 'custom' && (
+                <div className="two-fields">
+                  {(['width', 'height'] as const).map((k) => (
+                    <label key={k} className="field">
+                      <span>{k === 'width' ? 'Largura (px)' : 'Altura (px)'}</span>
+                      <Input
+                        type="number"
+                        min={1}
+                        max={ARTBOARD_MAX}
+                        value={size[k]}
+                        onChange={(e) =>
+                          setSize({
+                            ...size,
+                            [k]: Math.min(ARTBOARD_MAX, Math.max(1, Number(e.target.value) || 1)),
+                          })
+                        }
+                      />
+                    </label>
+                  ))}
+                </div>
+              )}
+              {size && (
+                <>
+                  <div className="dl-group" role="radiogroup" aria-label="Como encaixar a arte">
+                    {(
+                      [
+                        ['ajustar', 'Ajustar', 'Arte inteira, com faixas'],
+                        ['preencher', 'Preencher', 'Ocupa tudo, corta as bordas'],
+                      ] as const
+                    ).map(([v, label, hint]) => (
+                      <button
+                        key={v}
+                        type="button"
+                        role="radio"
+                        aria-checked={size.mode === v}
+                        onClick={() => setSize({ ...size, mode: v })}
+                      >
+                        <strong>{label}</strong>
+                        <small>{hint}</small>
+                      </button>
+                    ))}
+                  </div>
+                  {size.mode === 'ajustar' && (
+                    <div className="two-fields">
+                      <label className="dl-switch">
+                        <input
+                          type="checkbox"
+                          checked={size.band === undefined}
+                          onChange={(e) =>
+                            setSize({ ...size, band: e.target.checked ? undefined : '#ffffff' })
+                          }
+                        />
+                        Cor das faixas automática (borda do fundo)
+                      </label>
+                      {size.band !== undefined && (
+                        <TextField
+                          label="Cor das faixas"
+                          type="color"
+                          value={size.band}
+                          onChange={(band) => setSize({ ...size, band })}
+                        />
+                      )}
+                    </div>
+                  )}
+                </>
+              )}
+              {cutNotes.length > 0 && (
+                <div className="notice small" role="status">
+                  <strong>{cutNotes.length} elementos cortados</strong> (marcados em vermelho na
+                  prévia):
+                  {cutNotes.map((n) => (
+                    <div key={n}>{n.replace(' Ajuste no editor ou use o modo Ajustar.', '')}</div>
+                  ))}
+                </div>
+              )}
+              <Button
+                disabled={busy || size === initial.artboard}
+                onClick={() => void submitSized()}
+              >
+                {edition ? 'Usar este tamanho neste encarte' : 'Criar cópia do molde neste tamanho'}
+              </Button>
+            </>
+          )}
           {tab === 'style' && (
             <>
               <h2>Estilo de todo o molde</h2>
@@ -561,9 +716,10 @@ export default function MoldEditor({
                 zoom={zoom / 100}
                 minZoom={0.6}
                 onZoom={(z) => setZoom(Math.round(z * 100))}
-                mold={m}
+                mold={size === m.artboard ? m : { ...m, artboard: size }}
                 offers={sample}
                 validity="10 A 12/09/2026"
+                onWarnings={(w) => setCutNotes(w.filter((x) => x.includes('cortado')))}
                 selection={selection}
                 selectedIds={activeIds}
                 onSelect={select}
