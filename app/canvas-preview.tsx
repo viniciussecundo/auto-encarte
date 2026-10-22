@@ -544,6 +544,34 @@ export default function CanvasPreview({
           layer.draw();
         };
         buildEdit();
+        // Elementos cortados pelo tamanho da arte (modo Preencher): contorno vermelho na prévia.
+        if (scene.cuts.length) {
+          const marks = new K.Layer({ ...fit, listening: false });
+          for (const c of scene.cuts) {
+            const b =
+              c.index < 0
+                ? scene.validityBox
+                : c.part === 'produto'
+                  ? scene.boxes[c.index]?.photo
+                  : c.part === 'preço'
+                    ? scene.boxes[c.index]?.price
+                    : scene.boxes[c.index]?.name;
+            if (b)
+              marks.add(
+                new K.Rect({
+                  x: b.x,
+                  y: b.y,
+                  width: b.w,
+                  height: b.h,
+                  stroke: '#e11d48',
+                  strokeWidth: 3 / f.s,
+                  dash: [10 / f.s, 6 / f.s],
+                }),
+              );
+          }
+          stage.add(marks);
+          marks.draw();
+        }
         if (selection) {
           const outlines = new K.Layer(fit);
           stage.add(outlines);
