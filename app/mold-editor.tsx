@@ -60,8 +60,11 @@ export default function MoldEditor({
     [error, setError] = useState(''),
     [zoom, setZoom] = useState(100);
   const [selected, setSelected] = useState<string[]>([initial.slots[0]?.id].filter(Boolean));
-  const keptIds = selected.filter((id) => m.slots.some((s) => s.id === id));
-  const activeIds = keptIds.length ? keptIds : [m.slots[selection.index]?.id].filter(Boolean);
+  // Lista estável entre renderizações: a prévia só é refeita quando a seleção muda de fato.
+  const activeIds = useMemo(() => {
+    const kept = selected.filter((id) => m.slots.some((s) => s.id === id));
+    return kept.length ? kept : [m.slots[selection.index]?.id].filter(Boolean);
+  }, [selected, m.slots, selection.index]);
   function select(s: Selection) {
     setSelection(s);
     if (!activeIds.includes(m.slots[s.index]?.id))
@@ -846,7 +849,11 @@ export default function MoldEditor({
                 mold={shown}
                 offers={sample}
                 validity="10 A 12/09/2026"
-                onWarnings={(w) => setCutNotes(w.filter((x) => x.includes('cortado')))}
+                onWarnings={(w) => {
+                  const cuts = w.filter((x) => x.includes('cortado'));
+                  // Só atualiza quando os avisos mudam (senão a prévia se redesenha em laço).
+                  setCutNotes((old) => (old.join('|') === cuts.join('|') ? old : cuts));
+                }}
                 selection={selection}
                 selectedIds={activeIds}
                 onSelect={select}

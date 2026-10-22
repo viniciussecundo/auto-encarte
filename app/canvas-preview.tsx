@@ -278,7 +278,8 @@ export default function CanvasPreview({
         stage.on('mousedown touchstart', (e) => {
           panMoved.current = false;
           const t = e.target;
-          if (t !== stage && (t.draggable() || t.findAncestor('Transformer'))) return;
+          if (t !== stage && (t.draggable() || t.findAncestor('Transformer') || t.attrs.editorPart))
+            return;
           const ev = e.evt as MouseEvent | TouchEvent;
           if ('touches' in ev && ev.touches.length > 1) return;
           const pt = 'touches' in ev ? ev.touches[0] : ev;
@@ -625,6 +626,9 @@ export default function CanvasPreview({
                   ? { x: s.x * W, y: s.y * H, w: s.w * W, h: s.h * H }
                   : absolute(s, s[selection.part], W, H)
                 : null;
+          /** Área azul em edição; as áreas das partes por cima repassam o arrasto para ela. */
+          let selectedRect: InstanceType<typeof K.Rect> | null = null;
+          let dragged = false;
           if (b) {
             const r = new K.Rect({
               x: b.x,
@@ -637,6 +641,8 @@ export default function CanvasPreview({
               draggable: true,
             });
             outlines.add(r);
+            selectedRect = r;
+            r.on('dragstart', () => (dragged = true));
             const t = new K.Transformer({
               nodes: [r],
               rotateEnabled: false,
@@ -767,10 +773,23 @@ export default function CanvasPreview({
               strokeWidth: 1.5,
               dash: [6, 4],
               fill: 'transparent',
+              // Parte do editor: apertar aqui não rola a tela (o arrasto vai para o espaço).
+              editorPart: true,
             });
             p.on('mouseenter', () => (stage.container().style.cursor = 'pointer'));
             p.on('mouseleave', () => (stage.container().style.cursor = 'default'));
-            p.on('click tap', () => callbacks.current.onSelect?.(next));
+            // Arrastar sobre uma parte move o espaço selecionado; clique simples escolhe a parte.
+            p.on('mousedown touchstart', () => {
+              dragged = false;
+              if (selection.part === 'slot' && next.part !== 'validity') selectedRect?.startDrag();
+            });
+            p.on('click tap', () => {
+              if (dragged) {
+                dragged = false;
+                return;
+              }
+              callbacks.current.onSelect?.(next);
+            });
             outlines.add(p);
             outlines.add(
               new K.Text({
