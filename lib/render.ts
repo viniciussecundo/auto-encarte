@@ -590,6 +590,9 @@ export async function exportEdition(
             page.y,
             page.iw,
             page.ih,
+            undefined,
+            // Compressão sem perda: arquivo menor, imagem idêntica.
+            'FAST',
           );
           if (separate)
             outputs.push({

@@ -786,9 +786,11 @@ export function exportPlan(m: Pick<Mold, 'background' | 'artboard'>, opts: Expor
 }
 /** Estimativa grosseira do peso de cada página, só para orientar a escolha. */
 export function estimateBytes(plan: ReturnType<typeof exportPlan>) {
+  // Médias medidas em encartes reais (bytes por pixel).
   const px = plan.width * plan.height;
-  if (plan.mime === 'image/png') return px * 1.1;
+  if (plan.mime === 'image/png') return px * 0.3;
   return (
-    px * (plan.quality >= 1 ? 0.6 : plan.quality >= 0.95 ? 0.3 : plan.quality >= 0.85 ? 0.18 : 0.12)
+    px *
+    (plan.quality >= 1 ? 0.27 : plan.quality >= 0.95 ? 0.15 : plan.quality >= 0.85 ? 0.08 : 0.07)
   );
 }
