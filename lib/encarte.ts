@@ -775,8 +775,9 @@ export function exportPlan(m: Pick<Mold, 'background' | 'artboard'>, opts: Expor
     frame: f,
     original,
     ratio,
-    width: Math.round(f.W * ratio),
-    height: Math.round(f.H * ratio),
+    // O canvas arredonda para baixo: o número mostrado é o tamanho real do arquivo.
+    width: Math.floor(f.W * ratio + 1e-6),
+    height: Math.floor(f.H * ratio + 1e-6),
     mime,
     quality,
     page,
