@@ -2268,3 +2268,19 @@ h2 {
   border-color: var(--primary);
   background: var(--primary-soft, transparent);
 }
+.offer-photo-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+.offer-photo-actions .upload-label {
+  font-size: 0.8rem;
+}
+/* Janelas abertas a partir da tela cheia ficam por cima dela. */
+[data-slot='dialog-overlay'],
+[data-slot='dialog-content'] {
+  z-index: 80;
+}

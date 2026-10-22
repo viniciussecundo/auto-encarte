@@ -1140,6 +1140,53 @@ export default function Studio() {
               number={(adjusting ?? 0) + 1}
               onChange={(adjust) => patchOffer(adjusting ?? 0, { adjust })}
               onClose={() => setAdjusting(null)}
+              photos={
+                <div className="offer-photo-actions">
+                  <label className="upload-label">
+                    Enviar foto
+                    <input
+                      type="file"
+                      accept="image/*"
+                      multiple
+                      disabled={busy}
+                      onChange={(e) => {
+                        void addOfferAssets(adjusting ?? 0, Array.from(e.target.files || []));
+                        e.target.value = '';
+                      }}
+                    />
+                  </label>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={busy}
+                    onClick={() => void pasteFromClipboard(adjusting ?? 0)}
+                  >
+                    Colar imagem
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={!adjustingOffer.assets.length}
+                    onClick={() => {
+                      copiedAssets.current = adjustingOffer.assets;
+                      void navigator.clipboard?.writeText(COPY_MARK).catch(() => {});
+                      setStatus('Fotos copiadas. Selecione outro produto e aperte Ctrl+V.');
+                    }}
+                  >
+                    Copiar fotos
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => {
+                      setPicker(adjusting ?? 0);
+                      setQuery('');
+                    }}
+                  >
+                    Mais opções
+                  </Button>
+                </div>
+              }
             />
           </div>
         )}
