@@ -162,3 +162,63 @@ test('limite do navegador: reduz e avisa em vez de falhar', () => {
   assert.equal(a4max.capped, false);
   assert.deepEqual([a4max.width, a4max.height], [4960, 7016]);
 });
+
+import { elementPx, elementFromPx, alignToPage, distribute, lockRatio } from '../lib/encarte.ts';
+
+const slotMold = (artboard) => ({
+  ...mold(artboard),
+  validity: { x: 0.3, y: 0.02, w: 0.4, h: 0.05 },
+  slots: [
+    {
+      id: 's',
+      x: 0.1,
+      y: 0.2,
+      w: 0.25,
+      h: 0.15,
+      image: { x: 0.05, y: 0.05, w: 0.9, h: 0.6 },
+      description: { x: 0.05, y: 0.66, w: 0.9, h: 0.12 },
+      price: { x: 0.4, y: 0.8, w: 0.55, h: 0.18 },
+    },
+  ],
+});
+
+test('posição em px: ida e volta exata para cada elemento, em qualquer tamanho', () => {
+  for (const art of [
+    undefined,
+    { preset: 'story', width: 1080, height: 1920, mode: 'preencher' },
+  ]) {
+    const m = slotMold(art);
+    for (const part of ['slot', 'image', 'description', 'price', 'validity']) {
+      const px = elementPx(m, 0, part);
+      const stored =
+        part === 'slot' ? m.slots[0] : part === 'validity' ? m.validity : m.slots[0][part];
+      const back = elementFromPx(m, 0, part, px);
+      for (const k of ['x', 'y', 'w', 'h']) close(back[k], stored[k], 1e-12);
+    }
+  }
+  // Original: px = fração × tamanho do fundo.
+  assert.deepEqual(elementPx(slotMold(), 0, 'slot'), { x: 125, y: 400, w: 312.5, h: 300 });
+});
+
+test('alinhar à página respeita a margem; distribuir deixa espaços iguais', () => {
+  const f = { W: 1000, H: 2000, W0: 1000, H0: 2000, s: 1, ox: 0, oy: 0 };
+  const b = { x: 300, y: 300, w: 200, h: 100 };
+  assert.equal(alignToPage(f, b, 'left', 20).x, 20);
+  assert.equal(alignToPage(f, b, 'right', 20).x, 780);
+  assert.equal(alignToPage(f, b, 'center').x, 400);
+  assert.equal(alignToPage(f, b, 'bottom', 10).y, 1890);
+  const d = distribute(
+    [
+      { x: 0, y: 0, w: 100, h: 10 },
+      { x: 500, y: 0, w: 100, h: 10 },
+      { x: 130, y: 0, w: 100, h: 10 },
+    ],
+    'x',
+  );
+  assert.deepEqual(
+    d.map((b) => b.x),
+    [0, 500, 250],
+  );
+  const l = lockRatio({ x: 0, y: 0, w: 200, h: 100 }, 'w', 300);
+  assert.deepEqual([l.w, l.h], [300, 150]);
+});

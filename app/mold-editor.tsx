@@ -20,6 +20,13 @@ import {
   ARTBOARD_PRESETS,
   type Artboard,
   type ArtboardPreset,
+  type Align,
+  alignToPage,
+  distribute,
+  elementFromPx,
+  elementPx,
+  frame,
+  lockRatio,
 } from '@/lib/encarte';
 const boxKeys = ['x', 'y', 'w', 'h'] as const;
 const labels = { x: 'Esquerda %', y: 'Topo %', w: 'Largura %', h: 'Altura %' };
@@ -44,6 +51,7 @@ export default function MoldEditor({
     /** Tamanho da arte em teste: só vira definitivo numa cópia do molde. */
     [size, setSize] = useState<Artboard | undefined>(initial.artboard),
     [cutNotes, setCutNotes] = useState<string[]>([]),
+    [lock, setLock] = useState(false),
     [selection, setSelection] = useState<Selection>({ index: 0, part: 'slot' }),
     [rows, setRows] = useState(new Set(initial.slots.map((s) => Math.round(s.y * 10000))).size),
     [cols, setCols] = useState(new Set(initial.slots.map((s) => Math.round(s.x * 10000))).size),
@@ -146,6 +154,125 @@ export default function MoldEditor({
       ))}
     </div>
   );
+  /** Molde como aparece na prévia (com o tamanho em teste). */
+  const shown = size === m.artboard ? m : { ...m, artboard: size };
+  /** Painel de Posição, como no Canva: px da área de trabalho, sem arredondar o que é salvo. */
+  function positionPanel() {
+    const px = elementPx(shown, selection.index, selection.part);
+    if (!px) return null;
+    const f = frame(shown);
+    const margin = m.safeMargin ?? 0;
+    const setPx = (next: Box) =>
+      updateBox(elementFromPx(shown, selection.index, selection.part, next));
+    const outside =
+      px.x < margin - 0.01 ||
+      px.y < margin - 0.01 ||
+      px.x + px.w > f.W - margin + 0.01 ||
+      px.y + px.h > f.H - margin + 0.01;
+    const many = selection.part === 'slot' && activeIds.length >= 3;
+    const distributeSlots = (axis: 'x' | 'y') => {
+      const ids = activeIds;
+      const idx = ids.map((id) => m.slots.findIndex((s) => s.id === id)).filter((i) => i >= 0);
+      const boxes = idx.map((i) => elementPx(shown, i, 'slot')!);
+      const done = distribute(boxes, axis);
+      const n = structuredClone(m);
+      idx.forEach((i, k) => {
+        const fr = elementFromPx(shown, i, 'slot', done[k]);
+        const dx = fr.x - n.slots[i].x,
+          dy = fr.y - n.slots[i].y;
+        n.slots[i].x += dx;
+        n.slots[i].y += dy;
+      });
+      setM(n);
+    };
+    return (
+      <div className="position-panel">
+        <div className="four-fields">
+          {(
+            [
+              ['x', 'X (px)'],
+              ['y', 'Y (px)'],
+              ['w', 'Largura (px)'],
+              ['h', 'Altura (px)'],
+            ] as const
+          ).map(([k, label]) => (
+            <label key={k} className="field">
+              <span>{label}</span>
+              <Input
+                type="number"
+                step="any"
+                value={Number(px[k].toFixed(2))}
+                onChange={(e) => {
+                  const v = Number(e.target.value);
+                  if (!Number.isFinite(v)) return;
+                  setPx(
+                    lock && (k === 'w' || k === 'h') && v > 0
+                      ? lockRatio(px, k, v)
+                      : { ...px, [k]: v },
+                  );
+                }}
+              />
+            </label>
+          ))}
+        </div>
+        <label className="dl-switch">
+          <input type="checkbox" checked={lock} onChange={(e) => setLock(e.target.checked)} />
+          Travar proporção
+        </label>
+        <div className="align-row" role="group" aria-label="Alinhar à página">
+          {(
+            [
+              ['left', 'Esquerda'],
+              ['center', 'Centro'],
+              ['right', 'Direita'],
+              ['top', 'Topo'],
+              ['middle', 'Meio'],
+              ['bottom', 'Base'],
+            ] as [Align, string][]
+          ).map(([how, label]) => (
+            <Button
+              key={how}
+              size="sm"
+              variant="outline"
+              title={'Alinhar à ' + label.toLowerCase() + ' da página'}
+              onClick={() => setPx(alignToPage(f, px, how, margin))}
+            >
+              {label}
+            </Button>
+          ))}
+        </div>
+        {many && (
+          <div className="align-row" role="group" aria-label="Distribuir">
+            <Button size="sm" variant="outline" onClick={() => distributeSlots('x')}>
+              Distribuir na horizontal
+            </Button>
+            <Button size="sm" variant="outline" onClick={() => distributeSlots('y')}>
+              Distribuir na vertical
+            </Button>
+          </div>
+        )}
+        <label className="field">
+          <span>Margem de segurança (px) · guia tracejada na prévia</span>
+          <Input
+            type="number"
+            min={0}
+            step="any"
+            value={margin}
+            onChange={(e) =>
+              setM({ ...m, safeMargin: Math.max(0, Number(e.target.value) || 0) || undefined })
+            }
+          />
+        </label>
+        {outside && margin > 0 && (
+          <p className="notice small">Este elemento passa da margem de segurança.</p>
+        )}
+        <p className="small">
+          Área da arte: {Math.round(f.W)} × {Math.round(f.H)} px. Arraste na prévia: o elemento
+          encaixa nas bordas, no centro, na margem e nos outros espaços.
+        </p>
+      </div>
+    );
+  }
   const colorKeys = [
     ['text', 'Descrição'],
     ['priceBg', 'Fundo do preço'],
@@ -357,7 +484,7 @@ export default function MoldEditor({
                   ['validity', 'Validade no cabeçalho'],
                 ].map(([value, label]) => ({ value, label }))}
               />
-              {box && boxInputs(box, updateBox)}
+              {box && positionPanel()}
               <p className="small">
                 Arraste a área azul ou seus cantos na prévia. Imagem, descrição e preço usam medidas
                 relativas ao espaço.
@@ -716,7 +843,7 @@ export default function MoldEditor({
                 zoom={zoom / 100}
                 minZoom={0.6}
                 onZoom={(z) => setZoom(Math.round(z * 100))}
-                mold={size === m.artboard ? m : { ...m, artboard: size }}
+                mold={shown}
                 offers={sample}
                 validity="10 A 12/09/2026"
                 onWarnings={(w) => setCutNotes(w.filter((x) => x.includes('cortado')))}

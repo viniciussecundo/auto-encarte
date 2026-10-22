@@ -676,7 +676,81 @@ export default function CanvasPreview({
                 });
               callbacks.current.onChange?.(next);
             };
+            // Encaixe magnético ao arrastar: bordas e centro da arte, margem e outros espaços.
+            const L0 = -f.ox / f.s,
+              T0 = -f.oy / f.s,
+              R0 = (f.W - f.ox) / f.s,
+              B0 = (f.H - f.oy) / f.s,
+              mg = (mold.safeMargin ?? 0) / f.s;
+            const others = mold.slots.filter((_, k) => k !== selection.index);
+            const xs = [L0, L0 + mg, (L0 + R0) / 2, R0 - mg, R0].concat(
+              others.flatMap((o) => [o.x * W, (o.x + o.w / 2) * W, (o.x + o.w) * W]),
+            );
+            const ys = [T0, T0 + mg, (T0 + B0) / 2, B0 - mg, B0].concat(
+              others.flatMap((o) => [o.y * H, (o.y + o.h / 2) * H, (o.y + o.h) * H]),
+            );
+            const guides: InstanceType<typeof K.Line>[] = [];
+            const clearGuides = () => {
+              guides.splice(0).forEach((g) => g.destroy());
+            };
+            r.on('dragmove', () => {
+              clearGuides();
+              const th = 8 / (stage.scaleX() * f.s);
+              const w = r.width() * r.scaleX(),
+                h = r.height() * r.scaleY();
+              const snap = (pos: number, size: number, targets: number[]) => {
+                let best: { d: number; to: number; line: number } | null = null;
+                for (const edge of [0, size / 2, size])
+                  for (const t of targets) {
+                    const d = Math.abs(pos + edge - t);
+                    if (d < th && (!best || d < best.d)) best = { d, to: t - edge, line: t };
+                  }
+                return best;
+              };
+              const sx = snap(r.x(), w, xs),
+                sy = snap(r.y(), h, ys);
+              if (sx) {
+                r.x(sx.to);
+                guides.push(
+                  new K.Line({
+                    points: [sx.line, T0, sx.line, B0],
+                    stroke: '#e11d48',
+                    strokeWidth: 1 / (stage.scaleX() * f.s),
+                    listening: false,
+                  }),
+                );
+              }
+              if (sy) {
+                r.y(sy.to);
+                guides.push(
+                  new K.Line({
+                    points: [L0, sy.line, R0, sy.line],
+                    stroke: '#e11d48',
+                    strokeWidth: 1 / (stage.scaleX() * f.s),
+                    listening: false,
+                  }),
+                );
+              }
+              guides.forEach((g) => outlines.add(g));
+            });
+            r.on('dragend', clearGuides);
             r.on('dragend transformend', change);
+          }
+          // Margem de segurança: guia tracejada dentro da área da arte.
+          if (mold.safeMargin) {
+            const mg = mold.safeMargin / f.s;
+            outlines.add(
+              new K.Rect({
+                x: -f.ox / f.s + mg,
+                y: -f.oy / f.s + mg,
+                width: f.W / f.s - mg * 2,
+                height: f.H / f.s - mg * 2,
+                stroke: '#e11d48',
+                strokeWidth: 1.5 / f.s,
+                dash: [12 / f.s, 8 / f.s],
+                listening: false,
+              }),
+            );
           }
           // Cada parte do espaço (foto, nome, preço) e a validade também se escolhem direto na arte.
           const pick = (

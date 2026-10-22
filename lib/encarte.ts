@@ -48,6 +48,8 @@ export type Mold = {
   };
   /** Área de trabalho (tamanho da arte). Sem ela vale o tamanho original do fundo. */
   artboard?: Artboard;
+  /** Margem de segurança em px da área de trabalho (guia no editor). */
+  safeMargin?: number;
   archived?: boolean;
   version: number;
 };
@@ -816,4 +818,103 @@ export function estimateBytes(plan: ReturnType<typeof exportPlan>) {
     px *
     (plan.quality >= 1 ? 0.27 : plan.quality >= 0.95 ? 0.15 : plan.quality >= 0.85 ? 0.08 : 0.07)
   );
+}
+
+/** Caixa da área de trabalho (px) levada de volta para o fundo original (px). */
+export function fromArtboard(f: Frame, a: Box): Box {
+  return { x: (a.x - f.ox) / f.s, y: (a.y - f.oy) / f.s, w: a.w / f.s, h: a.h / f.s };
+}
+export type MoldPart = 'slot' | 'image' | 'description' | 'price' | 'validity';
+/** Caixa do elemento do molde em px da área de trabalho (o que o painel de Posição mostra). */
+export function elementPx(
+  m: Pick<Mold, 'background' | 'artboard' | 'slots' | 'validity'>,
+  index: number,
+  part: MoldPart,
+): Box | null {
+  const f = frame(m);
+  const W = f.W0,
+    H = f.H0;
+  let b: Box;
+  if (part === 'validity')
+    b = { x: m.validity.x * W, y: m.validity.y * H, w: m.validity.w * W, h: m.validity.h * H };
+  else {
+    const s = m.slots[index];
+    if (!s) return null;
+    b =
+      part === 'slot'
+        ? { x: s.x * W, y: s.y * H, w: s.w * W, h: s.h * H }
+        : {
+            x: (s.x + s[part].x * s.w) * W,
+            y: (s.y + s[part].y * s.h) * H,
+            w: s[part].w * s.w * W,
+            h: s[part].h * s.h * H,
+          };
+  }
+  return toArtboard(f, b);
+}
+/** Caixa em px da área de trabalho convertida para como o molde guarda aquele elemento (frações). */
+export function elementFromPx(
+  m: Pick<Mold, 'background' | 'artboard' | 'slots' | 'validity'>,
+  index: number,
+  part: MoldPart,
+  px: Box,
+): Box {
+  const f = frame(m);
+  const b = fromArtboard(f, px);
+  const W = f.W0,
+    H = f.H0;
+  if (part === 'slot' || part === 'validity')
+    return { x: b.x / W, y: b.y / H, w: b.w / W, h: b.h / H };
+  const s = m.slots[index];
+  return {
+    x: (b.x / W - s.x) / s.w,
+    y: (b.y / H - s.y) / s.h,
+    w: b.w / W / s.w,
+    h: b.h / H / s.h,
+  };
+}
+export type Align = 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom';
+/** Alinha a caixa (px da área de trabalho) à página, respeitando a margem de segurança. */
+export function alignToPage(f: Frame, b: Box, how: Align, margin = 0): Box {
+  const L = margin,
+    T = margin,
+    R = f.W - margin,
+    B = f.H - margin;
+  switch (how) {
+    case 'left':
+      return { ...b, x: L };
+    case 'center':
+      return { ...b, x: (L + R - b.w) / 2 };
+    case 'right':
+      return { ...b, x: R - b.w };
+    case 'top':
+      return { ...b, y: T };
+    case 'middle':
+      return { ...b, y: (T + B - b.h) / 2 };
+    case 'bottom':
+      return { ...b, y: B - b.h };
+  }
+}
+/** Distribui as caixas com o mesmo espaço entre elas (as das pontas ficam onde estão). */
+export function distribute(boxes: Box[], axis: 'x' | 'y'): Box[] {
+  if (boxes.length < 3) return boxes;
+  const size = axis === 'x' ? 'w' : 'h';
+  const order = boxes.map((b, i) => ({ b, i })).sort((p, q) => p.b[axis] - q.b[axis]);
+  const first = order[0].b,
+    last = order[order.length - 1].b;
+  const total = last[axis] + last[size] - first[axis];
+  const used = order.reduce((n, o) => n + o.b[size], 0);
+  const gap = (total - used) / (order.length - 1);
+  const out = [...boxes];
+  let at = first[axis];
+  for (const o of order) {
+    out[o.i] = { ...o.b, [axis]: at };
+    at += o.b[size] + gap;
+  }
+  return out;
+}
+/** Muda largura ou altura mantendo a proporção da caixa. */
+export function lockRatio(b: Box, key: 'w' | 'h', value: number): Box {
+  const r = b.w / b.h;
+  return key === 'w' ? { ...b, w: value, h: value / r } : { ...b, h: value, w: value * r };
 }
