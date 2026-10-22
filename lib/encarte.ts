@@ -65,7 +65,22 @@ export type Offer = {
   note?: string;
   /** Ajuste de tamanho só desta oferta (1 = tamanho do molde). */
   adjust?: OfferAdjust;
+  /** Espaço vazio: a oferta foi retirada e o lugar fica livre (as seguintes não andam). */
+  empty?: boolean;
 };
+/** Espaço livre, deixado no lugar de uma oferta retirada ou aberto para colar uma foto. */
+export function emptyOffer(): Offer {
+  return {
+    id: uid(),
+    original: '',
+    description: '',
+    cents: null,
+    unit: 'CADA',
+    assets: [],
+    confirmed: false,
+    empty: true,
+  };
+}
 export type OfferAdjust = {
   image?: number;
   name?: number;
@@ -395,6 +410,7 @@ export function associate(offers: Offer[], products: Product[]) {
   });
 }
 export function catalogStatus(o: Offer, products: Product[]): 'found' | 'review' | 'missing' {
+  if (o.empty) return 'found';
   if (o.confirmed && o.assets.length) return 'found';
   return o.productId || o.assets.length || suggest(o, products).length ? 'review' : 'missing';
 }
@@ -482,6 +498,7 @@ export function pages(offers: Offer[], capacity: number) {
   );
 }
 export function pending(o: Offer) {
+  if (o.empty) return false;
   return (
     !o.description.trim() || o.cents === null || o.cents <= 0 || !o.assets.length || !o.confirmed
   );

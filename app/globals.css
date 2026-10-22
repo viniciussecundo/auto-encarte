@@ -2354,3 +2354,12 @@ h2 {
   width: 100%;
   min-height: 46px;
 }
+.name-preview {
+  max-height: 160px;
+  margin: 0 auto;
+  object-fit: contain;
+}
+.undo-bar {
+  display: inline-flex;
+  gap: 2px;
+}

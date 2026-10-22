@@ -128,6 +128,7 @@ const offer = z.object({
   productId: z.string().optional(),
   confirmed: z.boolean(),
   note: z.string().max(500).optional(),
+  empty: z.boolean().optional(),
   adjust: z
     .object({
       image: z.number().min(0.5).max(1.8).optional(),

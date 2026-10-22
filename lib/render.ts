@@ -268,6 +268,30 @@ export async function compose(
         size = adjustment(o);
       // Ajustes por produto crescem a partir do centro, sem sair do espaço.
       const area = { x: s.x * W, y: s.y * H, w: s.w * W, h: s.h * H };
+      if (o.empty) {
+        // Espaço livre: em branco no arquivo; na prévia, só um contorno para achar e colar.
+        boxes.push({ area, photo: null, name: area, price: null, parts: null });
+        if (!print)
+          layer.add(
+            new K.Rect({
+              ...{ x: area.x + 6, y: area.y + 6, width: area.w - 12, height: area.h - 12 },
+              stroke: '#94a3b8',
+              strokeWidth: 2,
+              dash: [10, 8],
+            }),
+            new K.Text({
+              x: area.x,
+              y: area.y + area.h / 2 - 12,
+              width: area.w,
+              text: 'ESPAÇO VAZIO',
+              align: 'center',
+              fontSize: Math.max(12, area.w * 0.06),
+              fontStyle: 'bold',
+              fill: '#94a3b8',
+            }),
+          );
+        continue;
+      }
       const imbox = scaleBox(absolute(s, s.image, W, H), size.image, area);
       if (!o.assets.length && !print) {
         layer.add(

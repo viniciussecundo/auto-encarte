@@ -27,6 +27,7 @@ export default function CanvasPreview({
   onWarnings,
   activeOffer,
   onOfferSelect,
+  onHoverSlot,
   onAdjust,
   zoom = 1,
   minZoom = 1,
@@ -47,6 +48,8 @@ export default function CanvasPreview({
   activeOffer?: number | null;
   /** Torna cada produto clicável na prévia da montagem. */
   onOfferSelect?: (local: number | null) => void;
+  /** Bloco sob o mouse (para colar foto nele); null ao sair. */
+  onHoverSlot?: (local: number | null) => void;
   /** Edição direta do produto em destaque: mover e redimensionar foto, nome e selo. */
   onAdjust?: (local: number, patch: ReturnType<typeof fullAdjust>) => void;
   /** Ampliação só da prévia (1 = ajustada à largura). Ctrl + roda do mouse também amplia. */
@@ -67,6 +70,7 @@ export default function CanvasPreview({
     onChange,
     onWarnings,
     onOfferSelect,
+    onHoverSlot,
     onAdjust,
     onZoom,
     onValiditySelect,
@@ -200,6 +204,7 @@ export default function CanvasPreview({
       onChange,
       onWarnings,
       onOfferSelect,
+      onHoverSlot,
       onAdjust,
       onZoom,
       onValiditySelect,
@@ -210,6 +215,7 @@ export default function CanvasPreview({
     onChange,
     onWarnings,
     onOfferSelect,
+    onHoverSlot,
     onAdjust,
     onZoom,
     onValiditySelect,
@@ -310,7 +316,7 @@ export default function CanvasPreview({
         if (clickable && !selection) {
           const hits = new K.Layer(fit);
           stage.add(hits);
-          mold.slots.slice(0, offers.length).forEach((s, i) => {
+          mold.slots.forEach((s, i) => {
             const active = i === activeOffer;
             const r = new K.Rect({
               x: s.x * W,
@@ -322,11 +328,13 @@ export default function CanvasPreview({
               fill: active ? '#2f4fd812' : 'transparent',
             });
             r.on('mouseenter', () => {
+              callbacks.current.onHoverSlot?.(i);
               stage.container().style.cursor = 'pointer';
               if (!active) r.stroke('#2f4fd880').strokeWidth(4);
               hits.batchDraw();
             });
             r.on('mouseleave', () => {
+              callbacks.current.onHoverSlot?.(null);
               stage.container().style.cursor = '';
               if (!active) r.stroke('transparent').strokeWidth(0);
               hits.batchDraw();

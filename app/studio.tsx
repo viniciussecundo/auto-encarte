@@ -1,5 +1,5 @@
 'use client';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -45,6 +45,8 @@ import {
   Settings2,
   Maximize2,
   X,
+  Undo2,
+  Redo2,
 } from 'lucide-react';
 import { Choice, TextField } from './fields';
 import CanvasPreview from './canvas-preview';
@@ -53,6 +55,7 @@ import ChangesDialog from './changes-dialog';
 import BgRemover from './bg-remover';
 import PhotoImport from './photo-import';
 import DownloadPanel from './download-panel';
+import NameDialog from './name-dialog';
 import MoldEditor from './mold-editor';
 import MoldProfiles, { MoldSelection } from './mold-profiles';
 import {
@@ -85,6 +88,7 @@ import {
   priceStyleOf,
   validityLine,
   pending,
+  emptyOffer,
   price,
   pages,
   suggest,
@@ -100,6 +104,7 @@ import { exportEdition, type ExportDownload } from '@/lib/render';
 import { downloadBackup, type BackupDownload } from '@/lib/backup';
 import { sample } from '@/lib/sample';
 import { importedMold } from '@/lib/import';
+import { createHistory } from '@/lib/history';
 import { PROMO_MOLDS } from '@/lib/promo-molds';
 import { saleUnit } from '@/lib/encarte';
 type Data = {
@@ -151,6 +156,7 @@ export default function Studio() {
     [changesFor, setChangesFor] = useState<Edition | null>(null),
     [cutting, setCutting] = useState<Asset | null>(null),
     [dragging, setDragging] = useState(false),
+    [naming, setNaming] = useState<{ index: number; incoming: Asset[] | File[] } | null>(null),
     [query, setQuery] = useState(''),
     [warnings, setWarnings] = useState<string[]>([]),
     [conflict, setConflict] = useState(false),
@@ -540,13 +546,22 @@ export default function Studio() {
   function patchOffer(index: number, patch: Partial<Offer>) {
     setEdition((prev) =>
       prev
-        ? { ...prev, offers: prev.offers.map((o, i) => (i === index ? { ...o, ...patch } : o)) }
+        ? {
+            ...prev,
+            offers: prev.offers.map((o, i) => {
+              if (i !== index) return o;
+              const next = { ...o, ...patch };
+              if (next.empty && (next.description.trim() || next.assets.length || next.cents))
+                next.empty = false;
+              return next;
+            }),
+          }
         : prev,
     );
     setDirty(true);
   }
   /** Fotos copiadas de uma oferta (Ctrl+C), para colar em outra (Ctrl+V). */
-  const copiedAssets = useRef<Asset[]>([]);
+  const copiedOffer = useRef<Offer | null>(null);
   /** Estilo do selo e tamanhos de selo e validade, direto na edição (valem só para este encarte). */
   function patchStyle(patch: Partial<Mold['style']>) {
     setEdition((e) =>
@@ -594,12 +609,27 @@ export default function Studio() {
         ?.scrollIntoView({ block: 'center', behavior: 'smooth' }),
     );
   }
+  // Desfazer/refazer: guarda os estados do encarte aberto.
+  const [history] = useState(() => createHistory<Edition>((a, b) => a.id === b.id));
+  useSyncExternalStore(history.subscribe, history.snapshot, history.snapshot);
+  useEffect(() => history.track(edition), [edition, history]);
+  function undo(redo = false) {
+    const v = redo ? history.redo() : history.undo();
+    if (!v) return;
+    setEdition(v);
+    setDirty(true);
+    setStatus(redo ? 'Refeito.' : 'Desfeito.');
+  }
   const shortcuts = useRef<(e: KeyboardEvent) => void>(() => {});
   const onShortcut = (e: KeyboardEvent) => {
     if (!(e.ctrlKey || e.metaKey) || e.altKey || !edition || view !== 'new') return;
     if (document.querySelector('[role="dialog"]')) return;
     const key = e.key.toLowerCase();
-    if (key === 's') {
+    const typing = e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement;
+    if ((key === 'z' || key === 'y') && !typing) {
+      e.preventDefault();
+      undo(key === 'y' || e.shiftKey);
+    } else if (key === 's') {
       e.preventDefault();
       if (!busy) void saveEdition();
     } else if (key === 'e' && edition.stage !== 'catalog') {
@@ -624,8 +654,14 @@ export default function Studio() {
     t instanceof HTMLInputElement ||
     t instanceof HTMLTextAreaElement ||
     (t instanceof HTMLElement && t.isContentEditable);
+  /** Bloco da arte sob o mouse (página atual); colar vai para ele. */
+  const hoveredSlot = useRef<number | null>(null);
   const target = () =>
-    picker !== null ? picker : edition?.stage === 'layout' && adjusting !== null ? adjusting : null;
+    picker !== null
+      ? picker
+      : edition?.stage === 'layout'
+        ? (hoveredSlot.current ?? adjusting)
+        : null;
   useEffect(() => {
     clip.current = {
       copy: (e) => {
@@ -634,7 +670,7 @@ export default function Studio() {
           return;
         const assets = edition.offers[i]?.assets || [];
         if (!assets.length) return;
-        copiedAssets.current = assets;
+        copiedOffer.current = structuredClone(edition.offers[i]);
         e.clipboardData?.setData('text/plain', COPY_MARK);
         e.preventDefault();
         setStatus(
@@ -654,10 +690,10 @@ export default function Studio() {
         } else if (
           !typingTarget(e.target) &&
           e.clipboardData?.getData('text/plain') === COPY_MARK &&
-          copiedAssets.current.length
+          copiedOffer.current?.assets.length
         ) {
           e.preventDefault();
-          void addOfferAssets(i, copiedAssets.current);
+          pasteCopied(i);
         }
       },
     };
@@ -687,9 +723,20 @@ export default function Studio() {
    * Coloca fotos novas (enviadas, arrastadas ou coladas) numa oferta e sempre salva no cadastro:
    * no produto ligado à oferta, ou num produto novo com o nome da oferta.
    */
-  async function addOfferAssets(index: number, incoming: Asset[] | File[]) {
-    const o = edition?.offers[index];
-    if (!o || !incoming.length) return;
+  async function addOfferAssets(
+    index: number,
+    incoming: Asset[] | File[],
+    named?: { name: string; cents: number | null },
+  ) {
+    if (!edition || !incoming.length) return;
+    // Bloco vazio (ou além do fim da lista) também recebe foto: o espaço é criado na hora.
+    const o = edition.offers[index] ?? emptyOffer();
+    const description = (named?.name ?? o.description).trim();
+    // Foto nova sem nome: pergunta o que é antes de cadastrar o produto.
+    if (!description) {
+      setNaming({ index, incoming });
+      return;
+    }
     await run(async () => {
       const assets: Asset[] = [];
       for (const item of incoming) {
@@ -711,7 +758,7 @@ export default function Studio() {
           ? { ...linked, assets: merge(linked.assets) }
           : {
               id: uid(),
-              name: o.description.slice(0, 250) || 'Produto sem nome',
+              name: description.slice(0, 250),
               brand: '',
               pack: '',
               unit: o.unit,
@@ -722,18 +769,22 @@ export default function Studio() {
       );
       updateProduct(saved);
       const added = merge(o.assets).length - o.assets.length;
-      setEdition((prev) =>
-        prev
-          ? {
-              ...prev,
-              offers: prev.offers.map((x, i) =>
-                i === index
-                  ? { ...x, assets: merge(x.assets), productId: saved.id, confirmed: true }
-                  : x,
-              ),
-            }
-          : prev,
-      );
+      setEdition((prev) => {
+        if (!prev) return prev;
+        const offers = [...prev.offers];
+        while (offers.length <= index) offers.push(emptyOffer());
+        const x = offers[index];
+        offers[index] = {
+          ...x,
+          description,
+          cents: named ? (named.cents ?? x.cents) : x.cents,
+          assets: merge(x.assets),
+          productId: saved.id,
+          confirmed: true,
+          empty: false,
+        };
+        return { ...prev, offers };
+      });
       setDirty(true);
       const where = linked
         ? 'salvas no cadastro do produto.'
@@ -747,6 +798,27 @@ export default function Studio() {
       );
     });
   }
+  /** Cola as fotos copiadas; num bloco sem nome, cola o produto inteiro (nome, preço e cadastro). */
+  function pasteCopied(index: number) {
+    const src = copiedOffer.current;
+    if (!edition || !src) return;
+    const target = edition.offers[index];
+    if (target?.description.trim()) return void addOfferAssets(index, src.assets);
+    setEdition((prev) => {
+      if (!prev) return prev;
+      const offers = [...prev.offers];
+      while (offers.length <= index) offers.push(emptyOffer());
+      offers[index] = {
+        ...structuredClone(src),
+        id: offers[index].id,
+        adjust: undefined,
+        empty: false,
+      };
+      return { ...prev, offers };
+    });
+    setDirty(true);
+    setStatus('Produto colado no bloco ' + (index + 1) + '.');
+  }
   /** Lê imagens da área de transferência (botão "Colar imagem", útil no celular). */
   async function pasteFromClipboard(index: number) {
     try {
@@ -758,8 +830,8 @@ export default function Studio() {
       }
       if (files.length) return void addOfferAssets(index, files);
       const text = await navigator.clipboard.readText().catch(() => '');
-      if (text.startsWith(COPY_MARK) && copiedAssets.current.length)
-        return void addOfferAssets(index, copiedAssets.current);
+      if (text.startsWith(COPY_MARK) && copiedOffer.current?.assets.length)
+        return pasteCopied(index);
       setError('Não há imagem copiada. Copie uma imagem e tente de novo.');
     } catch {
       setError('O navegador não liberou a área de transferência. Use Ctrl+V ou envie o arquivo.');
@@ -1040,12 +1112,26 @@ export default function Studio() {
             layoutStage
               ? (local) => {
                   setValidityActive(false);
+                  // Bloco vazio no fim da lista: abre o espaço para receber foto ou produto.
+                  if (local !== null && edition && pageStart + local >= edition.offers.length) {
+                    const index = pageStart + local;
+                    setEdition((prev) => {
+                      if (!prev) return prev;
+                      const offers = [...prev.offers];
+                      while (offers.length <= index) offers.push(emptyOffer());
+                      return { ...prev, offers };
+                    });
+                    setDirty(true);
+                  }
                   setAdjusting((now) =>
                     local === null || now === pageStart + local ? null : pageStart + local,
                   );
                 }
               : undefined
           }
+          onHoverSlot={(local) => {
+            hoveredSlot.current = local === null ? null : pageStart + local;
+          }}
           zoom={z}
           minZoom={min}
           onZoom={setZ}
@@ -1157,7 +1243,7 @@ export default function Studio() {
                     size="sm"
                     disabled={!adjustingOffer.assets.length}
                     onClick={() => {
-                      copiedAssets.current = adjustingOffer.assets;
+                      copiedOffer.current = structuredClone(adjustingOffer);
                       void navigator.clipboard?.writeText(COPY_MARK).catch(() => {});
                       setStatus('Fotos copiadas. Selecione outro produto e aperte Ctrl+V.');
                     }}
@@ -1195,6 +1281,30 @@ export default function Studio() {
             <span>por Turbine Tech</span>
           </div>
         </div>
+        {view === 'new' && edition && (
+          <div className="undo-bar">
+            <Button
+              variant="ghost"
+              size="sm"
+              title="Desfazer (Ctrl+Z)"
+              aria-label="Desfazer"
+              disabled={!history.canUndo()}
+              onClick={() => undo()}
+            >
+              <Undo2 />
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              title="Refazer (Ctrl+Shift+Z)"
+              aria-label="Refazer"
+              disabled={!history.canRedo()}
+              onClick={() => undo(true)}
+            >
+              <Redo2 />
+            </Button>
+          </div>
+        )}
         {view === 'new' && edition && (
           <span className="market">
             {name || edition.name} · {edition.mold.name}
@@ -1511,7 +1621,11 @@ export default function Studio() {
                                     <div className="offer-head">
                                       <span className="number">{index + 1}</span>
                                       <span className="small">
-                                        {pending(o) ? 'Conferir oferta' : 'Conferida'}
+                                        {o.empty
+                                          ? 'Espaço vazio'
+                                          : pending(o)
+                                            ? 'Conferir oferta'
+                                            : 'Conferida'}
                                       </span>
                                       <Button
                                         variant="ghost"
@@ -1621,12 +1735,14 @@ export default function Studio() {
                                       <Button
                                         variant="ghost"
                                         onClick={() => {
+                                          // Como no Canva: o espaço fica vazio e as seguintes não andam.
                                           setEdition({
                                             ...edition,
-                                            offers: edition.offers.filter((_, i) => i !== index),
+                                            offers: edition.offers.map((x, i) =>
+                                              i === index ? { ...emptyOffer(), id: x.id } : x,
+                                            ),
                                           });
                                           setAdjusting(null);
-                                          setPage(0);
                                           setDirty(true);
                                         }}
                                       >
@@ -2271,7 +2387,7 @@ export default function Studio() {
                   variant="outline"
                   disabled={!edition.offers[picker].assets.length}
                   onClick={() => {
-                    copiedAssets.current = edition.offers[picker].assets;
+                    copiedOffer.current = structuredClone(edition.offers[picker]);
                     void navigator.clipboard?.writeText(COPY_MARK).catch(() => {});
                     setStatus('Fotos copiadas. Abra outra oferta e cole.');
                   }}
@@ -2326,6 +2442,17 @@ export default function Studio() {
             </Button>
           </DialogContent>
         </Dialog>
+      )}
+      {naming && (
+        <NameDialog
+          photo={naming.incoming[0]}
+          onClose={() => setNaming(null)}
+          onSave={(name, cents) => {
+            const n = naming;
+            setNaming(null);
+            void addOfferAssets(n.index, n.incoming, { name, cents });
+          }}
+        />
       )}
       {changesFor && data && (
         <ChangesDialog
