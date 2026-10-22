@@ -112,6 +112,7 @@ const emptyProducts: Product[] = [];
 type ExportFormat = 'png' | 'jpg' | 'pdf';
 const formats: ExportFormat[] = ['pdf', 'png', 'jpg'];
 const formatKey = 'auto-encarte:formato';
+const COPY_MARK = 'auto-encarte:fotos';
 export default function Studio() {
   const [moldDay, setMoldDay] = useState(todayDay),
     [capacity, setCapacity] = useState('24'),
@@ -149,6 +150,7 @@ export default function Studio() {
     [picker, setPicker] = useState<number | null>(null),
     [changesFor, setChangesFor] = useState<Edition | null>(null),
     [cutting, setCutting] = useState<Asset | null>(null),
+    [dragging, setDragging] = useState(false),
     [query, setQuery] = useState(''),
     [warnings, setWarnings] = useState<string[]>([]),
     [format, setFormat] = useState<ExportFormat>('pdf'),
@@ -544,6 +546,8 @@ export default function Studio() {
     );
     setDirty(true);
   }
+  /** Fotos copiadas de uma oferta (Ctrl+C), para colar em outra (Ctrl+V). */
+  const copiedAssets = useRef<Asset[]>([]);
   /** Estilo do selo e tamanhos de selo e validade, direto na edição (valem só para este encarte). */
   function patchStyle(patch: Partial<Mold['style']>) {
     setEdition((e) =>
@@ -624,6 +628,63 @@ export default function Studio() {
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
   }, []);
+  /** Ctrl+C / Ctrl+V de fotos: na janela de imagens, ou na oferta selecionada na montagem. */
+  const clip = useRef<{ copy: (e: ClipboardEvent) => void; paste: (e: ClipboardEvent) => void }>({
+    copy: () => {},
+    paste: () => {},
+  });
+  const typingTarget = (t: EventTarget | null) =>
+    t instanceof HTMLInputElement ||
+    t instanceof HTMLTextAreaElement ||
+    (t instanceof HTMLElement && t.isContentEditable);
+  const target = () =>
+    picker !== null ? picker : edition?.stage === 'layout' && adjusting !== null ? adjusting : null;
+  useEffect(() => {
+    clip.current = {
+      copy: (e) => {
+        const i = target();
+        if (i === null || !edition || typingTarget(e.target) || window.getSelection()?.toString())
+          return;
+        const assets = edition.offers[i]?.assets || [];
+        if (!assets.length) return;
+        copiedAssets.current = assets;
+        e.clipboardData?.setData('text/plain', COPY_MARK);
+        e.preventDefault();
+        setStatus(
+          (assets.length === 1 ? '1 foto copiada' : assets.length + ' fotos copiadas') +
+            '. Selecione outra oferta e aperte Ctrl+V.',
+        );
+      },
+      paste: (e) => {
+        const i = target();
+        if (i === null || !edition || busy) return;
+        const files = Array.from(e.clipboardData?.files || []).filter((f) =>
+          f.type.startsWith('image/'),
+        );
+        if (files.length) {
+          e.preventDefault();
+          void addOfferAssets(i, files);
+        } else if (
+          !typingTarget(e.target) &&
+          e.clipboardData?.getData('text/plain') === COPY_MARK &&
+          copiedAssets.current.length
+        ) {
+          e.preventDefault();
+          void addOfferAssets(i, copiedAssets.current);
+        }
+      },
+    };
+  });
+  useEffect(() => {
+    const copy = (e: ClipboardEvent) => clip.current.copy(e);
+    const paste = (e: ClipboardEvent) => clip.current.paste(e);
+    window.addEventListener('copy', copy);
+    window.addEventListener('paste', paste);
+    return () => {
+      window.removeEventListener('copy', copy);
+      window.removeEventListener('paste', paste);
+    };
+  }, []);
   async function run(action: () => Promise<void>) {
     setBusy(true);
     setError('');
@@ -635,7 +696,89 @@ export default function Studio() {
     } finally {
       setBusy(false);
     }
+  } /**
+   * Coloca fotos novas (enviadas, arrastadas ou coladas) numa oferta e sempre salva no cadastro:
+   * no produto ligado à oferta, ou num produto novo com o nome da oferta.
+   */
+  async function addOfferAssets(index: number, incoming: Asset[] | File[]) {
+    const o = edition?.offers[index];
+    if (!o || !incoming.length) return;
+    await run(async () => {
+      const assets: Asset[] = [];
+      for (const item of incoming) {
+        if (item instanceof File) {
+          if (!item.type.startsWith('image/')) continue;
+          setStatus('Enviando foto ' + (assets.length + 1) + '…');
+          assets.push(await upload(item));
+        } else assets.push(item);
+      }
+      if (!assets.length) throw Error('Nenhuma imagem encontrada para adicionar.');
+      const merge = (list: Asset[]) =>
+        [...list, ...assets]
+          .filter((a, i, all) => all.findIndex((b) => b.id === a.id) === i)
+          .slice(0, 8);
+      const linked = products.find((p) => p.id === o.productId);
+      const saved = await save<Product>(
+        'products',
+        linked
+          ? { ...linked, assets: merge(linked.assets) }
+          : {
+              id: uid(),
+              name: o.description.slice(0, 250) || 'Produto sem nome',
+              brand: '',
+              pack: '',
+              unit: o.unit,
+              aliases: [],
+              assets: merge([]),
+              version: 0,
+            },
+      );
+      updateProduct(saved);
+      const added = merge(o.assets).length - o.assets.length;
+      setEdition((prev) =>
+        prev
+          ? {
+              ...prev,
+              offers: prev.offers.map((x, i) =>
+                i === index
+                  ? { ...x, assets: merge(x.assets), productId: saved.id, confirmed: true }
+                  : x,
+              ),
+            }
+          : prev,
+      );
+      setDirty(true);
+      const where = linked
+        ? 'salvas no cadastro do produto.'
+        : 'salvas num produto novo da biblioteca.';
+      setStatus(
+        added <= 0
+          ? 'Essas fotos já estavam na oferta (limite de 8 fotos por oferta).'
+          : added === 1
+            ? '1 foto adicionada e ' + where.replace('salvas', 'salva')
+            : added + ' fotos adicionadas e ' + where,
+      );
+    });
   }
+  /** Lê imagens da área de transferência (botão "Colar imagem", útil no celular). */
+  async function pasteFromClipboard(index: number) {
+    try {
+      const items = await navigator.clipboard.read();
+      const files: File[] = [];
+      for (const item of items) {
+        const type = item.types.find((t) => t.startsWith('image/'));
+        if (type) files.push(new File([await item.getType(type)], 'colada.png', { type }));
+      }
+      if (files.length) return void addOfferAssets(index, files);
+      const text = await navigator.clipboard.readText().catch(() => '');
+      if (text.startsWith(COPY_MARK) && copiedAssets.current.length)
+        return void addOfferAssets(index, copiedAssets.current);
+      setError('Não há imagem copiada. Copie uma imagem e tente de novo.');
+    } catch {
+      setError('O navegador não liberou a área de transferência. Use Ctrl+V ou envie o arquivo.');
+    }
+  }
+
   async function importFolder(files: FileList | File[] | null, kind: 'products' | 'molds') {
     if (!files || !data) return;
     const selected = Array.from(files).filter((f) => /\.(png|jpe?g)$/i.test(f.name));
@@ -999,6 +1142,53 @@ export default function Studio() {
               number={(adjusting ?? 0) + 1}
               onChange={(adjust) => patchOffer(adjusting ?? 0, { adjust })}
               onClose={() => setAdjusting(null)}
+              photos={
+                <div className="offer-photo-actions">
+                  <label className="upload-label">
+                    Enviar foto
+                    <input
+                      type="file"
+                      accept="image/*"
+                      multiple
+                      disabled={busy}
+                      onChange={(e) => {
+                        void addOfferAssets(adjusting ?? 0, Array.from(e.target.files || []));
+                        e.target.value = '';
+                      }}
+                    />
+                  </label>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={busy}
+                    onClick={() => void pasteFromClipboard(adjusting ?? 0)}
+                  >
+                    Colar imagem
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={!adjustingOffer.assets.length}
+                    onClick={() => {
+                      copiedAssets.current = adjustingOffer.assets;
+                      void navigator.clipboard?.writeText(COPY_MARK).catch(() => {});
+                      setStatus('Fotos copiadas. Selecione outro produto e aperte Ctrl+V.');
+                    }}
+                  >
+                    Copiar fotos
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => {
+                      setPicker(adjusting ?? 0);
+                      setQuery('');
+                    }}
+                  >
+                    Mais opções
+                  </Button>
+                </div>
+              }
             />
           </div>
         )}
@@ -2086,6 +2276,57 @@ export default function Studio() {
                 }}
               />
             )}
+            <div
+              className={'photo-drop' + (dragging ? ' over' : '')}
+              onDragOver={(e) => {
+                e.preventDefault();
+                setDragging(true);
+              }}
+              onDragLeave={() => setDragging(false)}
+              onDrop={(e) => {
+                e.preventDefault();
+                setDragging(false);
+                void addOfferAssets(picker, Array.from(e.dataTransfer.files));
+              }}
+            >
+              <span className="small">
+                Arraste uma foto aqui ou cole com <kbd>Ctrl</kbd>+<kbd>V</kbd>. A foto vai para o
+                encarte e para o cadastro do produto.
+              </span>
+              <div className="button-row">
+                <label className="upload-label">
+                  Enviar foto
+                  <input
+                    type="file"
+                    accept="image/*"
+                    multiple
+                    disabled={busy}
+                    onChange={(e) => {
+                      void addOfferAssets(picker, Array.from(e.target.files || []));
+                      e.target.value = '';
+                    }}
+                  />
+                </label>
+                <Button
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() => void pasteFromClipboard(picker)}
+                >
+                  Colar imagem
+                </Button>
+                <Button
+                  variant="outline"
+                  disabled={!edition.offers[picker].assets.length}
+                  onClick={() => {
+                    copiedAssets.current = edition.offers[picker].assets;
+                    void navigator.clipboard?.writeText(COPY_MARK).catch(() => {});
+                    setStatus('Fotos copiadas. Abra outra oferta e cole.');
+                  }}
+                >
+                  Copiar fotos
+                </Button>
+              </div>
+            </div>
             <Command shouldFilter={false}>
               <CommandInput
                 placeholder="Buscar em toda a biblioteca…"

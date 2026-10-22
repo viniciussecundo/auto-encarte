@@ -1,4 +1,5 @@
 'use client';
+import type { ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
@@ -24,11 +25,14 @@ export default function OfferAdjustPanel({
   number,
   onChange,
   onClose,
+  photos,
 }: {
   offer: Offer;
   number: number;
   onChange: (adjust: OfferAdjust | undefined) => void;
   onClose: () => void;
+  /** Ações de foto (enviar, colar, copiar) do produto em destaque. */
+  photos?: ReactNode;
 }) {
   const size = fullAdjust(offer);
   // Tudo no padrão equivale a não ter ajuste: não guarda dado à toa.
@@ -105,6 +109,7 @@ export default function OfferAdjustPanel({
           Restaurar padrão
         </Button>
       </div>
+      {photos}
     </div>
   );
 }
