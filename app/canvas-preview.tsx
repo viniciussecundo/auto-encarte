@@ -339,6 +339,11 @@ export default function CanvasPreview({
               if (!active) r.stroke('transparent').strokeWidth(0);
               hits.batchDraw();
             });
+            r.on('mousedown touchstart', () => {
+              // Como no Canva: clicar na arte tira o cursor dos campos de texto.
+              const el = document.activeElement;
+              if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) el.blur();
+            });
             r.on('click tap', () => {
               if (panMoved.current) return;
               // Dentro do selo, clicar no resto do bloco volta ao selo inteiro.

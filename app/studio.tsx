@@ -673,7 +673,13 @@ export default function Studio() {
     clip.current = {
       copy: (e) => {
         const i = target();
-        if (i === null || !edition || typingTarget(e.target) || window.getSelection()?.toString())
+        // Com o mouse sobre a arte, o atalho é do bloco, mesmo com o cursor num campo.
+        const overArt = hoveredSlot.current !== null;
+        if (
+          i === null ||
+          !edition ||
+          (!overArt && (typingTarget(e.target) || window.getSelection()?.toString()))
+        )
           return;
         if (!edition.offers[i]?.assets.length) return;
         e.preventDefault();
@@ -694,8 +700,10 @@ export default function Studio() {
         const copied = copiedOffer.current;
         const text = data?.getData('text/plain') ?? '';
         // Copiou aqui e colou aqui sem sair da aba: é o produto copiado.
+        const overArt = hoveredSlot.current !== null;
         const internal =
           copied?.assets.length &&
+          (overArt || !typingTarget(e.target)) &&
           !leftAfterCopy.current &&
           (files.length > 0 || text === copied.description);
         if (internal) {
