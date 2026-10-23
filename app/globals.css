@@ -2453,3 +2453,22 @@ h2 {
 .stage-switch small {
   color: var(--muted-foreground);
 }
+
+/* Bloco das gôndolas no fim da montagem: um cartão próprio, organizado. */
+.gondola-box {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+  margin-top: 1rem;
+  padding: 0.9rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--card);
+}
+.gondola-box > .dl-switch,
+.gondola-box > p,
+.gondola-box > .field {
+  flex-basis: 100%;
+  margin: 0;
+}
