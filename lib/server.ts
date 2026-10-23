@@ -119,6 +119,29 @@ const part = z
     s: z.number().min(0.4).max(2.5).optional(),
   })
   .optional();
+const offerAdjust = z
+  .object({
+    image: z.number().min(0.5).max(1.8).optional(),
+    name: z.number().min(0.5).max(1.8).optional(),
+    price: z.number().min(0.5).max(1.8).optional(),
+    imageX: z.number().min(-0.5).max(0.5).optional(),
+    imageY: z.number().min(-0.5).max(0.5).optional(),
+    copies: z.number().int().min(1).max(3).optional(),
+    priceX: z.number().min(-0.5).max(0.5).optional(),
+    priceY: z.number().min(-0.5).max(0.5).optional(),
+    nameX: z.number().min(-0.5).max(0.5).optional(),
+    nameY: z.number().min(-0.5).max(0.5).optional(),
+    parts: z
+      .object({
+        cur: part,
+        num: part,
+        dec: part,
+        unit: part,
+      })
+      .partial()
+      .optional(),
+  })
+  .optional();
 const offer = z.object({
   id: z.string(),
   original: z.string().max(2000),
@@ -131,29 +154,8 @@ const offer = z.object({
   confirmed: z.boolean(),
   note: z.string().max(500).optional(),
   empty: z.boolean().optional(),
-  adjust: z
-    .object({
-      image: z.number().min(0.5).max(1.8).optional(),
-      name: z.number().min(0.5).max(1.8).optional(),
-      price: z.number().min(0.5).max(1.8).optional(),
-      imageX: z.number().min(-0.5).max(0.5).optional(),
-      imageY: z.number().min(-0.5).max(0.5).optional(),
-      copies: z.number().int().min(1).max(3).optional(),
-      priceX: z.number().min(-0.5).max(0.5).optional(),
-      priceY: z.number().min(-0.5).max(0.5).optional(),
-      nameX: z.number().min(-0.5).max(0.5).optional(),
-      nameY: z.number().min(-0.5).max(0.5).optional(),
-      parts: z
-        .object({
-          cur: part,
-          num: part,
-          dec: part,
-          unit: part,
-        })
-        .partial()
-        .optional(),
-    })
-    .optional(),
+  adjust: offerAdjust,
+  gondolaPrice: offerAdjust,
 });
 export const schemas = {
   products: z.object({

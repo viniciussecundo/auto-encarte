@@ -377,73 +377,90 @@ export default function CanvasPreview({
             w: mold.validity.w * W,
             h: mold.validity.h * H,
           };
-          const box = scene.validityBox ?? mb;
-          const r = new K.Rect({
-            x: box.x,
-            y: box.y,
-            width: box.w,
-            height: box.h,
-            stroke: validityActive ? '#2f4fd8' : 'transparent',
-            strokeWidth: 2,
-            dash: [8, 6],
-            fill: 'transparent',
-            draggable: validityActive,
-          });
-          r.on('mouseenter', () => {
-            stage.container().style.cursor = validityActive ? 'move' : 'pointer';
-            if (!validityActive) r.stroke('#2f4fd880');
-            vl.batchDraw();
-          });
-          r.on('mouseleave', () => {
-            stage.container().style.cursor = '';
-            if (!validityActive) r.stroke('transparent');
-            vl.batchDraw();
-          });
-          r.on('click tap', (e) => {
-            e.cancelBubble = true;
-            if (panMoved.current) return;
-            if (!validityActive) callbacks.current.onValiditySelect?.(true);
-          });
-          const size = (mold.style.validitySize ?? 100) / 100;
-          r.on('dragend', () =>
-            callbacks.current.onValidityChange?.({
-              x: (mb.x + r.x() - box.x) / W,
-              y: (mb.y + r.y() - box.y) / H,
-              w: mb.w / W,
-              h: mb.h / H,
-              size: size * 100,
-            }),
-          );
-          r.on('transformend', () => {
-            const ratio = (r.width() * r.scaleX()) / box.w;
-            const w = mb.w * ratio,
-              h = mb.h * ratio;
-            const top = box.y + box.h / 2 - (box.h * ratio) / 2;
-            callbacks.current.onValidityChange?.({
-              x: (box.x + box.w / 2 - w / 2) / W,
-              y: (top + (mb.y - box.y) * ratio) / H,
-              w: w / W,
-              h: h / H,
-              size: Math.min(400, Math.max(50, size * ratio * 100)),
+          // Gôndola: uma faixa por cartaz. Qualquer uma pode ser escolhida; mexer numa
+          // move a do molde (a primeira) e as outras acompanham.
+          const moldBoxes = [mold.validity, ...(mold.extraValidity ?? [])].map((v) => ({
+            x: v.x * W,
+            y: v.y * H,
+            w: v.w * W,
+            h: v.h * H,
+          }));
+          const textBoxes = scene.validityBoxes.length ? scene.validityBoxes : [mb];
+          textBoxes.forEach((box, i) => {
+            const own = moldBoxes[i] ?? mb;
+            // O que a faixa i ganhou de posição vale para a faixa do molde.
+            const toFirst = (x: number, y: number) => ({
+              x: mb.x + x - own.x,
+              y: mb.y + y - own.y,
             });
-          });
-          vl.add(r);
-          if (validityActive) {
-            vl.add(
-              new K.Transformer({
-                nodes: [r],
-                rotateEnabled: false,
-                flipEnabled: false,
-                keepRatio: true,
-                centeredScaling: true,
-                enabledAnchors: ['top-left', 'top-right', 'bottom-left', 'bottom-right'],
-                borderStroke: '#2f4fd8',
-                anchorStroke: '#2f4fd8',
-                anchorSize: coarse ? 22 : 9,
-                boundBoxFunc: (old, next) => (next.width < 40 || next.height < 10 ? old : next),
+            const r = new K.Rect({
+              x: box.x,
+              y: box.y,
+              width: box.w,
+              height: box.h,
+              stroke: validityActive ? '#2f4fd8' : 'transparent',
+              strokeWidth: 2,
+              dash: [8, 6],
+              fill: 'transparent',
+              draggable: validityActive,
+            });
+            r.on('mouseenter', () => {
+              stage.container().style.cursor = validityActive ? 'move' : 'pointer';
+              if (!validityActive) r.stroke('#2f4fd880');
+              vl.batchDraw();
+            });
+            r.on('mouseleave', () => {
+              stage.container().style.cursor = '';
+              if (!validityActive) r.stroke('transparent');
+              vl.batchDraw();
+            });
+            r.on('click tap', (e) => {
+              e.cancelBubble = true;
+              if (panMoved.current) return;
+              if (!validityActive) callbacks.current.onValiditySelect?.(true);
+            });
+            const size = (mold.style.validitySize ?? 100) / 100;
+            r.on('dragend', () =>
+              callbacks.current.onValidityChange?.({
+                x: toFirst(own.x + r.x() - box.x, 0).x / W,
+                y: toFirst(0, own.y + r.y() - box.y).y / H,
+                w: mb.w / W,
+                h: mb.h / H,
+                size: size * 100,
               }),
             );
-          }
+            r.on('transformend', () => {
+              const ratio = (r.width() * r.scaleX()) / box.w;
+              const w = own.w * ratio,
+                h = own.h * ratio;
+              const top = box.y + box.h / 2 - (box.h * ratio) / 2;
+              const at = toFirst(box.x + box.w / 2 - w / 2, top + (own.y - box.y) * ratio);
+              callbacks.current.onValidityChange?.({
+                x: at.x / W,
+                y: at.y / H,
+                w: w / W,
+                h: h / H,
+                size: Math.min(400, Math.max(50, size * ratio * 100)),
+              });
+            });
+            vl.add(r);
+            if (validityActive) {
+              vl.add(
+                new K.Transformer({
+                  nodes: [r],
+                  rotateEnabled: false,
+                  flipEnabled: false,
+                  keepRatio: true,
+                  centeredScaling: true,
+                  enabledAnchors: ['top-left', 'top-right', 'bottom-left', 'bottom-right'],
+                  borderStroke: '#2f4fd8',
+                  anchorStroke: '#2f4fd8',
+                  anchorSize: coarse ? 22 : 9,
+                  boundBoxFunc: (old, next) => (next.width < 40 || next.height < 10 ? old : next),
+                }),
+              );
+            }
+          });
           vl.draw();
         }
         // Produto em destaque: foto, nome e selo se movem e mudam de tamanho; clique duplo no

@@ -91,6 +91,8 @@ import {
   pending,
   emptyOffer,
   gondolaOffers,
+  gondolaView as gondolaCard,
+  gondolaAdjust,
   parseTypedPrice,
   price,
   pages,
@@ -98,6 +100,7 @@ import {
   uid,
   type Mold,
   type Offer,
+  type OfferAdjust,
   type Product,
   type Asset,
   type ExportOptions,
@@ -676,7 +679,7 @@ export default function Studio() {
           ...gondolaMold,
           style: { ...gondolaMold.style, validityText: edition.mold.style.validityText },
         },
-        gondolaList,
+        gondolaList.map(gondolaCard),
         validity,
         opts,
         ((name || edition.name).replace(/[^\p{L}\p{N} _-]/gu, '').slice(0, 90) || 'encarte') +
@@ -1259,7 +1262,9 @@ export default function Studio() {
       : currentMold;
   const stageOffers =
     showGondola && edition
-      ? gondolaIndexes.slice(gondolaStart, gondolaStart + gondolaPer).map((i) => edition.offers[i])
+      ? gondolaIndexes
+          .slice(gondolaStart, gondolaStart + gondolaPer)
+          .map((i) => gondolaCard(edition.offers[i]))
       : currentOffers;
   const toIndex = (local: number) =>
     showGondola ? gondolaIndexes[gondolaStart + local] : pageStart + local;
@@ -1271,9 +1276,15 @@ export default function Studio() {
     : activeLocal;
   const panelOffer = showGondola
     ? stageActive !== null
-      ? edition?.offers[adjusting ?? 0]
+      ? edition && gondolaCard(edition.offers[adjusting ?? 0])
       : undefined
     : adjustingOffer;
+  /** Na gôndola o selo de preço tem ajuste próprio; foto e nome valem nos dois. */
+  const setAdjust = (index: number, adjust: OfferAdjust | undefined) => {
+    const o = edition?.offers[index];
+    if (!o) return;
+    patchOffer(index, showGondola ? gondolaAdjust(o, adjust) : { adjust });
+  };
   const renderStage = (z: number, setZ: (n: number) => void, min = 1) =>
     stageMold ? (
       <div className="preview-stage">
@@ -1420,13 +1431,17 @@ export default function Studio() {
             setDirty(true);
           }}
           onAdjust={(local, patch) =>
-            patchOffer(toIndex(local), {
-              adjust: cleanAdjust(fullAdjust({ adjust: patch })),
-            })
+            setAdjust(toIndex(local), cleanAdjust(fullAdjust({ adjust: patch })))
           }
         />
         {layoutStage && validityActive && edition && (
-          <div className="adjust-overlay bottom validity-edit">
+          <div
+            className={
+              'adjust-overlay validity-edit ' +
+              // Gôndola: as faixas ficam no pé de cada cartaz; o painel vai para o meio de cima.
+              (showGondola ? 'top' : 'bottom')
+            }
+          >
             <div className="offer-adjust-head">
               <strong>Texto da validade</strong>
               <Button variant="ghost" size="sm" onClick={() => setValidityActive(false)}>
@@ -1470,7 +1485,7 @@ export default function Studio() {
             <OfferAdjustPanel
               offer={panelOffer}
               number={(adjusting ?? 0) + 1}
-              onChange={(adjust) => patchOffer(adjusting ?? 0, { adjust })}
+              onChange={(adjust) => setAdjust(adjusting ?? 0, adjust)}
               onClose={() => setAdjusting(null)}
               photos={
                 <div className="offer-photo-actions">
