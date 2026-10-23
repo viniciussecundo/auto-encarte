@@ -118,7 +118,8 @@ export type Edition = {
   offers: Offer[];
   stage?: 'catalog' | 'layout';
   /** Gôndolas geradas do encarte: mesmas ofertas e ajustes, 2 por folha. */
-  gondola?: { on: boolean; moldId?: string };
+  /** `mold`: cópia do modelo com os ajustes de layout feitos neste encarte. */
+  gondola?: { on: boolean; moldId?: string; mold?: Mold };
   deletedAt?: string;
   version: number;
   updatedAt?: string;

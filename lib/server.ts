@@ -176,7 +176,9 @@ export const schemas = {
     validity: z.string().max(200),
     original: z.string().max(100000),
     stage: z.enum(['catalog', 'layout']).optional(),
-    gondola: z.object({ on: z.boolean(), moldId: z.string().max(150).optional() }).optional(),
+    gondola: z
+      .object({ on: z.boolean(), moldId: z.string().max(150).optional(), mold: mold.optional() })
+      .optional(),
     mold,
     offers: z.array(offer).max(500),
     deletedAt: z.string().datetime().optional(),
