@@ -27,7 +27,7 @@ const wide = {
 };
 const narrow = { price: [453, 316, 323, 171] as Rect };
 
-// Ordem da lista: dias da semana, depois semanal e fim de semana.
+// Ordem da lista: dias da semana, semanal e fim de semana, depois as especiais.
 export const GONDOLA_MOLDS: Record<string, Gondola> = {
   'gondola-segunda': {
     name: 'Gôndola Segunda',
@@ -101,6 +101,75 @@ export const GONDOLA_MOLDS: Record<string, Gondola> = {
     step: 557,
     validity: [208, 503, 450, 32],
     priceBg: '#453117',
+  },
+  // Datas e campanhas especiais.
+  'gondola-outubro-rosa': {
+    name: 'Gôndola Outubro Rosa',
+    ...wood,
+    ...wide,
+    top: 128,
+    image: [10, 160, 420, 335],
+    step: 548,
+    validityStep: 556,
+    validity: [208, 508, 428, 30],
+    priceBg: '#E12B62',
+  },
+  'gondola-operacao-preco-baixo': {
+    name: 'Gôndola Operação Preço Baixo',
+    top: 140,
+    bottom: 498,
+    step: 560,
+    validityStep: 568,
+    image: [12, 150, 424, 345],
+    description: [460, 225, 320, 85],
+    ...narrow,
+    validity: [189, 504, 428, 30],
+    priceBg: '#000000',
+  },
+  'gondola-dia-p': {
+    name: 'Gôndola Dia P',
+    ...wood,
+    ...wide,
+    top: 124,
+    image: [10, 135, 420, 360],
+    step: 567,
+    validity: [208, 505, 428, 32],
+    priceBg: '#000000',
+  },
+  'gondola-padrao-10-10': {
+    name: 'Gôndola Padrão 10.10',
+    ...wood,
+    ...wide,
+    // O selo "Padrão 10.10" desce até o alto do nome, à direita.
+    description: [442, 205, 300, 85],
+    image: [10, 160, 420, 335],
+    step: 548,
+    validityStep: 564,
+    validity: [208, 504, 428, 30],
+    priceBg: '#C41D06',
+  },
+  // Mesmos fundos de Segunda (Super Frango) e Terça (Padaria), com outra cor de selo.
+  'gondola-super-frango': {
+    name: 'Gôndola Super Frango',
+    top: 130,
+    bottom: 498,
+    step: 550,
+    image: [11, 150, 425, 340],
+    description: [464, 175, 300, 100],
+    price: [450, 282, 323, 171],
+    validity: [183, 504, 428, 30],
+    priceBg: '#A10A09',
+  },
+  'gondola-padaria': {
+    name: 'Gôndola Padaria',
+    top: 130,
+    bottom: 498,
+    step: 560,
+    image: [20, 150, 415, 340],
+    description: [454, 175, 320, 100],
+    price: [450, 282, 323, 171],
+    validity: [182, 503, 428, 32],
+    priceBg: '#652D0F',
   },
 };
 
