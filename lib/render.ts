@@ -237,30 +237,27 @@ export async function compose(
     // Faixa de validade; `validityBox` é a área realmente ocupada pelo texto (para editar na prévia).
     let validityBox: Box | null = null;
     const line = validityLine(m.style, validity);
-    if (line.trim()) {
-      const vb = {
-        x: m.validity.x * W,
-        y: m.validity.y * H,
-        w: m.validity.w * W,
-        h: m.validity.h * H,
-      };
-      const vt = fitText(
-        line,
-        vb,
-        W * 0.017 * ((m.style.validitySize ?? 100) / 100),
-        m.style.validityColor,
-        'center',
-      );
-      const width = Math.max(40, ...vt.textArr.map((l) => l.width)),
-        height = Math.max(1, vt.textArr.length) * vt.fontSize() * (vt.lineHeight() || 1);
-      const pad = vt.fontSize() * 0.3;
-      validityBox = {
-        x: vb.x + (vb.w - width) / 2 - pad,
-        y: vb.y - pad / 2,
-        w: width + pad * 2,
-        h: height + pad,
-      };
-    }
+    if (line.trim())
+      for (const [n, v] of [m.validity, ...(m.extraValidity ?? [])].entries()) {
+        const vb = { x: v.x * W, y: v.y * H, w: v.w * W, h: v.h * H };
+        const vt = fitText(
+          line,
+          vb,
+          W * 0.017 * ((m.style.validitySize ?? 100) / 100),
+          m.style.validityColor,
+          'center',
+        );
+        if (n) continue;
+        const width = Math.max(40, ...vt.textArr.map((l) => l.width)),
+          height = Math.max(1, vt.textArr.length) * vt.fontSize() * (vt.lineHeight() || 1);
+        const pad = vt.fontSize() * 0.3;
+        validityBox = {
+          x: vb.x + (vb.w - width) / 2 - pad,
+          y: vb.y - pad / 2,
+          w: width + pad * 2,
+          h: height + pad,
+        };
+      }
     for (let i = 0; i < Math.min(m.slots.length, offers.length); i++) {
       const s = m.slots[i],
         o = offers[i],

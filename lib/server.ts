@@ -85,6 +85,7 @@ const mold = z.object({
   background: asset,
   slots: z.array(slot).min(1).max(100),
   validity: box,
+  extraValidity: z.array(box).max(20).optional(),
   style: z.object({
     font: z.enum(['Arial', 'Verdana', 'Georgia', 'Poppins']),
     size: z.number().min(8).max(80),
@@ -175,6 +176,7 @@ export const schemas = {
     validity: z.string().max(200),
     original: z.string().max(100000),
     stage: z.enum(['catalog', 'layout']).optional(),
+    gondola: z.object({ on: z.boolean(), moldId: z.string().max(150).optional() }).optional(),
     mold,
     offers: z.array(offer).max(500),
     deletedAt: z.string().datetime().optional(),

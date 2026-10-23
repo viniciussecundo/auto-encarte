@@ -1,5 +1,7 @@
 import { newMold, uid, type Asset, type Box } from './encarte';
 import { PROMO_MOLDS } from './promo-molds';
+import { GONDOLA_MOLDS, gondolaLayout } from './gondola-molds';
+import { GONDOLA_DAY } from './mold-profiles';
 
 /**
  * Artes da Canva (SEMANAL ENCARTES a4) lidas elemento a elemento: grade em pixels da
@@ -30,8 +32,26 @@ const CANVA_STYLES: Record<string, { ys: number[]; priceBg: string; validity: Bo
 
 export function importedMold(asset: Asset, slug: string) {
   const promo = PROMO_MOLDS[slug];
-  const m = newMold(asset, promo?.name ?? slug.replaceAll('-', ' '));
+  const gondola = GONDOLA_MOLDS[slug];
+  const m = newMold(asset, gondola?.name ?? promo?.name ?? slug.replaceAll('-', ' '));
   m.id = 'seed-' + slug;
+  if (gondola) {
+    Object.assign(m, gondolaLayout(gondola));
+    m.day = GONDOLA_DAY;
+    m.style = {
+      ...m.style,
+      font: 'Poppins',
+      size: 44,
+      text: '#000000',
+      priceStyle: 'caixa',
+      validitySize: 160,
+      priceBg: gondola.priceBg,
+      priceText: '#FFDE59',
+      validityColor: '#F6F6F6',
+    };
+    m.artboard = { preset: 'a4', width: 2480, height: 3508, mode: 'preencher' };
+    return m;
+  }
   if (promo) {
     m.slots = promo.slots.map((s) => ({ id: uid(), ...s }));
     m.validity = promo.validity;
