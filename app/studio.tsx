@@ -146,6 +146,8 @@ export default function Studio() {
     [exportFile, setExportFile] = useState<ExportDownload | null>(null),
     [downloadOpen, setDownloadOpen] = useState(false),
     [gondolaOpen, setGondolaOpen] = useState(false),
+    [gondolaView, setGondolaView] = useState(false),
+    [gondolaPage, setGondolaPage] = useState(0),
     [editingMold, setEditingMold] = useState<{ mold: Mold; edition: boolean } | null>(null),
     [adjusting, setAdjusting] = useState<number | null>(null),
     [zoom, setZoom] = useState(1),
@@ -1197,21 +1199,111 @@ export default function Studio() {
     archived: products.filter((p) => p.archived).length,
     trash: allProducts.filter((p) => p.deletedAt).length,
   };
+  // Prévia: o encarte ou as gôndolas geradas dele. Na gôndola cada cartaz aponta para a
+  // oferta do encarte, então os ajustes valem para os dois.
+  const showGondola = Boolean(gondolaView && gondolaMold && edition && layoutStage);
+  const gondolaIndexes = edition
+    ? edition.offers.flatMap((o, i) => (gondolaOffers([o]).length ? [i] : []))
+    : [];
+  const gondolaPer = gondolaMold?.slots.length || 2;
+  const gondolaPages = Math.max(1, Math.ceil(gondolaIndexes.length / gondolaPer));
+  const gondolaStart = Math.min(gondolaPage, gondolaPages - 1) * gondolaPer;
+  const stageMold = showGondola ? gondolaMold : currentMold;
+  const stageOffers =
+    showGondola && edition
+      ? gondolaIndexes.slice(gondolaStart, gondolaStart + gondolaPer).map((i) => edition.offers[i])
+      : currentOffers;
+  const toIndex = (local: number) =>
+    showGondola ? gondolaIndexes[gondolaStart + local] : pageStart + local;
+  const stageActive = showGondola
+    ? (() => {
+        const at = adjusting === null ? -1 : gondolaIndexes.indexOf(adjusting);
+        return at >= gondolaStart && at < gondolaStart + gondolaPer ? at - gondolaStart : null;
+      })()
+    : activeLocal;
+  const panelOffer = showGondola
+    ? stageActive !== null
+      ? edition?.offers[adjusting ?? 0]
+      : undefined
+    : adjustingOffer;
   const renderStage = (z: number, setZ: (n: number) => void, min = 1) =>
-    currentMold ? (
+    stageMold ? (
       <div className="preview-stage">
+        {edition?.gondola?.on && gondolaMold && layoutStage && (
+          <div className="stage-switch" role="group" aria-label="O que mostrar">
+            <span className="dl-group" role="radiogroup" aria-label="Prévia">
+              {(
+                [
+                  [false, 'Encarte'],
+                  [true, 'Gôndolas'],
+                ] as const
+              ).map(([v, label]) => (
+                <button
+                  key={label}
+                  type="button"
+                  role="radio"
+                  aria-checked={gondolaView === v}
+                  onClick={() => {
+                    setGondolaView(v);
+                    setAdjusting(null);
+                    setValidityActive(false);
+                  }}
+                >
+                  {label}
+                </button>
+              ))}
+            </span>
+            {showGondola && gondolaPages > 1 && (
+              <span className="zoom-bar" role="group" aria-label="Folha da gôndola">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  aria-label="Folha anterior"
+                  disabled={gondolaStart === 0}
+                  onClick={() => {
+                    setAdjusting(null);
+                    setGondolaPage(gondolaStart / gondolaPer - 1);
+                  }}
+                >
+                  ‹
+                </Button>
+                <span className="zoom-value">
+                  {gondolaStart / gondolaPer + 1}/{gondolaPages}
+                </span>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  aria-label="Próxima folha"
+                  disabled={gondolaStart / gondolaPer >= gondolaPages - 1}
+                  onClick={() => {
+                    setAdjusting(null);
+                    setGondolaPage(gondolaStart / gondolaPer + 1);
+                  }}
+                >
+                  ›
+                </Button>
+              </span>
+            )}
+            {showGondola && <small>Ajustes feitos aqui também valem no encarte.</small>}
+          </div>
+        )}
         <CanvasPreview
-          mold={currentMold}
-          offers={currentOffers}
+          mold={stageMold}
+          offers={stageOffers}
           validity={validity}
           onWarnings={onWarnings}
-          activeOffer={activeLocal}
+          activeOffer={stageActive}
           onOfferSelect={
             layoutStage
               ? (local) => {
                   setValidityActive(false);
                   // Bloco vazio no fim da lista: abre o espaço para receber foto ou produto.
-                  if (local !== null && edition && pageStart + local >= edition.offers.length) {
+                  if (
+                    !showGondola &&
+                    local !== null &&
+                    edition &&
+                    pageStart + local >= edition.offers.length
+                  ) {
                     const index = pageStart + local;
                     setEdition((prev) => {
                       if (!prev) return prev;
@@ -1222,20 +1314,20 @@ export default function Studio() {
                     setDirty(true);
                   }
                   setAdjusting((now) =>
-                    local === null || now === pageStart + local ? null : pageStart + local,
+                    local === null || now === toIndex(local) ? null : toIndex(local),
                   );
                 }
               : undefined
           }
           onHoverSlot={(local) => {
-            hoveredSlot.current = local === null ? null : pageStart + local;
+            hoveredSlot.current = local === null ? null : toIndex(local);
           }}
           zoom={z}
           minZoom={min}
           onZoom={setZ}
-          validityActive={validityActive && layoutStage}
+          validityActive={validityActive && layoutStage && !showGondola}
           onValiditySelect={
-            layoutStage
+            layoutStage && !showGondola
               ? (on) => {
                   setValidityActive(on);
                   if (on) setAdjusting(null);
@@ -1261,7 +1353,7 @@ export default function Studio() {
             setDirty(true);
           }}
           onAdjust={(local, patch) =>
-            patchOffer(pageStart + local, {
+            patchOffer(toIndex(local), {
               adjust: cleanAdjust(fullAdjust({ adjust: patch })),
             })
           }
@@ -1301,15 +1393,15 @@ export default function Studio() {
             </div>
           </div>
         )}
-        {layoutStage && adjustingOffer && (
+        {layoutStage && panelOffer && (
           <div
             className={
               'adjust-overlay ' +
-              ((currentMold?.slots[activeLocal ?? 0]?.y ?? 0) > 0.45 ? 'top' : 'bottom')
+              ((stageMold.slots[stageActive ?? 0]?.y ?? 0) > 0.45 ? 'top' : 'bottom')
             }
           >
             <OfferAdjustPanel
-              offer={adjustingOffer}
+              offer={panelOffer}
               number={(adjusting ?? 0) + 1}
               onChange={(adjust) => patchOffer(adjusting ?? 0, { adjust })}
               onClose={() => setAdjusting(null)}
@@ -1339,7 +1431,7 @@ export default function Studio() {
                   <Button
                     variant="outline"
                     size="sm"
-                    disabled={!adjustingOffer.assets.length}
+                    disabled={!panelOffer.assets.length}
                     onClick={() => {
                       copyOffer(adjusting ?? 0);
                     }}
@@ -1985,7 +2077,7 @@ export default function Studio() {
                             )}
                           </div>
                         </div>
-                        {layoutStage && !adjustingOffer && !validityActive && (
+                        {layoutStage && !panelOffer && !validityActive && (
                           <p className="small hint">
                             Clique num produto, ou na validade, para editar. Clique duas vezes no
                             selo para mexer em R$, número, centavos e unidade. Ctrl + roda do mouse

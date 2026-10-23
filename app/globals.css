@@ -2438,3 +2438,18 @@ h2 {
 [data-slot='dialog-overlay']:has(+ [data-slot='dialog-content'].photo-editor) {
   z-index: 94;
 }
+
+/* Troca da prévia entre encarte e gôndolas. */
+.stage-switch {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+}
+.stage-switch .dl-group {
+  flex: 0 0 auto;
+}
+.stage-switch small {
+  color: var(--muted-foreground);
+}
