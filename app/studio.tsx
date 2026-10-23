@@ -148,7 +148,11 @@ export default function Studio() {
     [gondolaOpen, setGondolaOpen] = useState(false),
     [gondolaView, setGondolaView] = useState(false),
     [gondolaPage, setGondolaPage] = useState(0),
-    [editingMold, setEditingMold] = useState<{ mold: Mold; edition: boolean } | null>(null),
+    [editingMold, setEditingMold] = useState<{
+      mold: Mold;
+      edition: boolean;
+      gondola?: boolean;
+    } | null>(null),
     [adjusting, setAdjusting] = useState<number | null>(null),
     [zoom, setZoom] = useState(1),
     [fullscreen, setFullscreen] = useState(false),
@@ -621,13 +625,19 @@ export default function Studio() {
   const gondolaMolds = (data?.molds || [])
     .filter((m) => m.day === GONDOLA_DAY && !m.archived)
     .sort((a, b) => rank(a) - rank(b));
+  // O layout ajustado neste encarte vale sobre o modelo da biblioteca.
   const gondolaMold = edition?.gondola?.on
-    ? gondolaMolds.find((m) => m.id === edition.gondola?.moldId) || gondolaMolds[0]
+    ? edition.gondola.mold ||
+      gondolaMolds.find((m) => m.id === edition.gondola?.moldId) ||
+      gondolaMolds[0]
     : undefined;
   const gondolaList = edition ? gondolaOffers(edition.offers) : [];
   function setGondola(patch: Partial<NonNullable<Edition['gondola']>>) {
     setEdition((e) => (e ? { ...e, gondola: { on: false, ...e.gondola, ...patch } } : e));
     setDirty(true);
+  }
+  function setGondolaMold(m: Mold) {
+    setGondola({ moldId: m.id, mold: m });
   }
   function exportGondolas(opts: ExportOptions) {
     if (!edition || busy || !gondolaMold || !gondolaList.length) return;
@@ -635,7 +645,10 @@ export default function Studio() {
     setExportFile(null);
     void run(async () => {
       const result = await exportEdition(
-        gondolaMold,
+        {
+          ...gondolaMold,
+          style: { ...gondolaMold.style, validityText: edition.mold.style.validityText },
+        },
         gondolaList,
         validity,
         opts,
@@ -1208,7 +1221,13 @@ export default function Studio() {
   const gondolaPer = gondolaMold?.slots.length || 2;
   const gondolaPages = Math.max(1, Math.ceil(gondolaIndexes.length / gondolaPer));
   const gondolaStart = Math.min(gondolaPage, gondolaPages - 1) * gondolaPer;
-  const stageMold = showGondola ? gondolaMold : currentMold;
+  const stageMold =
+    showGondola && gondolaMold && edition
+      ? {
+          ...gondolaMold,
+          style: { ...gondolaMold.style, validityText: edition.mold.style.validityText },
+        }
+      : currentMold;
   const stageOffers =
     showGondola && edition
       ? gondolaIndexes.slice(gondolaStart, gondolaStart + gondolaPer).map((i) => edition.offers[i])
@@ -1325,9 +1344,9 @@ export default function Studio() {
           zoom={z}
           minZoom={min}
           onZoom={setZ}
-          validityActive={validityActive && layoutStage && !showGondola}
+          validityActive={validityActive && layoutStage}
           onValiditySelect={
-            layoutStage && !showGondola
+            layoutStage
               ? (on) => {
                   setValidityActive(on);
                   if (on) setAdjusting(null);
@@ -1335,6 +1354,25 @@ export default function Studio() {
               : undefined
           }
           onValidityChange={(v) => {
+            if (showGondola && gondolaMold) {
+              // A faixa de cada cartaz anda junto com a do primeiro.
+              const old = gondolaMold.validity;
+              const dx = v.x - old.x,
+                dy = v.y - old.y;
+              setGondolaMold({
+                ...gondolaMold,
+                validity: { x: v.x, y: v.y, w: v.w, h: v.h },
+                extraValidity: gondolaMold.extraValidity?.map((b) => ({
+                  ...b,
+                  x: b.x + dx,
+                  y: b.y + dy,
+                  w: v.w,
+                  h: v.h,
+                })),
+                style: { ...gondolaMold.style, validitySize: Math.round(v.size) },
+              });
+              return;
+            }
             setEdition((e) =>
               e
                 ? {
@@ -1448,6 +1486,30 @@ export default function Studio() {
                   >
                     Mais opções
                   </Button>
+                  {showGondola && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      title="O espaço dela no encarte fica vazio"
+                      onClick={() => {
+                        const index = adjusting ?? 0;
+                        setEdition((e) =>
+                          e
+                            ? {
+                                ...e,
+                                offers: e.offers.map((x, i) =>
+                                  i === index ? { ...emptyOffer(), id: x.id } : x,
+                                ),
+                              }
+                            : e,
+                        );
+                        setAdjusting(null);
+                        setDirty(true);
+                      }}
+                    >
+                      Retirar oferta
+                    </Button>
+                  )}
                 </div>
               }
             />
@@ -1572,10 +1634,14 @@ export default function Studio() {
               initial={editingMold.mold}
               edition={editingMold.edition}
               products={products}
-              offers={editingMold.edition ? currentOffers : undefined}
+              offers={
+                editingMold.gondola ? stageOffers : editingMold.edition ? currentOffers : undefined
+              }
               onClose={() => setEditingMold(null)}
               onSave={async (m) => {
-                if (editingMold.edition) {
+                if (editingMold.gondola) {
+                  setGondolaMold(m);
+                } else if (editingMold.edition) {
                   setEdition((e) => (e ? { ...e, mold: m } : e));
                   setDirty(true);
                 } else await saveMold(m);
@@ -2069,7 +2135,13 @@ export default function Studio() {
                                 size="sm"
                                 onClick={() => {
                                   setAdjusting(null);
-                                  setEditingMold({ mold: edition.mold, edition: true });
+                                  if (showGondola && gondolaMold)
+                                    setEditingMold({
+                                      mold: gondolaMold,
+                                      edition: true,
+                                      gondola: true,
+                                    });
+                                  else setEditingMold({ mold: edition.mold, edition: true });
                                 }}
                               >
                                 <Settings2 /> Editar layout
@@ -2336,7 +2408,7 @@ export default function Studio() {
                                       <Choice
                                         label="Modelo da gôndola"
                                         value={gondolaMold.id}
-                                        onChange={(v) => setGondola({ moldId: v })}
+                                        onChange={(v) => setGondola({ moldId: v, mold: undefined })}
                                         options={gondolaMolds.map((m) => ({
                                           value: m.id,
                                           label: m.name,
