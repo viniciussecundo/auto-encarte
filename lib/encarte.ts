@@ -28,6 +28,8 @@ export type Mold = {
   background: Asset;
   slots: Slot[];
   validity: Box;
+  /** Outras faixas de validade com o mesmo texto (gôndola: uma em cada cartaz da folha). */
+  extraValidity?: Box[];
   style: {
     font: string;
     size: number;
@@ -115,6 +117,8 @@ export type Edition = {
   mold: Mold;
   offers: Offer[];
   stage?: 'catalog' | 'layout';
+  /** Gôndolas geradas do encarte: mesmas ofertas e ajustes, 2 por folha. */
+  gondola?: { on: boolean; moldId?: string };
   deletedAt?: string;
   version: number;
   updatedAt?: string;
@@ -130,7 +134,13 @@ export const days = [
   'Domingo',
   // Moldes de datas e campanhas (Dia P, Preço Baixo, 8.8, 10.10…): escolhidos pelo nome.
   'Dias especiais',
+  // Moldes de gôndola (2 cartazes por folha A4), gerados a partir do encarte.
+  'Gôndolas',
 ];
+/** Ofertas que viram cartaz de gôndola: as preenchidas, na ordem do encarte. */
+export function gondolaOffers(offers: Offer[]) {
+  return offers.filter((o) => !o.empty && (o.description.trim() || o.cents !== null));
+}
 export function uid() {
   return crypto.randomUUID();
 }

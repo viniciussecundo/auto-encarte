@@ -4,7 +4,10 @@ export const dayLabel = (day: string) => (day === days[0] ? 'Sem dia definido' :
 export const profileDay = (m: Mold) => (profileDays.includes(m.day) ? m.day : days[0]);
 export const SPECIAL_DAY = 'Dias especiais';
 /** Nos dias especiais cada molde é uma campanha: lista todos, sem filtrar por quantidade. */
-export const isSpecialDay = (day: string) => day === SPECIAL_DAY;
+export const GONDOLA_DAY = 'Gôndolas';
+export const isSpecialDay = (day: string) => day === SPECIAL_DAY || day === GONDOLA_DAY;
+/** Dias que o encarte pode usar (as gôndolas têm a sua própria escolha). */
+export const flyerDays = profileDays.filter((d) => d !== GONDOLA_DAY);
 export function profileMolds(molds: Mold[], day: string, capacity: string, archived = false) {
   return molds.filter(
     (m) =>

@@ -67,6 +67,7 @@ import {
   bestCapacity,
   SPECIAL_DAY,
   isSpecialDay,
+  GONDOLA_DAY,
 } from '@/lib/mold-profiles';
 import ProductEditor from './product-editor';
 import ProductLibrary from './product-library';
@@ -88,6 +89,7 @@ import {
   validityLine,
   pending,
   emptyOffer,
+  gondolaOffers,
   parseTypedPrice,
   price,
   pages,
@@ -106,6 +108,7 @@ import { sample } from '@/lib/sample';
 import { importedMold } from '@/lib/import';
 import { createHistory } from '@/lib/history';
 import { PROMO_MOLDS } from '@/lib/promo-molds';
+import { GONDOLA_MOLDS } from '@/lib/gondola-molds';
 import { saleUnit } from '@/lib/encarte';
 type Data = {
   products: Product[];
@@ -142,6 +145,7 @@ export default function Studio() {
     [backupFile, setBackupFile] = useState<BackupDownload | null>(null),
     [exportFile, setExportFile] = useState<ExportDownload | null>(null),
     [downloadOpen, setDownloadOpen] = useState(false),
+    [gondolaOpen, setGondolaOpen] = useState(false),
     [editingMold, setEditingMold] = useState<{ mold: Mold; edition: boolean } | null>(null),
     [adjusting, setAdjusting] = useState<number | null>(null),
     [zoom, setZoom] = useState(1),
@@ -608,6 +612,34 @@ export default function Studio() {
       setStatus(`Exportação pronta: ${result.filename}`);
     });
   }
+  /** Gôndolas: as mesmas ofertas do encarte, 2 cartazes por folha no molde de gôndola. */
+  const gondolaMolds = (data?.molds || []).filter((m) => m.day === GONDOLA_DAY && !m.archived);
+  const gondolaMold = edition?.gondola?.on
+    ? gondolaMolds.find((m) => m.id === edition.gondola?.moldId) || gondolaMolds[0]
+    : undefined;
+  const gondolaList = edition ? gondolaOffers(edition.offers) : [];
+  function setGondola(patch: Partial<NonNullable<Edition['gondola']>>) {
+    setEdition((e) => (e ? { ...e, gondola: { on: false, ...e.gondola, ...patch } } : e));
+    setDirty(true);
+  }
+  function exportGondolas(opts: ExportOptions) {
+    if (!edition || busy || !gondolaMold || !gondolaList.length) return;
+    if (exportFile?.url) URL.revokeObjectURL(exportFile.url);
+    setExportFile(null);
+    void run(async () => {
+      const result = await exportEdition(
+        gondolaMold,
+        gondolaList,
+        validity,
+        opts,
+        ((name || edition.name).replace(/[^\p{L}\p{N} _-]/gu, '').slice(0, 90) || 'encarte') +
+          '-gondolas',
+      );
+      setWarnings(result.warnings);
+      setExportFile(result);
+      setStatus(`Gôndolas prontas: ${result.filename}`);
+    });
+  }
   function showPending() {
     if (!edition) return;
     const index = edition.offers.findIndex(pending);
@@ -942,16 +974,16 @@ export default function Studio() {
    * existem (mesmo nome) não são duplicados: só passam para "Dias especiais" se estiverem
    * em outro dia, como os instalados antes desta categoria existir.
    */
-  async function installPromos() {
+  async function installPromos(gondolas = false) {
     const molds = data?.molds || [];
     const files: File[] = [];
     let moved = 0,
       ok = false;
     await run(async () => {
-      for (const [slug, promo] of Object.entries(PROMO_MOLDS)) {
+      for (const [slug, promo] of Object.entries(gondolas ? GONDOLA_MOLDS : PROMO_MOLDS)) {
         const existing = molds.find((m) => m.name === promo.name && !m.archived);
         if (existing) {
-          if (existing.day !== SPECIAL_DAY) {
+          if (!gondolas && existing.day !== SPECIAL_DAY) {
             await saveMold({ ...existing, day: SPECIAL_DAY });
             moved++;
           }
@@ -967,10 +999,9 @@ export default function Studio() {
     if (files.length) await importFolder(files, 'molds');
     else
       setStatus(
-        moved
-          ? moved + ' moldes movidos para Dias especiais.'
-          : 'Os moldes de dias especiais já estão instalados.',
+        moved ? moved + ' moldes movidos para Dias especiais.' : 'Os moldes já estão instalados.',
       );
+    if (gondolas) return;
     setMoldDay(SPECIAL_DAY);
     setProfile(SPECIAL_DAY);
   }
@@ -2015,7 +2046,8 @@ export default function Studio() {
                             }}
                             onSelect={setMoldId}
                             onAdd={() => {
-                              if (isSpecialDay(moldDay)) return void installPromos();
+                              if (isSpecialDay(moldDay))
+                                return void installPromos(moldDay === GONDOLA_DAY);
                               setProfile(moldDay);
                               setView('molds');
                             }}
@@ -2191,6 +2223,65 @@ export default function Studio() {
                             <p className="small">
                               Escolha formato, tamanho, qualidade e páginas na hora de baixar.
                             </p>
+                            <div className="gondola-box">
+                              <label className="dl-switch">
+                                <input
+                                  type="checkbox"
+                                  checked={Boolean(edition.gondola?.on)}
+                                  onChange={(e) => setGondola({ on: e.target.checked })}
+                                />
+                                Gerar gôndolas deste encarte (2 por folha A4)
+                              </label>
+                              {edition.gondola?.on &&
+                                (gondolaMold ? (
+                                  <>
+                                    {gondolaMolds.length > 1 && (
+                                      <Choice
+                                        label="Modelo da gôndola"
+                                        value={gondolaMold.id}
+                                        onChange={(v) => setGondola({ moldId: v })}
+                                        options={gondolaMolds.map((m) => ({
+                                          value: m.id,
+                                          label: m.name,
+                                        }))}
+                                      />
+                                    )}
+                                    <p className="small">
+                                      {gondolaList.length} cartazes ·{' '}
+                                      {Math.ceil(gondolaList.length / gondolaMold.slots.length)}{' '}
+                                      folhas. Mesmos produtos, preços e ajustes do encarte.
+                                    </p>
+                                    <Button
+                                      variant="outline"
+                                      disabled={busy || !gondolaList.length}
+                                      onClick={() => setGondolaOpen(true)}
+                                    >
+                                      <Download /> Baixar gôndolas
+                                    </Button>
+                                    {gondolaOpen && (
+                                      <DownloadPanel
+                                        mold={gondolaMold}
+                                        pageCount={Math.ceil(
+                                          gondolaList.length / gondolaMold.slots.length,
+                                        )}
+                                        currentPage={0}
+                                        busy={busy}
+                                        result={exportFile}
+                                        onExport={exportGondolas}
+                                        onClose={() => setGondolaOpen(false)}
+                                      />
+                                    )}
+                                  </>
+                                ) : (
+                                  <Button
+                                    variant="outline"
+                                    disabled={busy}
+                                    onClick={() => void installPromos(true)}
+                                  >
+                                    Instalar moldes de gôndola
+                                  </Button>
+                                ))}
+                            </div>
                             {downloadOpen && (
                               <DownloadPanel
                                 mold={edition.mold}

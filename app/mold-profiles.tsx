@@ -12,6 +12,7 @@ import { Archive, Copy, MoveRight, MoreHorizontal, Settings2 } from 'lucide-reac
 import { Choice } from './fields';
 import {
   profileDays,
+  flyerDays,
   dayLabel,
   profileMolds,
   duplicateVariant,
@@ -66,7 +67,7 @@ export function MoldSelection({
         label="1. Dia"
         value={day}
         onChange={onDay}
-        options={profileDays.map((d) => ({ value: d, label: dayLabel(d) }))}
+        options={flyerDays.map((d) => ({ value: d, label: dayLabel(d) }))}
       />
       {!special && (
         <Choice
