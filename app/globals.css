@@ -2375,3 +2375,66 @@ h2 {
   flex-wrap: wrap;
   gap: 6px;
 }
+.bg-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 10px;
+  background: var(--muted);
+}
+.bg-tools button {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 8px;
+  color: var(--muted-foreground);
+  background: transparent;
+  font: inherit;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+.bg-tools button[aria-checked='true'] {
+  color: var(--foreground);
+  background: var(--card);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.12);
+  font-weight: 600;
+}
+.bg-stage {
+  position: relative;
+  display: inline-block;
+  line-height: 0;
+}
+.bg-canvas {
+  touch-action: none;
+}
+.bg-canvas.tool-wand {
+  cursor: crosshair;
+}
+.bg-canvas.tool-erase,
+.bg-canvas.tool-restore {
+  cursor: cell;
+}
+.bg-canvas.tool-crop {
+  cursor: crosshair;
+}
+.bg-crop {
+  position: absolute;
+  border: 2px dashed #e11d48;
+  background: rgb(225 29 72 / 0.08);
+  box-shadow: 0 0 0 9999px rgb(0 0 0 / 0.35);
+  pointer-events: none;
+}
+.photo-editor {
+  max-height: 94vh;
+  overflow: auto;
+}
+/* O recorte abre por cima da janela "Imagens da oferta": fica acima dela e do seu fundo. */
+[data-slot='dialog-content'].photo-editor {
+  z-index: 95;
+}
+[data-slot='dialog-overlay']:has(+ [data-slot='dialog-content'].photo-editor) {
+  z-index: 94;
+}
