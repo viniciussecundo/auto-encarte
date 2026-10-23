@@ -36,19 +36,18 @@ export function importedMold(asset: Asset, slug: string) {
   const m = newMold(asset, gondola?.name ?? promo?.name ?? slug.replaceAll('-', ' '));
   m.id = 'seed-' + slug;
   if (gondola) {
-    Object.assign(m, gondolaLayout());
+    Object.assign(m, gondolaLayout(gondola));
     m.day = GONDOLA_DAY;
     m.style = {
       ...m.style,
       font: 'Poppins',
       size: 44,
       text: '#000000',
-      priceBg: '#000000',
-      priceText: '#FFFFFF',
-      validityColor: '#FFFFFF',
       priceStyle: 'caixa',
       validitySize: 160,
-      ...gondola.style,
+      priceBg: gondola.priceBg,
+      priceText: '#FFDE59',
+      validityColor: '#F6F6F6',
     };
     m.artboard = { preset: 'a4', width: 2480, height: 3508, mode: 'preencher' };
     return m;

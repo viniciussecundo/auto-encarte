@@ -613,7 +613,12 @@ export default function Studio() {
     });
   }
   /** Gôndolas: as mesmas ofertas do encarte, 2 cartazes por folha no molde de gôndola. */
-  const gondolaMolds = (data?.molds || []).filter((m) => m.day === GONDOLA_DAY && !m.archived);
+  // Na ordem da semana (a das artes da Canva); os criados à mão vão para o fim.
+  const gondolaOrder = Object.values(GONDOLA_MOLDS).map((g) => g.name);
+  const rank = (m: Mold) => (gondolaOrder.indexOf(m.name) + 1 || 99) as number;
+  const gondolaMolds = (data?.molds || [])
+    .filter((m) => m.day === GONDOLA_DAY && !m.archived)
+    .sort((a, b) => rank(a) - rank(b));
   const gondolaMold = edition?.gondola?.on
     ? gondolaMolds.find((m) => m.id === edition.gondola?.moldId) || gondolaMolds[0]
     : undefined;
@@ -2247,9 +2252,16 @@ export default function Studio() {
                                       />
                                     )}
                                     <p className="small">
-                                      {gondolaList.length} cartazes ·{' '}
-                                      {Math.ceil(gondolaList.length / gondolaMold.slots.length)}{' '}
-                                      folhas. Mesmos produtos, preços e ajustes do encarte.
+                                      {gondolaList.length === 1
+                                        ? '1 cartaz'
+                                        : gondolaList.length + ' cartazes'}{' '}
+                                      ·{' '}
+                                      {Math.ceil(gondolaList.length / gondolaMold.slots.length) ===
+                                      1
+                                        ? '1 folha'
+                                        : Math.ceil(gondolaList.length / gondolaMold.slots.length) +
+                                          ' folhas'}
+                                      . Mesmos produtos, preços e ajustes do encarte.
                                     </p>
                                     <Button
                                       variant="outline"
@@ -2258,6 +2270,16 @@ export default function Studio() {
                                     >
                                       <Download /> Baixar gôndolas
                                     </Button>
+                                    {gondolaMolds.length < Object.keys(GONDOLA_MOLDS).length && (
+                                      <Button
+                                        variant="ghost"
+                                        size="sm"
+                                        disabled={busy}
+                                        onClick={() => void installPromos(true)}
+                                      >
+                                        Instalar os outros modelos de gôndola
+                                      </Button>
+                                    )}
                                     {gondolaOpen && (
                                       <DownloadPanel
                                         mold={gondolaMold}
