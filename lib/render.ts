@@ -236,6 +236,8 @@ export async function compose(
     };
     // Faixa de validade; `validityBox` é a área realmente ocupada pelo texto (para editar na prévia).
     let validityBox: Box | null = null;
+    /** Área do texto de cada faixa (gôndola: uma por cartaz), para editar qualquer uma. */
+    const validityBoxes: Box[] = [];
     const line = validityLine(m.style, validity);
     if (line.trim())
       for (const [n, v] of [m.validity, ...(m.extraValidity ?? [])].entries()) {
@@ -247,16 +249,17 @@ export async function compose(
           m.style.validityColor,
           'center',
         );
-        if (n) continue;
         const width = Math.max(40, ...vt.textArr.map((l) => l.width)),
           height = Math.max(1, vt.textArr.length) * vt.fontSize() * (vt.lineHeight() || 1);
         const pad = vt.fontSize() * 0.3;
-        validityBox = {
+        const area = {
           x: vb.x + (vb.w - width) / 2 - pad,
           y: vb.y - pad / 2,
           w: width + pad * 2,
           h: height + pad,
         };
+        validityBoxes.push(area);
+        if (!n) validityBox = area;
       }
     for (let i = 0; i < Math.min(m.slots.length, offers.length); i++) {
       const s = m.slots[i],
@@ -527,6 +530,7 @@ export async function compose(
       K,
       boxes,
       validityBox,
+      validityBoxes,
       frame: f,
       cuts,
       warnings: [...new Set(warnings)],

@@ -71,7 +71,30 @@ export type Offer = {
   adjust?: OfferAdjust;
   /** Espaço vazio: a oferta foi retirada e o lugar fica livre (as seguintes não andam). */
   empty?: boolean;
+  /** Ajuste do selo de preço só na gôndola (o espaço lá é outro; foto e nome são comuns). */
+  gondolaPrice?: Pick<OfferAdjust, (typeof PRICE_ADJUST)[number]>;
 };
+/** Partes do ajuste que são do selo de preço. */
+export const PRICE_ADJUST = ['price', 'priceX', 'priceY', 'parts'] as const;
+function pickAdjust(a: OfferAdjust | undefined, price: boolean): OfferAdjust {
+  const out: OfferAdjust = {};
+  for (const [k, v] of Object.entries(a ?? {}))
+    if (v !== undefined && (PRICE_ADJUST as readonly string[]).includes(k) === price)
+      (out as Record<string, unknown>)[k] = v;
+  return out;
+}
+const orNone = (a: OfferAdjust) => (Object.keys(a).length ? a : undefined);
+/** A oferta como sai na gôndola: foto e nome do encarte, selo com o ajuste próprio. */
+export function gondolaView(o: Offer): Offer {
+  return { ...o, adjust: orNone({ ...pickAdjust(o.adjust, false), ...o.gondolaPrice }) };
+}
+/** Guarda um ajuste feito na gôndola: o selo fica só nela, o resto vale também no encarte. */
+export function gondolaAdjust(o: Offer, next: OfferAdjust | undefined): Partial<Offer> {
+  return {
+    adjust: orNone({ ...pickAdjust(o.adjust, true), ...pickAdjust(next, false) }),
+    gondolaPrice: orNone(pickAdjust(next, true)),
+  };
+}
 /** Espaço livre, deixado no lugar de uma oferta retirada ou aberto para colar uma foto. */
 export function emptyOffer(): Offer {
   return {
