@@ -1,13 +1,18 @@
 import { authorize, fail } from '@/lib/server';
 import { queryKind } from '@/lib/records';
-import { normalize, pages, pending, type Edition } from '@/lib/encarte';
+import { gondolaOffers, normalize, pages, pending, type Edition } from '@/lib/encarte';
 export async function GET(request: Request) {
   try {
     await authorize();
     const url = new URL(request.url);
     const trash = url.searchParams.get('status') === 'trash';
+    // "Minhas gôndolas": só os encartes com as gôndolas ligadas.
+    const gondolas = url.searchParams.get('only') === 'gondolas';
     const result = await queryKind('editions', {
-      where: [trash ? 'deleted=1' : 'deleted=0'],
+      where: [
+        trash ? 'deleted=1' : 'deleted=0',
+        ...(gondolas ? ["json_extract(data, '$.gondola.on') = 1"] : []),
+      ],
       params: [],
       q: normalize(url.searchParams.get('q') || ''),
       order: 'updated DESC',
@@ -27,6 +32,14 @@ export async function GET(request: Request) {
       offers: e.offers.length,
       pageCount: pages(e.offers, e.mold.slots.length).length,
       pending: e.offers.filter(pending).length,
+      gondola: e.gondola?.on
+        ? {
+            moldName: e.gondola.mold?.name ?? null,
+            moldId: e.gondola.moldId ?? null,
+            background: e.gondola.mold?.background ?? null,
+            cards: gondolaOffers(e.offers).length,
+          }
+        : null,
     }));
     return Response.json({ ...result, items }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (e) {

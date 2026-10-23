@@ -47,6 +47,7 @@ import {
   X,
   Undo2,
   Redo2,
+  Rows2,
 } from 'lucide-react';
 import { Choice, PriceInput, TextField } from './fields';
 import CanvasPreview from './canvas-preview';
@@ -629,9 +630,35 @@ export default function Studio() {
   const gondolaMold = edition?.gondola?.on
     ? edition.gondola.mold ||
       gondolaMolds.find((m) => m.id === edition.gondola?.moldId) ||
+      gondolaMolds.find((m) => m.id === gondolaForDay(edition.mold)) ||
       gondolaMolds[0]
     : undefined;
   const gondolaList = edition ? gondolaOffers(edition.offers) : [];
+  /** Sem modelo escolhido, a gôndola segue o dia (ou a campanha) do encarte. */
+  function gondolaForDay(m: Mold) {
+    const name = ' ' + normalize(m.name) + ' ';
+    const special = [
+      ['outubro rosa', 'outubro-rosa'],
+      ['preco baixo', 'operacao-preco-baixo'],
+      ['dia p', 'dia-p'],
+      ['10 10', 'padrao-10-10'],
+      ['frango', 'super-frango'],
+      ['padaria', 'padaria'],
+      ['quarta', 'quarta-feirinha'],
+      ['carne', 'quinta-da-carne'],
+      ['fim de semana', 'fim-de-semana'],
+    ].find(([k]) => name.includes(' ' + k + ' '));
+    const byDay: Record<string, string> = {
+      'Segunda-feira': 'segunda',
+      'Terça-feira': 'terca',
+      'Quarta-feira': 'quarta-feirinha',
+      'Quinta-feira': 'quinta-da-carne',
+      'Sexta-feira': 'sexta',
+      Sábado: 'fim-de-semana',
+      Domingo: 'fim-de-semana',
+    };
+    return 'seed-gondola-' + (special?.[1] ?? byDay[m.day] ?? 'semanal');
+  }
   function setGondola(patch: Partial<NonNullable<Edition['gondola']>>) {
     setEdition((e) => (e ? { ...e, gondola: { on: false, ...e.gondola, ...patch } } : e));
     setDirty(true);
@@ -1176,7 +1203,9 @@ export default function Studio() {
         ? 'Moldes'
         : view === 'library'
           ? 'Biblioteca de produtos'
-          : 'Meus encartes';
+          : view === 'gondolas'
+            ? 'Minhas gôndolas'
+            : 'Meus encartes';
   const suggestions = picker !== null && edition ? suggest(edition.offers[picker], products) : [];
   const candidates = query
     ? products.filter(
@@ -1572,6 +1601,7 @@ export default function Studio() {
             <SidebarMenu>
               {[
                 ['history', 'Meus encartes', FolderOpen],
+                ['gondolas', 'Minhas gôndolas', Rows2],
                 ['molds', 'Moldes', LayoutGrid],
                 ['library', 'Biblioteca', Images],
               ].map(([key, label, Icon]) => {
@@ -2397,7 +2427,18 @@ export default function Studio() {
                                 <input
                                   type="checkbox"
                                   checked={Boolean(edition.gondola?.on)}
-                                  onChange={(e) => setGondola({ on: e.target.checked })}
+                                  onChange={(e) =>
+                                    setGondola({
+                                      on: e.target.checked,
+                                      // Guarda o modelo escolhido (pelo dia) para a lista de gôndolas.
+                                      moldId:
+                                        edition.gondola?.moldId ??
+                                        (gondolaMolds.find(
+                                          (m) => m.id === gondolaForDay(edition.mold),
+                                        )?.id ||
+                                          gondolaMolds[0]?.id),
+                                    })
+                                  }
                                 />
                                 Gerar gôndolas deste encarte (2 por folha A4)
                               </label>
@@ -2587,11 +2628,17 @@ export default function Studio() {
                   onImport={(files) => void importFolder(files, 'products')}
                 />
               )}
-              {view === 'history' && !loading && (
+              {(view === 'history' || view === 'gondolas') && !loading && (
                 <HistoryView
+                  key={view}
+                  gondolas={view === 'gondolas'}
+                  gondolaMolds={gondolaMolds}
                   revision={revision}
                   onNew={newEdition}
                   onOpen={(e) => {
+                    // Vindo de "Minhas gôndolas", a prévia já abre nas gôndolas.
+                    setGondolaView(view === 'gondolas');
+                    setGondolaPage(0);
                     setEdition(structuredClone(e));
                     setName(e.name);
                     setValidity(e.validity);

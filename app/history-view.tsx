@@ -34,11 +34,19 @@ type Summary = {
   offers: number;
   pageCount: number;
   pending: number;
+  gondola: {
+    moldName: string | null;
+    moldId: string | null;
+    background: Asset | null;
+    cards: number;
+  } | null;
 };
 type Result = { items: Summary[]; total: number; nextCursor: string | null; warnings: string[] };
 type Confirmation = { edition: Summary; action: 'trash' | 'delete' };
 
 export default function HistoryView({
+  gondolas = false,
+  gondolaMolds = [],
   revision,
   onOpen,
   onRepeat,
@@ -47,6 +55,9 @@ export default function HistoryView({
   onNew,
   onChanged,
 }: {
+  /** "Minhas gôndolas": a mesma lista, só com os encartes que geram gôndolas. */
+  gondolas?: boolean;
+  gondolaMolds?: { id: string; name: string; background: Asset }[];
   revision: number;
   onOpen: (e: Edition) => void;
   onDuplicate: (e: Edition) => void;
@@ -74,6 +85,7 @@ export default function HistoryView({
           status: filter,
           cursor: String(cursor),
           limit: '12',
+          ...(gondolas ? { only: 'gondolas' } : {}),
         });
         request<Result>('/api/editions?' + params, { signal: controller.signal })
           .then(setResult)
@@ -86,7 +98,15 @@ export default function HistoryView({
       clearTimeout(timer);
       controller.abort();
     };
-  }, [q, filter, cursor, revision]);
+  }, [q, filter, cursor, revision, gondolas]);
+  /** Modelo da gôndola do encarte: o ajustado nele ou o da biblioteca. */
+  function gondolaOf(e: Summary) {
+    const lib = gondolaMolds.find((m) => m.id === e.gondola?.moldId) || gondolaMolds[0];
+    return {
+      name: e.gondola?.moldName ?? lib?.name ?? 'Gôndola',
+      background: e.gondola?.background ?? lib?.background ?? e.moldBackground,
+    };
+  }
   async function open(id: string, mode: 'open' | 'duplicate' | 'repeat' | 'update' = 'open') {
     setOpening(id);
     setError('');
@@ -155,7 +175,7 @@ export default function HistoryView({
               setCursor(0);
             }}
           >
-            Encartes salvos
+            {gondolas ? 'Gôndolas salvas' : 'Encartes salvos'}
           </Button>
           <Button
             variant={filter === 'trash' ? 'default' : 'outline'}
@@ -174,8 +194,8 @@ export default function HistoryView({
         <div className="search">
           <Search />
           <Input
-            aria-label="Buscar encartes"
-            placeholder="Buscar por nome, validade ou molde"
+            aria-label={gondolas ? 'Buscar gôndolas' : 'Buscar encartes'}
+            placeholder="Buscar por nome do encarte, validade ou molde"
             value={q}
             onChange={(e) => {
               setQ(e.target.value);
@@ -195,23 +215,35 @@ export default function HistoryView({
       {!loading && !result.items.length ? (
         <div className="panel empty-state">
           <FolderOpen />
-          <h2>{filter === 'trash' ? 'A lixeira está vazia' : 'Nenhum encarte encontrado'}</h2>
+          <h2>
+            {filter === 'trash'
+              ? 'A lixeira está vazia'
+              : gondolas
+                ? 'Nenhuma gôndola ainda'
+                : 'Nenhum encarte encontrado'}
+          </h2>
           <p>
             {filter === 'trash'
               ? 'Encartes removidos aparecerão aqui.'
-              : 'Monte sua primeira edição ou ajuste a busca.'}
+              : gondolas
+                ? 'Abra um encarte e ligue "Gerar gôndolas": elas aparecem aqui, sempre iguais ao encarte.'
+                : 'Monte sua primeira edição ou ajuste a busca.'}
           </p>
-          {filter === 'active' && <Button onClick={onNew}>Montar encarte</Button>}
+          {filter === 'active' && !gondolas && <Button onClick={onNew}>Montar encarte</Button>}
         </div>
       ) : (
         <div className="card-grid history-grid">
           {result.items.map((e) => (
             <article className="panel history-card" key={e.id}>
-              <img loading="lazy" src={'/api/assets/' + e.moldBackground.id} alt="" />
+              <img
+                loading="lazy"
+                src={'/api/assets/' + (gondolas ? gondolaOf(e).background : e.moldBackground).id}
+                alt=""
+              />
               <div className="card-content">
                 <div className="card-heading">
                   <div>
-                    <p className="eyebrow">{e.moldName}</p>
+                    <p className="eyebrow">{gondolas ? gondolaOf(e).name : e.moldName}</p>
                     <h2>{e.name}</h2>
                   </div>
                   {!e.deletedAt && (
@@ -244,7 +276,9 @@ export default function HistoryView({
                   )}
                 </div>
                 <p>
-                  {e.offers} ofertas · {e.pageCount} página(s)
+                  {gondolas && e.gondola
+                    ? `${e.gondola.cards} cartaz(es) · ${Math.ceil(e.gondola.cards / 2)} folha(s) A4`
+                    : `${e.offers} ofertas · ${e.pageCount} página(s)`}
                 </p>
                 <p>{e.validity || 'Validade não informada'}</p>
                 <div className="status-row">
@@ -283,23 +317,27 @@ export default function HistoryView({
                   ) : (
                     <>
                       <Button disabled={opening === e.id} onClick={() => void open(e.id)}>
-                        Abrir encarte
+                        {gondolas ? 'Abrir gôndolas' : 'Abrir encarte'}
                       </Button>
-                      <Button
-                        variant="outline"
-                        disabled={opening === e.id}
-                        title="Mesmo nome e molde, com uma lista e validade novas"
-                        onClick={() => void open(e.id, 'repeat')}
-                      >
-                        <Repeat2 /> Repetir com lista nova
-                      </Button>
-                      <Button
-                        variant="outline"
-                        disabled={opening === e.id}
-                        onClick={() => void open(e.id, 'update')}
-                      >
-                        Atualizar com mudanças
-                      </Button>
+                      {!gondolas && (
+                        <>
+                          <Button
+                            variant="outline"
+                            disabled={opening === e.id}
+                            title="Mesmo nome e molde, com uma lista e validade novas"
+                            onClick={() => void open(e.id, 'repeat')}
+                          >
+                            <Repeat2 /> Repetir com lista nova
+                          </Button>
+                          <Button
+                            variant="outline"
+                            disabled={opening === e.id}
+                            onClick={() => void open(e.id, 'update')}
+                          >
+                            Atualizar com mudanças
+                          </Button>
+                        </>
+                      )}
                     </>
                   )}
                 </div>
