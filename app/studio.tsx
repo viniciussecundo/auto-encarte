@@ -2282,6 +2282,7 @@ export default function Studio() {
                                 </Button>
                                 <span className="fs-title">
                                   {edition.name || 'Encarte'}
+                                  {showGondola ? ' — Gôndolas' : ''}
                                   {dirty ? ' •' : ''}
                                 </span>
                                 <span
@@ -2468,6 +2469,20 @@ export default function Studio() {
                                           ' folhas'}
                                       . Mesmos produtos, preços e ajustes do encarte.
                                     </p>
+                                    <Button
+                                      disabled={!gondolaList.length}
+                                      title="Abre as gôndolas em tela cheia para editar"
+                                      onClick={() => {
+                                        setGondolaView(true);
+                                        setGondolaPage(0);
+                                        setAdjusting(null);
+                                        setValidityActive(false);
+                                        setFsZoom(1);
+                                        setFullscreen(true);
+                                      }}
+                                    >
+                                      <Maximize2 /> Editar gôndolas
+                                    </Button>
                                     <Button
                                       variant="outline"
                                       disabled={busy || !gondolaList.length}
