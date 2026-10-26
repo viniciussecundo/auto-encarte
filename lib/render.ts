@@ -18,6 +18,7 @@ import {
   frame as artFrame,
   hiddenShare,
 } from './encarte';
+import { FEED_H, FEED_W, feedCampaign, feedChunks, feedRows } from './feed';
 export type ExportDownload = {
   warnings: string[];
   filename: string;
@@ -549,6 +550,7 @@ export async function exportEdition(
   name: string,
 ) {
   const opts: ExportOptions = typeof choice === 'string' ? { format: choice } : choice;
+  if (opts.feed) return exportFeed(m, offers, validity, opts, name);
   const format = opts.format;
   // Ofertas incompletas não bloqueiam: o espaço sai só com o que estiver preenchido.
   if (!offers.length) throw Error('Adicione pelo menos uma oferta para exportar.');
@@ -662,4 +664,121 @@ export async function exportEdition(
   } catch (e) {
     throw e;
   }
+}
+
+/**
+ * Posts de Feed como na Canva: cada página do encarte vira posts 1080×1350 com o fundo da
+ * campanha (logo e selo), um bloco de linhas da grade e a validade embaixo (ou no topo).
+ */
+async function exportFeed(
+  m: Mold,
+  offers: Offer[],
+  validity: string,
+  opts: ExportOptions,
+  name: string,
+) {
+  if (!offers.length) throw Error('Adicione pelo menos uma oferta para exportar.');
+  const errors = moldProblems(m);
+  if (errors.length) throw Error(errors.join(' '));
+  const all = pages(offers, m.slots.length);
+  const chosen = (opts.pages?.length ? opts.pages : all.map((_, i) => i)).filter(
+    (i) => i >= 0 && i < all.length,
+  );
+  if (!chosen.length) throw Error('Escolha pelo menos uma página.');
+  const jpg = opts.format === 'jpg';
+  const mime = jpg ? 'image/jpeg' : 'image/png';
+  const camp = feedCampaign(m);
+  const bg = camp
+    ? await new Promise<HTMLImageElement | null>((ok) => {
+        const im = new Image();
+        im.onload = () => ok(im);
+        im.onerror = () => ok(null);
+        im.src = camp.image;
+      })
+    : null;
+  const rows = feedRows(m);
+  const W0 = m.background.width,
+    H0 = m.background.height;
+  const k = FEED_W / W0;
+  // Sem campanha: cabeçalho do próprio encarte (até a 1ª linha) no topo e a grade abaixo.
+  const headH = Math.min(380, Math.round((rows[0]?.y ?? 0.2) * H0 * k));
+  const grid: [number, number] = camp && bg ? camp.grid : [headH + 12, FEED_H - 100];
+  const vbox = camp && bg ? camp.validity : { x: 140, y: FEED_H - 92, w: 800, h: 72 };
+  const line = validityLine(m.style, validity);
+  await loadFont('Poppins');
+  const outputs: { url: string; filename: string }[] = [];
+  const warnings: string[] = [];
+  for (const i of chosen) {
+    const host = document.createElement('div');
+    host.style.cssText = 'position:fixed;left:-20000px;top:0';
+    document.body.appendChild(host);
+    let scene: Awaited<ReturnType<typeof compose>> | undefined;
+    try {
+      scene = await compose(host, m, all[i], validity, true, {
+        preset: 'original',
+        width: W0,
+        height: H0,
+        mode: 'ajustar',
+      });
+      warnings.push(...scene.warnings);
+      const src = scene.stage.toCanvas({ pixelRatio: (k * W0) / scene.stage.width() });
+      // Só as linhas com ofertas (a última página pode vir incompleta).
+      const used = rows.filter((r) =>
+        m.slots.some((s, j) => j < all[i].length && Math.abs(s.y - r.y) < 0.02),
+      );
+      const chunks = feedChunks(used.length ? used : rows, W0, H0, grid[1] - grid[0]);
+      for (const [n, chunk] of chunks.entries()) {
+        const c = document.createElement('canvas');
+        c.width = FEED_W;
+        c.height = FEED_H;
+        const g = c.getContext('2d')!;
+        if (bg) g.drawImage(bg, 0, 0, FEED_W, FEED_H);
+        else {
+          g.fillStyle = edgeColor(await loadImage(m.background.id));
+          g.fillRect(0, 0, FEED_W, FEED_H);
+          g.drawImage(src, 0, 0, src.width, headH, 0, 0, FEED_W, headH);
+        }
+        const y0 = chunk[0].y * H0 * k,
+          y1 = chunk[chunk.length - 1].b * H0 * k;
+        const area = grid[1] - grid[0];
+        const s = Math.min(1, area / (y1 - y0));
+        const w = FEED_W * s,
+          h = (y1 - y0) * s;
+        g.drawImage(src, 0, y0, src.width, y1 - y0, (FEED_W - w) / 2, grid[0] + (area - h) / 2, w, h);
+        if (line) {
+          let size = vbox.h * 0.5;
+          const font = (px: number) => `700 ${px}px Poppins, sans-serif`;
+          g.font = font(size);
+          while (size > 10 && g.measureText(line).width > vbox.w) g.font = font((size -= 1));
+          g.fillStyle = '#F6F6F6';
+          g.textAlign = 'center';
+          g.textBaseline = 'middle';
+          g.fillText(line, vbox.x + vbox.w / 2, vbox.y + vbox.h / 2);
+        }
+        outputs.push({
+          url: c.toDataURL(mime, jpg ? 0.95 : undefined),
+          filename: `${name}-feed-${i + 1}-${n + 1}.${jpg ? 'jpg' : 'png'}`,
+        });
+      }
+    } finally {
+      scene?.stage.destroy();
+      host.remove();
+    }
+  }
+  const { zip, dataUrlBytes } = await import('./zip');
+  const one = outputs.length === 1;
+  const blob = one
+    ? new Blob([dataUrlBytes(outputs[0].url) as BlobPart], { type: mime })
+    : new Blob(
+        [zip(outputs.map((o) => ({ name: o.filename, data: dataUrlBytes(o.url) }))) as BlobPart],
+        { type: 'application/zip' },
+      );
+  return {
+    warnings: [...new Set(warnings)],
+    filename: one ? outputs[0].filename : name + '-feed.zip',
+    saved: false as const,
+    url: URL.createObjectURL(blob),
+    width: FEED_W,
+    height: FEED_H,
+  };
 }

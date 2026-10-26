@@ -773,6 +773,8 @@ export type ExportOptions = {
   pages?: number[];
   /** PDF: um arquivo por página (num ZIP). */
   separate?: boolean;
+  /** Posts de Feed 1080×1350 como na Canva: fundo da campanha + linhas do encarte + validade. */
+  feed?: boolean;
 };
 export const JPG_QUALITY = { compressao: 0.8, alta: 0.95, maxima: 1 } as const;
 /** Limite seguro de canvas nos navegadores (iPhone incluso). */
