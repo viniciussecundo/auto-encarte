@@ -48,6 +48,7 @@ import {
   Undo2,
   Redo2,
   Rows2,
+  FileUp,
 } from 'lucide-react';
 import { Choice, PriceInput, TextField } from './fields';
 import CanvasPreview from './canvas-preview';
@@ -140,6 +141,7 @@ export default function Studio() {
     [view, setView] = useState('new'),
     [edition, setEdition] = useState<Edition | null>(null),
     [text, setText] = useState(''),
+    [importing, setImporting] = useState(''),
     [name, setName] = useState(''),
     [validity, setValidity] = useState(''),
     [moldId, setMoldId] = useState(''),
@@ -1854,6 +1856,45 @@ export default function Studio() {
                                 'Arroz Tio José 5kg — R$ 15,95\nFeijão preto Tio Lano kg — R$ 4,99'
                               }
                             />
+                            <label className="art-import">
+                              <input
+                                type="file"
+                                accept="application/pdf,image/*"
+                                hidden
+                                disabled={Boolean(importing)}
+                                onChange={(e) => {
+                                  const file = e.target.files?.[0];
+                                  e.target.value = '';
+                                  if (!file) return;
+                                  void (async () => {
+                                    try {
+                                      const { importArt } = await import('@/lib/art-import');
+                                      const lines = await importArt(file, setImporting);
+                                      if (!lines.length)
+                                        throw Error(
+                                          'Não encontrei produtos nesse arquivo. Tente o PDF exportado do encarte.',
+                                        );
+                                      setText(
+                                        (t) => (t.trim() ? t.trim() + '\n' : '') + lines.join('\n'),
+                                      );
+                                      setDirty(true);
+                                      setRecovered(false);
+                                      setImporting(
+                                        `${lines.length} produtos importados. Confira nomes e preços e clique em Analisar catálogo.`,
+                                      );
+                                    } catch (err) {
+                                      setImporting(
+                                        err instanceof Error
+                                          ? err.message
+                                          : 'Não foi possível importar.',
+                                      );
+                                    }
+                                  })();
+                                }}
+                              />
+                              <FileUp size={16} /> Importar arte ou PDF pronto
+                            </label>
+                            {importing && <p className="small art-import-status">{importing}</p>}
                             <div className="panel-footer">
                               {!text.trim() ? (
                                 <Button

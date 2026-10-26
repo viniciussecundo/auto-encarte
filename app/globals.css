@@ -2472,3 +2472,23 @@ h2 {
   flex-basis: 100%;
   margin: 0;
 }
+
+.art-import {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin-top: 0.6rem;
+  padding: 0.45rem 0.8rem;
+  border: 1px dashed currentColor;
+  border-radius: 0.5rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  cursor: pointer;
+  opacity: 0.85;
+}
+.art-import:hover {
+  opacity: 1;
+}
+.art-import-status {
+  margin-top: 0.4rem;
+}

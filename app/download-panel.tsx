@@ -68,7 +68,8 @@ export default function DownloadPanel({
   const [remember, setRemember] = useState(Boolean(start));
   // Tamanho da arte: começa no do molde e só vale para este download.
   const moldPreset: ArtboardPreset = mold.artboard?.preset ?? 'original';
-  const [preset, setPreset] = useState<ArtboardPreset>(moldPreset);
+  const [preset, setPreset] = useState<ArtboardPreset | 'feed'>(moldPreset);
+  const feed = preset === 'feed';
   const [custom, setCustom] = useState({
     width: mold.artboard?.width ?? mold.background.width,
     height: mold.artboard?.height ?? mold.background.height,
@@ -78,7 +79,7 @@ export default function DownloadPanel({
   const [selected, setSelected] = useState<number[]>([currentPage]);
 
   const artboard: Artboard | undefined =
-    preset === 'original'
+    preset === 'original' || preset === 'feed'
       ? undefined
       : preset === 'custom'
         ? { preset, width: custom.width, height: custom.height, mode, band: mold.artboard?.band }
@@ -96,7 +97,9 @@ export default function DownloadPanel({
         ? [currentPage]
         : [...selected].sort((a, b) => a - b);
   const opts: ExportOptions = {
-    format,
+    // Posts de Feed saem em imagem; PDF vira PNG.
+    format: feed && format === 'pdf' ? 'png' : format,
+    feed: feed || undefined,
     // Sem tamanho escolhido no painel, vale o do molde (o original fica igual ao de sempre).
     artboard: preset === moldPreset && !mold.artboard ? undefined : (artboard ?? originalOf(mold)),
     scale,
@@ -111,6 +114,7 @@ export default function DownloadPanel({
   const [madeWith, setMadeWith] = useState<string | null>(null);
   const fresh = result?.url && madeWith === key;
   const count = pageList ? pageList.length : pageCount;
+  const sizeLabel = feed ? '1080 × 1350' : `${plan.width} × ${plan.height}`;
   const ratioChanged =
     artboard &&
     Math.abs(artboard.width / artboard.height - mold.background.width / mold.background.height) >
@@ -147,7 +151,7 @@ export default function DownloadPanel({
         <Choice
           label="Tamanho da arte"
           value={preset}
-          onChange={(v) => setPreset(v as ArtboardPreset)}
+          onChange={(v) => setPreset(v as ArtboardPreset | 'feed')}
           options={[
             {
               value: 'original',
@@ -157,9 +161,19 @@ export default function DownloadPanel({
               value,
               label: `${p.label} · ${p.width} × ${p.height}`,
             })),
+            {
+              value: 'feed',
+              label: 'Posts de Feed como na Canva · 1080 × 1350 (vários por página)',
+            },
             { value: 'custom', label: 'Personalizado' },
           ]}
         />
+        {feed && (
+          <p className="small">
+            Cada página vira posts com o fundo da campanha (logo e selo), cerca de 3 linhas de
+            ofertas e a validade, como no modelo ENCARTES FEED. Sai em PNG ou JPG, num ZIP.
+          </p>
+        )}
         {preset === 'custom' && (
           <div className="two-fields">
             {(['width', 'height'] as const).map((k) => (
@@ -181,7 +195,7 @@ export default function DownloadPanel({
             ))}
           </div>
         )}
-        {ratioChanged && (
+        {ratioChanged && !feed && (
           <div className="dl-group" role="radiogroup" aria-label="Como encaixar a arte">
             {(
               [
@@ -386,8 +400,7 @@ export default function DownloadPanel({
             'Gerando…'
           ) : (
             <>
-              <Download /> Baixar · {plan.width} × {plan.height} px · ~
-              {mb(estimateBytes(plan) * count)}
+              <Download /> Baixar · {sizeLabel} px · ~{mb(estimateBytes(plan) * count)}
             </>
           )}
         </Button>
