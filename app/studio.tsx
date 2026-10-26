@@ -1874,7 +1874,9 @@ export default function Studio() {
                                         throw Error(
                                           'Não encontrei produtos nesse arquivo. Tente o PDF exportado do encarte.',
                                         );
-                                      setText((t) => (t.trim() ? t.trim() + '\n' : '') + lines.join('\n'));
+                                      setText(
+                                        (t) => (t.trim() ? t.trim() + '\n' : '') + lines.join('\n'),
+                                      );
                                       setDirty(true);
                                       setRecovered(false);
                                       setImporting(
@@ -1882,7 +1884,9 @@ export default function Studio() {
                                       );
                                     } catch (err) {
                                       setImporting(
-                                        err instanceof Error ? err.message : 'Não foi possível importar.',
+                                        err instanceof Error
+                                          ? err.message
+                                          : 'Não foi possível importar.',
                                       );
                                     }
                                   })();

@@ -161,7 +161,10 @@ export default function DownloadPanel({
               value,
               label: `${p.label} · ${p.width} × ${p.height}`,
             })),
-            { value: 'feed', label: 'Posts de Feed como na Canva · 1080 × 1350 (vários por página)' },
+            {
+              value: 'feed',
+              label: 'Posts de Feed como na Canva · 1080 × 1350 (vários por página)',
+            },
             { value: 'custom', label: 'Personalizado' },
           ]}
         />
@@ -397,8 +400,7 @@ export default function DownloadPanel({
             'Gerando…'
           ) : (
             <>
-              <Download /> Baixar · {sizeLabel} px · ~
-              {mb(estimateBytes(plan) * count)}
+              <Download /> Baixar · {sizeLabel} px · ~{mb(estimateBytes(plan) * count)}
             </>
           )}
         </Button>

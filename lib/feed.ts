@@ -21,22 +21,27 @@ export const FEED_CAMPAIGNS: Record<string, FeedCampaign> = {
   'fecha-mes': c('fecha-mes', [300, 1150], [193, 1157, 665, 91], ['fecha mes']),
   'quarta-feirinha': c('quarta-feirinha', [330, 1075], [144, 1081, 791, 111], ['quarta']),
   padaria: c('padaria', [360, 1210], [148, 1216, 793, 78], ['padaria']),
-  'fim-de-semana': c('fim-de-semana', [360, 1195], [220, 1204, 641, 76], [
-    'fim de semana',
-    'sabado',
-    'domingo',
-  ]),
+  'fim-de-semana': c(
+    'fim-de-semana',
+    [360, 1195],
+    [220, 1204, 641, 76],
+    ['fim de semana', 'sabado', 'domingo'],
+  ),
   'quinta-da-carne': c('quinta-da-carne', [310, 1165], [184, 1169, 713, 91], ['quinta', 'carne']),
   'sextou-suino': c('sextou-suino', [340, 1135], [221, 1141, 637, 101], ['sext', 'suino']),
   'dia-p': c('dia-p', [430, 1075], [207, 1201, 677, 82], ['dia p']),
-  'operacao-preco-baixo': c('operacao-preco-baixo', [276, 1340], [43, 198, 538, 65], [
-    'preco baixo',
-  ]),
-  'super-ofertas': c('super-ofertas', [380, 1185], [238, 1193, 605, 70], [
-    'super ofertas',
-    'semanal',
-    'cliente',
-  ]),
+  'operacao-preco-baixo': c(
+    'operacao-preco-baixo',
+    [276, 1340],
+    [43, 198, 538, 65],
+    ['preco baixo'],
+  ),
+  'super-ofertas': c(
+    'super-ofertas',
+    [380, 1185],
+    [238, 1193, 605, 70],
+    ['super ofertas', 'semanal', 'cliente'],
+  ),
 };
 function c(
   slug: string,
@@ -47,19 +52,14 @@ function c(
   return { image: `/promo/feed-${slug}.jpg`, grid, validity: { x, y, w, h }, match };
 }
 
-const plain = (s: string) =>
-  s
-    .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
-    .toLowerCase();
+const plain = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
 /** Campanha do molde pelo nome e, se não achar, pelo dia. Sem campanha: undefined. */
 export function feedCampaign(m: Pick<Mold, 'name' | 'day'>): FeedCampaign | undefined {
   for (const text of [m.name, m.day ?? '']) {
     const t = plain(text);
     for (const k of Object.values(FEED_CAMPAIGNS))
-      if (k.match.some((w) => new RegExp(`\\b${w}`).test(t)))
-        return k;
+      if (k.match.some((w) => new RegExp(`\\b${w}`).test(t))) return k;
   }
 }
 
@@ -78,7 +78,12 @@ export function feedRows(m: Pick<Mold, 'slots'>) {
  * Divide as linhas em posts: em cada um entram quantas linhas couberem na faixa da
  * campanha com a arte a 1080 px de largura (como a Canva, normalmente 3).
  */
-export function feedChunks(rows: { y: number; b: number }[], pageW: number, pageH: number, area: number) {
+export function feedChunks(
+  rows: { y: number; b: number }[],
+  pageW: number,
+  pageH: number,
+  area: number,
+) {
   const k = FEED_W / pageW;
   const out: { y: number; b: number }[][] = [];
   let cur: { y: number; b: number }[] = [];

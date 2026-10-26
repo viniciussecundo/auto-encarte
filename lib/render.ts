@@ -744,7 +744,17 @@ async function exportFeed(
         const s = Math.min(1, area / (y1 - y0));
         const w = FEED_W * s,
           h = (y1 - y0) * s;
-        g.drawImage(src, 0, y0, src.width, y1 - y0, (FEED_W - w) / 2, grid[0] + (area - h) / 2, w, h);
+        g.drawImage(
+          src,
+          0,
+          y0,
+          src.width,
+          y1 - y0,
+          (FEED_W - w) / 2,
+          grid[0] + (area - h) / 2,
+          w,
+          h,
+        );
         if (line) {
           let size = vbox.h * 0.5;
           const font = (px: number) => `700 ${px}px Poppins, sans-serif`;
