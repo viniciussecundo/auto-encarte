@@ -97,6 +97,59 @@ export function descriptions(words: Word[]) {
   return out;
 }
 
+/** Distância de edição (para reconhecer o nome da loja lido com erros: "PADRAL", "ADARIA"). */
+function edits(a: string, b: string) {
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++)
+    for (let j = 1; j <= b.length; j++)
+      d[i][j] = Math.min(
+        d[i - 1][j] + 1,
+        d[i][j - 1] + 1,
+        d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1),
+      );
+  return d[a.length][b.length];
+}
+const HEADER = ['PADARIA', 'PADRAO', 'MERCADO'];
+const plain = (t: string) =>
+  t
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^A-Z0-9/]/g, '');
+
+/** Tira do nome o cabeçalho da loja, a data e as palavras da validade lidos por engano. */
+export function cleanName(text: string) {
+  const out = text
+    .toUpperCase()
+    .split(/\s+/)
+    .filter((t) => {
+      const p = plain(t);
+      if (!p) return false;
+      if (/\d{1,2}\/\d{1,2}/.test(p) || /^(DIA|VALIDAS|SOMENTE|OFERTAS?)$/.test(p)) return false;
+      return !HEADER.some((h) => p.length >= 4 && (h.includes(p) || edits(p, h) <= 2));
+    });
+  // Letras soltas que sobram do cabeçalho no começo ("E", "X<").
+  while (out.length && plain(out[0]).length < 2) out.shift();
+  return out.join(' ');
+}
+
+/** Validade escrita na arte ("SOMENTE DIA 27/10/2026", "VÁLIDAS 24 E 25/10") → "27/10". */
+export function validityOf(texts: string[]) {
+  const count = new Map<string, number>();
+  for (const t of texts) {
+    const m = t
+      .toUpperCase()
+      .match(/(\d{1,2}(?:\s*(?:E|A|,)\s*\d{1,2})*\s*\/\s*\d{1,2})(?:\/\d{2,4})?/);
+    if (!m) continue;
+    const v = m[1]
+      .replace(/\s*\/\s*/, '/')
+      .replace(/\s+/g, ' ')
+      .toLowerCase();
+    count.set(v, (count.get(v) ?? 0) + 1);
+  }
+  return [...count].sort((a, b) => b[1] - a[1])[0]?.[0] ?? '';
+}
+
 export type Blob_ = { x0: number; y0: number; x1: number; y1: number; px: number[] };
 export type Seal = {
   reais: Blob_[];
@@ -296,6 +349,7 @@ export async function importArt(file: File, progress: ImportProgress = () => {})
     gzip: true,
   });
   const lines: string[] = [];
+  const texts: string[] = [];
   try {
     for (const [n, c] of canvases.entries()) {
       progress(`Lendo a página ${n + 1} de ${canvases.length}…`);
@@ -308,6 +362,7 @@ export async function importArt(file: File, progress: ImportProgress = () => {})
       const words = ((data.words ?? []) as (Word & { confidence: number })[]).filter(
         (w) => w.confidence > 55,
       );
+      texts.push(...(data.lines ?? []).map((l: { text: string }) => l.text));
       const segs = descriptions(words);
       const blobs = brightBlobs(c);
       // Ordem de leitura: linha a linha (selos com topo parecido), da esquerda para a direita.
@@ -323,8 +378,8 @@ export async function importArt(file: File, progress: ImportProgress = () => {})
       const read = async (b: Blob_[]) =>
         (await worker.recognize(paint(b, c.width))).data.text.replace(/\D/g, '');
       for (const seal of seals) {
-        const name = nameFor(seal, segs, taken);
-        if (!name) continue;
+        const name = cleanName(nameFor(seal, segs, taken));
+        if (!/[A-ZÀ-Ú]{3}/.test(name)) continue;
         const reais = await read(seal.reais),
           cents = (await read(seal.cents)).slice(0, 2).padEnd(2, '0');
         lines.push(`${name} ${reais ? `${Number(reais)},${cents}` : ''}`.trim());
@@ -333,5 +388,5 @@ export async function importArt(file: File, progress: ImportProgress = () => {})
   } finally {
     await worker.terminate();
   }
-  return lines;
+  return { lines, validity: validityOf(texts) };
 }
