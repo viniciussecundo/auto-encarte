@@ -343,6 +343,23 @@ export function parsePrice(s: string): number | null {
 }
 const linePrice =
   /(\s*[—–-]\s*|\s+)(R\$\s*)?(\d{1,3}(?:\.\d{3})+,\d{2}|\d{1,6}(?:[.,]\d{1,2})?)(?:\s*\/?\s*(kg|cada|und|unid|unidade|un|pct|pacote))?\s*$/i;
+// Só ASCII nas expressões: emoji de número (variação + "keycap") somem, travessões viram "-"
+// e "º/ª/°" viram "." antes de procurar a numeração.
+const LIST_MARK_TO: Record<string, string> = {
+  [String.fromCharCode(0x2013)]: '-',
+  [String.fromCharCode(0x2014)]: '-',
+  [String.fromCharCode(0xba)]: '.',
+  [String.fromCharCode(0xaa)]: '.',
+  [String.fromCharCode(0xb0)]: '.',
+};
+const LIST_MARKS = new RegExp(
+  '[' +
+    [0xfe0f, 0x20e3, 0x2013, 0x2014, 0xba, 0xaa, 0xb0]
+      .map((c) => '\\u' + c.toString(16).padStart(4, '0'))
+      .join('') +
+    ']',
+  'g',
+);
 export function parseList(text: string): Offer[] {
   return text
     .split(/\r?\n/)
@@ -350,10 +367,11 @@ export function parseList(text: string): Offer[] {
     .filter((x) => x && !x.startsWith('```') && !/^🛒|^#{1,6}\s|^PROMO[ÇC][ÃA]O\b/i.test(x))
     .map((original) => {
       const clean = original
-        // Numeração da lista ("1.", "01 -", "2)", "3º", "#4", "5️⃣"), sem cortar "5 kg arroz".
-        .replace(/^(?:\d\uFE0F?\u20E3\s*)+/, '')
+        // Numeração da lista ("1.", "01 -", "2)", "3o", "#4", emoji 5), sem cortar "5 kg arroz".
+        // Só no começo da linha, onde fica a numeração.
+        .replace(/^.{0,8}/, (head) => head.replace(LIST_MARKS, (c) => LIST_MARK_TO[c] ?? ''))
         .replace(
-          /^#?\d{1,3}\s*(?:[.)\-–—:ºª°]+\s*|\s+(?!(?:kg|g|gr|grs|l|lt|lts|ml|un|und|unid|x|pct|cx|kgs)\b))/i,
+          /^#?\d{1,3}\s*(?:[.):-]+\s*|\s+(?!(?:kg|g|gr|grs|l|lt|lts|ml|un|und|unid|x|pct|cx|kgs)\b))/i,
           '',
         )
         .replace(/[*`]/g, '')
