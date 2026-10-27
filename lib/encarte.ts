@@ -143,6 +143,8 @@ export type Edition = {
   /** Gôndolas geradas do encarte: mesmas ofertas e ajustes, 2 por folha. */
   /** `mold`: cópia do modelo com os ajustes de layout feitos neste encarte. */
   gondola?: { on: boolean; moldId?: string; mold?: Mold };
+  /** Grade própria de cada página (índice = página); vazio usa `mold`. */
+  pageMolds?: (Mold | null)[];
   deletedAt?: string;
   version: number;
   updatedAt?: string;
@@ -348,7 +350,12 @@ export function parseList(text: string): Offer[] {
     .filter((x) => x && !x.startsWith('```') && !/^🛒|^#{1,6}\s|^PROMO[ÇC][ÃA]O\b/i.test(x))
     .map((original) => {
       const clean = original
-        .replace(/^\d+[.)]\s*/, '')
+        // Numeração da lista ("1.", "01 -", "2)", "3º", "#4", "5️⃣"), sem cortar "5 kg arroz".
+        .replace(/^(?:\d\uFE0F?\u20E3\s*)+/, '')
+        .replace(
+          /^#?\d{1,3}\s*(?:[.)\-–—:ºª°]+\s*|\s+(?!(?:kg|g|gr|grs|l|lt|lts|ml|un|und|unid|x|pct|cx|kgs)\b))/i,
+          '',
+        )
         .replace(/[*`]/g, '')
         .trim();
       const m = clean.match(linePrice);
@@ -538,6 +545,22 @@ export function pages(offers: Offer[], capacity: number) {
   return Array.from({ length: Math.max(1, Math.ceil(offers.length / capacity)) }, (_, i) =>
     offers.slice(i * capacity, (i + 1) * capacity),
   );
+}
+/**
+ * Páginas com a grade de cada uma: a página i usa `pageMolds[i]` (ou o molde do encarte)
+ * e recebe tantas ofertas quantos espaços tiver. Sempre há pelo menos uma página.
+ */
+export function layoutPages(offers: Offer[], base: Mold, pageMolds?: (Mold | null | undefined)[]) {
+  const out: { mold: Mold; offers: Offer[]; start: number }[] = [];
+  let start = 0;
+  do {
+    const mold = pageMolds?.[out.length] || base;
+    const n = mold.slots.length;
+    if (n < 1) throw Error('O molde precisa de pelo menos um espaço.');
+    out.push({ mold, offers: offers.slice(start, start + n), start });
+    start += n;
+  } while (start < offers.length);
+  return out;
 }
 export function pending(o: Offer) {
   if (o.empty) return false;

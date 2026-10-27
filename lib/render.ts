@@ -6,7 +6,7 @@ import {
   type PartKey,
   scaleBox,
   slotColors,
-  pages,
+  layoutPages,
   moldProblems,
   type Mold,
   type Offer,
@@ -548,20 +548,26 @@ export async function exportEdition(
   /** Formato simples (como antes) ou as escolhas do painel "Baixar". */
   choice: 'png' | 'jpg' | 'pdf' | ExportOptions,
   name: string,
+  /** Grade própria de cada página (índice = página); vazio usa `m`. */
+  pageMolds?: (Mold | null)[],
 ) {
   const opts: ExportOptions = typeof choice === 'string' ? { format: choice } : choice;
-  if (opts.feed) return exportFeed(m, offers, validity, opts, name);
+  if (opts.feed) return exportFeed(m, offers, validity, opts, name, pageMolds);
   const format = opts.format;
   // Ofertas incompletas não bloqueiam: o espaço sai só com o que estiver preenchido.
   if (!offers.length) throw Error('Adicione pelo menos uma oferta para exportar.');
-  const errors = moldProblems(m);
-  if (errors.length) throw Error(errors.join(' '));
-  const plan = exportPlan(m, opts);
-  const all = pages(offers, m.slots.length);
+  const all = layoutPages(offers, m, pageMolds);
+  for (const pm of new Set(all.map((p) => p.mold))) {
+    const errors = moldProblems(pm);
+    if (errors.length) throw Error(errors.join(' '));
+  }
   const chosen = (opts.pages?.length ? opts.pages : all.map((_, i) => i)).filter(
     (i) => i >= 0 && i < all.length,
   );
   if (!chosen.length) throw Error('Escolha pelo menos uma página.');
+  // Cada página no tamanho da sua grade; o PDF começa no da primeira escolhida.
+  const planOf = (i: number) => exportPlan(all[i].mold, opts);
+  const plan = planOf(chosen[0]);
   const separate = format === 'pdf' && opts.separate && chosen.length > 1;
   const many = format !== 'pdf' ? chosen.length > 1 : separate;
   const suggestedName = many
@@ -596,7 +602,8 @@ export async function exportEdition(
       document.body.appendChild(host);
       let scene: Awaited<ReturnType<typeof compose>> | undefined;
       try {
-        scene = await compose(host, m, all[i], validity, true, opts.artboard);
+        const plan = planOf(i);
+        scene = await compose(host, all[i].mold, all[i].offers, validity, true, opts.artboard);
         warnings.push(...scene.warnings);
         if (scene.warnings.some((x) => x.startsWith('Texto')))
           throw Error('Há textos que não cabem. Ajuste o molde ou as descrições.');
@@ -676,11 +683,12 @@ async function exportFeed(
   validity: string,
   opts: ExportOptions,
   name: string,
+  pageMolds?: (Mold | null)[],
 ) {
   if (!offers.length) throw Error('Adicione pelo menos uma oferta para exportar.');
   const errors = moldProblems(m);
   if (errors.length) throw Error(errors.join(' '));
-  const all = pages(offers, m.slots.length);
+  const all = layoutPages(offers, m, pageMolds);
   const chosen = (opts.pages?.length ? opts.pages : all.map((_, i) => i)).filter(
     (i) => i >= 0 && i < all.length,
   );
@@ -696,12 +704,11 @@ async function exportFeed(
         im.src = camp.image;
       })
     : null;
-  const rows = feedRows(m);
-  const W0 = m.background.width,
-    H0 = m.background.height;
-  const k = FEED_W / W0;
   // Sem campanha: cabeçalho do próprio encarte (até a 1ª linha) no topo e a grade abaixo.
-  const headH = Math.min(380, Math.round((rows[0]?.y ?? 0.2) * H0 * k));
+  const headH = Math.min(
+    380,
+    Math.round((feedRows(m)[0]?.y ?? 0.2) * m.background.height * (FEED_W / m.background.width)),
+  );
   const grid: [number, number] = camp && bg ? camp.grid : [headH + 12, FEED_H - 100];
   const vbox = camp && bg ? camp.validity : { x: 140, y: FEED_H - 92, w: 800, h: 72 };
   const line = validityLine(m.style, validity);
@@ -713,8 +720,14 @@ async function exportFeed(
     host.style.cssText = 'position:fixed;left:-20000px;top:0';
     document.body.appendChild(host);
     let scene: Awaited<ReturnType<typeof compose>> | undefined;
+    // Cada página com a sua grade (linhas e tamanho).
+    const pm = all[i].mold;
+    const W0 = pm.background.width,
+      H0 = pm.background.height;
+    const k = FEED_W / W0;
+    const rows = feedRows(pm);
     try {
-      scene = await compose(host, m, all[i], validity, true, {
+      scene = await compose(host, pm, all[i].offers, validity, true, {
         preset: 'original',
         width: W0,
         height: H0,
@@ -724,7 +737,7 @@ async function exportFeed(
       const src = scene.stage.toCanvas({ pixelRatio: (k * W0) / scene.stage.width() });
       // Só as linhas com ofertas (a última página pode vir incompleta).
       const used = rows.filter((r) =>
-        m.slots.some((s, j) => j < all[i].length && Math.abs(s.y - r.y) < 0.02),
+        pm.slots.some((s, j) => j < all[i].offers.length && Math.abs(s.y - r.y) < 0.02),
       );
       const chunks = feedChunks(used.length ? used : rows, W0, H0, grid[1] - grid[0]);
       for (const [n, chunk] of chunks.entries()) {

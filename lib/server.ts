@@ -182,6 +182,7 @@ export const schemas = {
       .object({ on: z.boolean(), moldId: z.string().max(150).optional(), mold: mold.optional() })
       .optional(),
     mold,
+    pageMolds: z.array(mold.nullable()).max(50).optional(),
     offers: z.array(offer).max(500),
     deletedAt: z.string().datetime().optional(),
     version: z.number().int().min(0),

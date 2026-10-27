@@ -96,7 +96,7 @@ import {
   gondolaAdjust,
   parseTypedPrice,
   price,
-  pages,
+  layoutPages,
   suggest,
   uid,
   type Mold,
@@ -124,6 +124,10 @@ type Data = {
 };
 const emptyOffers: Offer[] = [];
 const emptyProducts: Product[] = [];
+/** Aplica a mudança no molde do encarte e nas grades próprias das páginas. */
+function eachMold(e: Edition, fn: (m: Mold) => Mold): Edition {
+  return { ...e, mold: fn(e.mold), pageMolds: e.pageMolds?.map((m) => (m ? fn(m) : m)) };
+}
 export default function Studio() {
   const [moldDay, setMoldDay] = useState(todayDay),
     [capacity, setCapacity] = useState('24'),
@@ -158,6 +162,8 @@ export default function Studio() {
       mold: Mold;
       edition: boolean;
       gondola?: boolean;
+      /** Grade própria desta página do encarte. */
+      page?: number;
     } | null>(null),
     [adjusting, setAdjusting] = useState<number | null>(null),
     [zoom, setZoom] = useState(1),
@@ -281,17 +287,25 @@ export default function Studio() {
   const availableMolds = profileMolds(data?.molds || [], moldDay, effectiveCapacity);
   const selectedMold = availableMolds.find((m) => m.id === moldId) || availableMolds[0];
   const currentMold = edition?.mold || selectedMold;
-  const chunks = useMemo(
+  // Cada página com a sua grade (pageMolds); sem grade própria, a do encarte.
+  const layout = useMemo(
     () =>
       edition && edition.mold.slots.length
-        ? pages(edition.offers, edition.mold.slots.length)
-        : [emptyOffers],
+        ? layoutPages(edition.offers, edition.mold, edition.pageMolds)
+        : [],
     [edition],
   );
-  const currentOffers = chunks[Math.min(page, chunks.length - 1)] || emptyOffers;
+  const chunks = useMemo(
+    () => (layout.length ? layout.map((p) => p.offers) : [emptyOffers]),
+    [layout],
+  );
+  const pageIndex = Math.min(page, chunks.length - 1);
+  const currentOffers = chunks[pageIndex] || emptyOffers;
+  const pageMold = layout[pageIndex]?.mold ?? currentMold;
+  const ownGrid = Boolean(edition?.pageMolds?.[pageIndex]);
   // Ajuste por produto: só na montagem, e só para produtos da página exibida.
   const layoutStage = Boolean(edition && edition.stage !== 'catalog');
-  const pageStart = Math.min(page, chunks.length - 1) * (edition?.mold.slots.length || 0);
+  const pageStart = layout[pageIndex]?.start ?? 0;
   const adjustingOffer =
     adjusting !== null && adjusting >= pageStart && adjusting < pageStart + currentOffers.length
       ? edition?.offers[adjusting]
@@ -590,9 +604,7 @@ export default function Studio() {
   }, []);
   /** Estilo do selo e tamanhos de selo e validade, direto na edição (valem só para este encarte). */
   function patchStyle(patch: Partial<Mold['style']>) {
-    setEdition((e) =>
-      e ? { ...e, mold: { ...e.mold, style: { ...e.mold.style, ...patch } } } : e,
-    );
+    setEdition((e) => (e ? eachMold(e, (m) => ({ ...m, style: { ...m.style, ...patch } })) : e));
     setDirty(true);
   }
   function moveOffer(index: number, delta: number) {
@@ -618,6 +630,7 @@ export default function Studio() {
         validity,
         opts,
         (name || edition.name).replace(/[^\p{L}\p{N} _-]/gu, '').slice(0, 100) || 'encarte',
+        edition.pageMolds,
       );
       setWarnings(result.warnings);
       setExportFile(result);
@@ -696,7 +709,12 @@ export default function Studio() {
     if (!edition) return;
     const index = edition.offers.findIndex(pending);
     if (index < 0) return;
-    setPage(Math.floor(index / (edition.mold.slots.length || 1)));
+    setPage(
+      Math.max(
+        0,
+        layout.findIndex((p) => index >= p.start && index < p.start + p.offers.length),
+      ),
+    );
     setTimeout(() =>
       document
         .getElementById('offer-' + edition.offers[index].id)
@@ -1261,7 +1279,7 @@ export default function Studio() {
           ...gondolaMold,
           style: { ...gondolaMold.style, validityText: edition.mold.style.validityText },
         }
-      : currentMold;
+      : pageMold;
   const stageOffers =
     showGondola && edition
       ? gondolaIndexes
@@ -1415,20 +1433,23 @@ export default function Studio() {
               });
               return;
             }
+            const moved = (m: Mold): Mold => ({
+              ...m,
+              validity: { x: v.x, y: v.y, w: v.w, h: v.h },
+              style: { ...m.style, validitySize: Math.round(v.size) },
+            });
+            // Página com grade própria: a validade muda só nela.
             setEdition((e) =>
-              e
-                ? {
-                    ...e,
-                    mold: {
-                      ...e.mold,
-                      validity: { x: v.x, y: v.y, w: v.w, h: v.h },
-                      style: {
-                        ...e.mold.style,
-                        validitySize: Math.round(v.size),
-                      },
-                    },
-                  }
-                : e,
+              !e
+                ? e
+                : ownGrid && e.pageMolds?.[pageIndex]
+                  ? {
+                      ...e,
+                      pageMolds: Object.assign([...e.pageMolds], {
+                        [pageIndex]: moved(e.pageMolds[pageIndex]!),
+                      }),
+                    }
+                  : { ...e, mold: moved(e.mold) },
             );
             setDirty(true);
           }}
@@ -1688,6 +1709,14 @@ export default function Studio() {
               onSave={async (m) => {
                 if (editingMold.gondola) {
                   setGondolaMold(m);
+                } else if (editingMold.page !== undefined) {
+                  const at = editingMold.page;
+                  setEdition((e) =>
+                    e
+                      ? { ...e, pageMolds: Object.assign([...(e.pageMolds ?? [])], { [at]: m }) }
+                      : e,
+                  );
+                  setDirty(true);
                 } else if (editingMold.edition) {
                   setEdition((e) => (e ? { ...e, mold: m } : e));
                   setDirty(true);
@@ -1950,7 +1979,7 @@ export default function Studio() {
                             </details>
                             <div className="offer-list">
                               {currentOffers.map((o, local) => {
-                                const index = page * edition.mold.slots.length + local;
+                                const index = pageStart + local;
                                 return (
                                   <article
                                     key={o.id}
@@ -2144,8 +2173,8 @@ export default function Studio() {
                         <div className="preview-title">
                           <h2>{edition ? 'Prévia da página' : 'Molde da edição'}</h2>
                           <div className="preview-actions">
-                            {currentMold && (
-                              <span className="tag">{currentMold.slots.length} espaços</span>
+                            {pageMold && (
+                              <span className="tag">{pageMold.slots.length} espaços</span>
                             )}
                             {edition && (
                               <span
@@ -2230,6 +2259,12 @@ export default function Studio() {
                                       mold: gondolaMold,
                                       edition: true,
                                       gondola: true,
+                                    });
+                                  else if (ownGrid)
+                                    setEditingMold({
+                                      mold: pageMold,
+                                      edition: true,
+                                      page: pageIndex,
                                     });
                                   else setEditingMold({ mold: edition.mold, edition: true });
                                 }}
@@ -2584,6 +2619,52 @@ export default function Studio() {
                                   </Button>
                                 ))}
                             </div>
+                            {edition && !showGondola && layoutStage && (
+                              <div className="page-grid">
+                                <Choice
+                                  label={`Grade da página ${pageIndex + 1}`}
+                                  value={edition.pageMolds?.[pageIndex]?.id ?? ''}
+                                  onChange={(v) => {
+                                    const chosen = data?.molds.find((m) => m.id === v);
+                                    setEdition((e) => {
+                                      if (!e) return e;
+                                      const list = [...(e.pageMolds ?? [])];
+                                      list[pageIndex] = chosen
+                                        ? {
+                                            ...structuredClone(chosen),
+                                            // Mesma validade e textos do encarte.
+                                            style: {
+                                              ...chosen.style,
+                                              validityText: e.mold.style.validityText,
+                                            },
+                                          }
+                                        : null;
+                                      while (list.length && !list[list.length - 1]) list.pop();
+                                      return { ...e, pageMolds: list.length ? list : undefined };
+                                    });
+                                    setAdjusting(null);
+                                    setDirty(true);
+                                  }}
+                                  options={[
+                                    {
+                                      value: '',
+                                      label: `Igual ao encarte · ${edition.mold.name} (${edition.mold.slots.length} espaços)`,
+                                    },
+                                    ...(data?.molds ?? [])
+                                      .filter((m) => !m.archived && m.day !== GONDOLA_DAY)
+                                      .map((m) => ({
+                                        value: m.id,
+                                        label: `${m.name} · ${m.slots.length} espaços`,
+                                      })),
+                                  ]}
+                                />
+                                <p className="small">
+                                  Ex.: página 1 com 16 produtos + salgados e página 2 com 20. As
+                                  ofertas seguem na ordem da lista; as gôndolas continuam um só
+                                  conjunto.
+                                </p>
+                              </div>
+                            )}
                             {downloadOpen && (
                               <DownloadPanel
                                 mold={edition.mold}

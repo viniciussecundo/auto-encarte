@@ -1,6 +1,6 @@
 import { authorize, fail } from '@/lib/server';
 import { queryKind } from '@/lib/records';
-import { gondolaOffers, normalize, pages, pending, type Edition } from '@/lib/encarte';
+import { gondolaOffers, normalize, layoutPages, pending, type Edition } from '@/lib/encarte';
 export async function GET(request: Request) {
   try {
     await authorize();
@@ -30,7 +30,7 @@ export async function GET(request: Request) {
       moldName: e.mold.name,
       moldBackground: e.mold.background,
       offers: e.offers.length,
-      pageCount: pages(e.offers, e.mold.slots.length).length,
+      pageCount: layoutPages(e.offers, e.mold, e.pageMolds).length,
       pending: e.offers.filter(pending).length,
       gondola: e.gondola?.on
         ? {
