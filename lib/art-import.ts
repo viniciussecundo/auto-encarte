@@ -47,7 +47,8 @@ async function pagesOf(file: File): Promise<HTMLCanvasElement[]> {
   }
 }
 
-const SKIP = /^[A-Z]{1,3}$|OFERTAS?\s+V[AÁ]LIDAS|MERCADO|PADR[AÃ]O|^CADA$|^KG$|^R\$|^UN$/;
+const SKIP =
+  /^[A-Z]{1,3}$|V[AÁ]LIDAS|SOMENTE|OFERTAS?$|MERCADO|PADARIA|PADR[AÃ]O|^CADA$|^KG$|^R\$|^UN$/;
 
 /** Junta palavras da mesma linha e separa em nomes quando o espaço entre elas é grande. */
 export function descriptions(words: Word[]) {
@@ -96,30 +97,21 @@ export function descriptions(words: Word[]) {
   return out;
 }
 
-/** "998" → "9,98"; "24,90" fica igual. */
-export function priceText(raw: string) {
-  // "R$" costuma sair como "RS"/"R5": tira antes de juntar os algarismos.
-  const d = raw
-    .toUpperCase()
-    .replace(/R\s*[$S5]/g, ' ')
-    .replace(/O/g, '0')
-    .replace(/[^\d,]/g, '');
-  const m = d.match(/(\d{1,4}),(\d{2})/);
-  if (m) return `${m[1]},${m[2]}`;
-  const only = d.replace(/,/g, '');
-  if (only.length < 3 || only.length > 6) return '';
-  return `${Number(only.slice(0, -2))},${only.slice(-2)}`;
-}
+export type Blob_ = { x0: number; y0: number; x1: number; y1: number; px: number[] };
+export type Seal = {
+  reais: Blob_[];
+  cents: Blob_[];
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+};
 
-type Blob_ = { x0: number; y0: number; x1: number; y1: number; px: number[] };
-
-/** Manchas claras (amarelo/branco do selo) conectadas, achadas na área abaixo do nome. */
-function brightBlobs(src: HTMLCanvasElement, b: Bbox) {
-  const w = Math.max(1, Math.round(b.x1 - b.x0)),
-    h = Math.max(1, Math.round(b.y1 - b.y0));
-  const p = src
-    .getContext('2d', { willReadFrequently: true })!
-    .getImageData(Math.round(b.x0), Math.round(b.y0), w, h).data;
+/** Manchas claras (amarelo/branco dos algarismos do selo) conectadas na página inteira. */
+function brightBlobs(src: HTMLCanvasElement) {
+  const w = src.width,
+    h = src.height;
+  const p = src.getContext('2d', { willReadFrequently: true })!.getImageData(0, 0, w, h).data;
   const on = new Uint8Array(w * h);
   for (let i = 0; i < w * h; i++) {
     const r = p[i * 4],
@@ -149,52 +141,147 @@ function brightBlobs(src: HTMLCanvasElement, b: Bbox) {
           stack.push(n);
         }
     }
-    if (bl.px.length > 8) blobs.push(bl);
+    // Manchas enormes (fotos amarelas) e pontinhos ficam de fora.
+    if (bl.px.length > 8 && bl.y1 - bl.y0 < h * 0.2) blobs.push(bl);
   }
-  return { blobs, w };
+  return blobs;
 }
 
-/** Desenha as manchas em preto no branco, ampliadas para a altura de ~90 px. */
+/**
+ * Selos de preço: algarismo grande (reais) com dois algarismos pequenos no alto à direita
+ * (centavos). Esse desenho só aparece no preço, então logos, fotos e textos ficam de fora.
+ */
+export function findSeals(blobs: Blob_[], minH: number): Seal[] {
+  const H = (b: Blob_) => b.y1 - b.y0 + 1;
+  const seals: Seal[] = [];
+  const used = new Set<Blob_>();
+  for (const b of blobs) {
+    const h = H(b);
+    if (h < minH || used.has(b)) continue;
+    const w = b.x1 - b.x0 + 1;
+    // Até 3 algarismos grudados numa mancha só (ex.: "39").
+    if (w > h * 2.2) continue;
+    const cents = blobs
+      .filter(
+        (c) =>
+          c.x0 > b.x1 &&
+          c.x0 < b.x1 + h * 1.4 &&
+          // Centavos alinhados ao topo dos reais ou um pouco acima (sobrescritos).
+          c.y0 > b.y0 - h * 0.35 &&
+          c.y0 < b.y0 + h * 0.2 &&
+          H(c) > h * 0.25 &&
+          H(c) < h * 0.7,
+      )
+      .sort((x, y) => x.x0 - y.x0);
+    // Dois algarismos dos centavos (a vírgula é pequena e baixa demais para entrar).
+    const digits = cents.filter((c) => H(c) > h * 0.3 && c.x1 - c.x0 + 1 > H(c) * 0.4);
+    if (digits.length < 2) continue;
+    const cc = digits.slice(0, 2);
+    // Reais: este algarismo e os de mesma altura logo à esquerda.
+    // Algarismo do mesmo tamanho colado (à esquerda ou à direita) faz parte dos reais.
+    const beside = (o: Blob_, ref: Blob_, side: -1 | 1) =>
+      (side < 0
+        ? o.x1 < ref.x0 && ref.x0 - o.x1 < h * 0.35
+        : o.x0 > ref.x1 && o.x0 - ref.x1 < h * 0.35) &&
+      Math.abs(H(o) - h) < h * 0.15 &&
+      Math.abs(o.y0 - b.y0) < h * 0.15;
+    // Começa sempre pelo último algarismo dos reais (o "9" de "39", não o "3").
+    if (blobs.some((o) => o !== b && beside(o, b, 1))) continue;
+    const reais = [b];
+    for (;;) {
+      const left = reais[0];
+      const prev = blobs.find((o) => !reais.includes(o) && beside(o, left, -1));
+      if (!prev) break;
+      reais.unshift(prev);
+    }
+    // Já há um selo com estes reais (o algarismo da esquerda também casou): fica o mais longo.
+    if (reais.some((r) => used.has(r))) continue;
+    [...reais, ...cc].forEach((x) => used.add(x));
+    seals.push({
+      reais,
+      cents: cc,
+      x0: reais[0].x0,
+      y0: Math.min(b.y0, ...cc.map((c) => c.y0)),
+      x1: cc[1].x1,
+      y1: b.y1,
+    });
+  }
+  // Um selo "contido" em outro (ex.: 9 sozinho dentro de 39) sai.
+  return seals.filter(
+    (s) =>
+      !seals.some(
+        (o) =>
+          o !== s &&
+          o.reais.length > s.reais.length &&
+          o.reais.includes(s.reais[s.reais.length - 1]),
+      ),
+  );
+}
+
+/**
+ * Nome do produto de um selo: a linha de texto logo acima dele (ou à esquerda, na grade
+ * do encarte) e as que continuam o nome para cima, até 4 linhas.
+ */
+export function nameFor(seal: Seal, segs: { text: string; bbox: Bbox }[], taken: Set<number>) {
+  const sh = seal.y1 - seal.y0;
+  const sw = seal.x1 - seal.x0;
+  const near = (b: Bbox, top: number) =>
+    b.x1 > seal.x0 - sw * 1.3 && b.x0 < seal.x1 + sw * 0.3 && b.y1 <= top + sh * 0.3;
+  const pick: number[] = [];
+  let top = seal.y0;
+  for (let k = 0; k < 4; k++) {
+    let best = -1;
+    for (const [i, s] of segs.entries()) {
+      if (taken.has(i) || pick.includes(i) || !near(s.bbox, top)) continue;
+      const lh = s.bbox.y1 - s.bbox.y0;
+      const gap = top - s.bbox.y1;
+      // Primeira linha pode estar um pouco longe do selo; as seguintes vêm coladas.
+      if (gap > (k ? lh * 1.2 : Math.max(sh * 1.5, lh * 4))) continue;
+      if (best < 0 || s.bbox.y1 > segs[best].bbox.y1) best = i;
+    }
+    if (best < 0) break;
+    pick.push(best);
+    top = segs[best].bbox.y0;
+  }
+  pick.forEach((i) => taken.add(i));
+  return pick
+    .reverse()
+    .map((i) => segs[i].text)
+    .join(' ');
+}
+
+/** Desenha as manchas em preto no branco, na escala para ~90 px de altura (sem falhas). */
 function paint(blobs: Blob_[], w: number) {
   const x0 = Math.min(...blobs.map((b) => b.x0)),
     y0 = Math.min(...blobs.map((b) => b.y0)),
     x1 = Math.max(...blobs.map((b) => b.x1)),
     y1 = Math.max(...blobs.map((b) => b.y1));
-  const k = Math.max(1, Math.min(8, Math.round(90 / (y1 - y0 + 1)))),
+  const bw = x1 - x0 + 1,
+    bh = y1 - y0 + 1;
+  // Primeiro no tamanho original, pixel a pixel; depois redimensiona com suavização.
+  const raw = document.createElement('canvas');
+  raw.width = bw;
+  raw.height = bh;
+  const r = raw.getContext('2d')!;
+  const img = r.createImageData(bw, bh);
+  img.data.fill(255);
+  for (const b of blobs)
+    for (const j of b.px) {
+      const o = ((((j / w) | 0) - y0) * bw + ((j % w) - x0)) * 4;
+      img.data[o] = img.data[o + 1] = img.data[o + 2] = 0;
+    }
+  r.putImageData(img, 0, 0);
+  const k = 90 / bh,
     pad = 20;
   const c = document.createElement('canvas');
-  c.width = (x1 - x0 + 1) * k + pad * 2;
-  c.height = (y1 - y0 + 1) * k + pad * 2;
+  c.width = Math.round(bw * k + pad * 2);
+  c.height = Math.round(bh * k + pad * 2);
   const g = c.getContext('2d')!;
   g.fillStyle = '#fff';
   g.fillRect(0, 0, c.width, c.height);
-  g.fillStyle = '#000';
-  for (const b of blobs)
-    for (const j of b.px)
-      g.fillRect(pad + ((j % w) - x0) * k, pad + (((j / w) | 0) - y0) * k, k, k);
+  g.imageSmoothingQuality = 'high';
+  g.drawImage(raw, pad, pad, bw * k, bh * k);
   return c;
-}
-
-/**
- * Selo "R$ 9 ,98 CADA": os algarismos grandes são os reais; os pequenos no alto, à direita
- * deles, são os centavos. Cada parte é lida sozinha (misturadas, a leitura erra).
- */
-function sealParts(src: HTMLCanvasElement, b: Bbox) {
-  const { blobs, w } = brightBlobs(src, b);
-  if (!blobs.length) return null;
-  const H = Math.max(...blobs.map((x) => x.y1 - x.y0));
-  const big = blobs.filter((x) => x.y1 - x.y0 >= H * 0.7);
-  if (!big.length) return null;
-  const bx1 = Math.max(...big.map((x) => x.x1)),
-    by0 = Math.min(...big.map((x) => x.y0));
-  const cents = blobs.filter(
-    (x) =>
-      x.x0 > bx1 - 2 && x.y1 - x.y0 >= H * 0.25 && x.y1 - x.y0 < H * 0.7 && x.y0 < by0 + H * 0.35,
-  );
-  return {
-    reais: paint(big, w),
-    cents: cents.length ? paint(cents, w) : null,
-  };
 }
 
 export async function importArt(file: File, progress: ImportProgress = () => {}) {
@@ -217,29 +304,30 @@ export async function importArt(file: File, progress: ImportProgress = () => {})
         tessedit_char_whitelist: '',
       });
       const { data } = await worker.recognize(c);
-      const words = (data.words ?? []) as Word[];
-      const items = descriptions(words);
-      // Largura de cada coluna: até o próximo nome na mesma linha (ou 1/4 da página).
-      const colW = c.width / 4;
+      // Só palavras lidas com segurança (textos de embalagem e fundos costumam vir tortos).
+      const words = ((data.words ?? []) as (Word & { confidence: number })[]).filter(
+        (w) => w.confidence > 55,
+      );
+      const segs = descriptions(words);
+      const blobs = brightBlobs(c);
+      // Ordem de leitura: linha a linha (selos com topo parecido), da esquerda para a direita.
+      const seals = findSeals(blobs, c.height * 0.015).sort((a, b) =>
+        Math.abs(a.y0 - b.y0) < (a.y1 - a.y0) * 0.6 ? a.x0 - b.x0 : a.y0 - b.y0,
+      );
       await worker.setParameters({
         // Palavra única: lê bem tanto "9" quanto "24" (linha/caractere erram dígitos soltos).
         tessedit_pageseg_mode: PSM.SINGLE_WORD,
         tessedit_char_whitelist: '0123456789',
       });
-      for (const it of items) {
-        const h = it.bbox.y1 - it.bbox.y0;
-        const box = {
-          x0: Math.max(0, it.bbox.x0 - h),
-          y0: it.bbox.y1,
-          x1: Math.min(c.width, it.bbox.x0 + colW),
-          y1: Math.min(c.height, it.bbox.y1 + h * 5),
-        };
-        const seal = sealParts(c, box);
-        const read = async (x: HTMLCanvasElement | null) =>
-          x ? (await worker.recognize(x)).data.text.replace(/\D/g, '') : '';
-        const reais = seal ? await read(seal.reais) : '',
-          cents = seal ? (await read(seal.cents)).slice(0, 2).padEnd(2, '0') : '';
-        lines.push(`${it.text} ${reais ? `${Number(reais)},${cents}` : ''}`.trim());
+      const taken = new Set<number>();
+      const read = async (b: Blob_[]) =>
+        (await worker.recognize(paint(b, c.width))).data.text.replace(/\D/g, '');
+      for (const seal of seals) {
+        const name = nameFor(seal, segs, taken);
+        if (!name) continue;
+        const reais = await read(seal.reais),
+          cents = (await read(seal.cents)).slice(0, 2).padEnd(2, '0');
+        lines.push(`${name} ${reais ? `${Number(reais)},${cents}` : ''}`.trim());
       }
     }
   } finally {
