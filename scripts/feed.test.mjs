@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { feedCampaign, feedChunks, feedRows, FEED_CAMPAIGNS } from '../lib/feed.ts';
-import { priceText, descriptions } from '../lib/art-import.ts';
+import { descriptions, findSeals, nameFor } from '../lib/art-import.ts';
 
 test('campanha do Feed pelo nome ou pelo dia do molde', () => {
   assert.equal(
@@ -33,10 +33,24 @@ test('linhas da grade e divisão em posts de 3 linhas', () => {
   );
 });
 
-test('preço lido do selo', () => {
-  assert.equal(priceText('R$ 9,98'), '9,98');
-  assert.equal(priceText('2490'), '24,90');
-  assert.equal(priceText('7'), '');
+test('selo de preço: reais grandes e centavos pequenos no alto', () => {
+  const b = (x0, y0, x1, y1) => ({ x0, y0, x1, y1, px: [] });
+  const blobs = [
+    b(100, 100, 160, 200), // 3
+    b(170, 100, 230, 200), // 9
+    b(240, 80, 265, 130), // 9 (centavos)
+    b(270, 80, 295, 130), // 0
+    b(500, 100, 560, 200), // mancha sem centavos (foto)
+  ];
+  const seals = findSeals(blobs, 20);
+  assert.equal(seals.length, 1);
+  assert.equal(seals[0].reais.length, 2);
+  const segs = [
+    { text: 'QUEIJO MUSSARELA', bbox: { x0: 100, y0: 20, x1: 300, y1: 40 } },
+    { text: 'PEÇA KG', bbox: { x0: 100, y0: 45, x1: 200, y1: 65 } },
+    { text: 'PADARIA', bbox: { x0: 600, y0: 0, x1: 700, y1: 20 } },
+  ];
+  assert.equal(nameFor(seals[0], segs, new Set()), 'QUEIJO MUSSARELA PEÇA KG');
 });
 
 test('nomes separados por coluna na mesma linha', () => {
