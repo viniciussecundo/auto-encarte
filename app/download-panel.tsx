@@ -44,6 +44,7 @@ export default function DownloadPanel({
   currentPage,
   busy,
   result,
+  error,
   onExport,
   onClose,
 }: {
@@ -52,6 +53,8 @@ export default function DownloadPanel({
   currentPage: number;
   busy: boolean;
   result: ExportDownload | null;
+  /** Erro da última tentativa (mostrado aqui; fora, a janela o esconderia). */
+  error?: string;
   onExport: (opts: ExportOptions) => void;
   onClose: () => void;
 }) {
@@ -387,6 +390,11 @@ export default function DownloadPanel({
               </a>
             </div>
           </div>
+        ) : null}
+        {error && madeWith === key && !busy && !fresh ? (
+          <p className="notice" role="alert">
+            Não foi possível gerar o arquivo: {error}
+          </p>
         ) : null}
         <Button
           className="dl-go"

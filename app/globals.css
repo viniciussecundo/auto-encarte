@@ -2492,3 +2492,10 @@ h2 {
 .art-import-status {
   margin-top: 0.4rem;
 }
+.error-toast {
+  margin: 0;
+  z-index: 80;
+}
+.error-toast .button-row {
+  margin-top: 8px;
+}

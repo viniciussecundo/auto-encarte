@@ -605,8 +605,14 @@ export async function exportEdition(
         const plan = planOf(i);
         scene = await compose(host, all[i].mold, all[i].offers, validity, true, opts.artboard);
         warnings.push(...scene.warnings);
-        if (scene.warnings.some((x) => x.startsWith('Texto')))
-          throw Error('Há textos que não cabem. Ajuste o molde ou as descrições.');
+        const tight = scene.warnings
+          .filter((x) => x.startsWith('Texto'))
+          .map((x) => '"' + x.replace(/^Texto não cabe:\s*/, '') + '"');
+        if (tight.length)
+          throw Error(
+            `Página ${i + 1}: o texto não cabe em ${tight.join(', ')}. ` +
+              'Encurte a descrição, diminua o texto dessa oferta ou ajuste o molde.',
+          );
         // Desenha direto na resolução final (texto e fotos de origem), sem ampliar imagem.
         const data = scene.stage.toDataURL({
           pixelRatio: plan.ratio,
