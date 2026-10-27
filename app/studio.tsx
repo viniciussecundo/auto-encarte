@@ -1740,12 +1740,19 @@ export default function Studio() {
                 </div>
               ) : null}
               {error && (
-                <div className="notice" role="alert">
-                  {error}{' '}
-                  <Button variant="outline" onClick={() => void load()}>
-                    Atualizar dados
-                  </Button>
-                  {conflict && <Button onClick={() => saveEdition(true)}>Salvar cópia</Button>}
+                // Fixo na tela (por cima da janela Baixar e visível com a página rolada):
+                // antes ficava só no topo e parecia que o botão não tinha feito nada.
+                <div className="notice toast-message error-toast" role="alert">
+                  <p>{error}</p>
+                  <div className="button-row">
+                    {conflict && <Button onClick={() => saveEdition(true)}>Salvar cópia</Button>}
+                    <Button variant="outline" onClick={() => void load()}>
+                      Atualizar dados
+                    </Button>
+                    <Button variant="ghost" onClick={() => setError('')}>
+                      Fechar
+                    </Button>
+                  </div>
                 </div>
               )}
               {recovered && (
@@ -2672,6 +2679,7 @@ export default function Studio() {
                                 currentPage={page}
                                 busy={busy}
                                 result={exportFile}
+                                error={error}
                                 onExport={exportNow}
                                 onClose={() => setDownloadOpen(false)}
                               />
