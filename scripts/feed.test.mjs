@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { feedCampaign, feedChunks, feedRows, FEED_CAMPAIGNS } from '../lib/feed.ts';
-import { descriptions, findSeals, nameFor } from '../lib/art-import.ts';
+import { descriptions, findSeals, nameFor, cleanName, validityOf } from '../lib/art-import.ts';
 
 test('campanha do Feed pelo nome ou pelo dia do molde', () => {
   assert.equal(
@@ -66,4 +66,16 @@ test('nomes separados por coluna na mesma linha', () => {
     out.map((d) => d.text),
     ['COCA COLA 2L', 'ARROZ 5KG'],
   );
+});
+
+test('nome sem cabeçalho da loja nem data, e validade lida da arte', () => {
+  assert.equal(cleanName('E PADRAL ADARIA MARGARINA QUALY 500G'), 'MARGARINA QUALY 500G');
+  assert.equal(cleanName("PADRAL 'ADARIA BISCOITO RECHEADO BONO"), 'BISCOITO RECHEADO BONO');
+  assert.equal(cleanName('DIA 27/10/2026'), '');
+  assert.equal(cleanName('QUEIJO PRATO PEÇA OU PEDAÇO KG'), 'QUEIJO PRATO PEÇA OU PEDAÇO KG');
+  assert.equal(
+    validityOf(['VÁLIDAS SOMENTE DIA 27/10/2026', "'ÁLIDAS SOMENTE DIA 27/10/2026", 'X']),
+    '27/10',
+  );
+  assert.equal(validityOf(['OFERTAS VÁLIDAS 24 E 25/10']), '24 e 25/10');
 });

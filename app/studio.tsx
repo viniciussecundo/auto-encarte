@@ -1869,7 +1869,11 @@ export default function Studio() {
                                   void (async () => {
                                     try {
                                       const { importArt } = await import('@/lib/art-import');
-                                      const lines = await importArt(file, setImporting);
+                                      const { lines, validity: found } = await importArt(
+                                        file,
+                                        setImporting,
+                                      );
+                                      if (found && !validity.trim()) setValidity(found);
                                       if (!lines.length)
                                         throw Error(
                                           'Não encontrei produtos nesse arquivo. Tente o PDF exportado do encarte.',
@@ -1880,7 +1884,7 @@ export default function Studio() {
                                       setDirty(true);
                                       setRecovered(false);
                                       setImporting(
-                                        `${lines.length} produtos importados. Confira nomes e preços e clique em Analisar catálogo.`,
+                                        `${lines.length} produtos importados${found ? ` · validade ${found}` : ''}. Confira nomes e preços e clique em Analisar catálogo.`,
                                       );
                                     } catch (err) {
                                       setImporting(
