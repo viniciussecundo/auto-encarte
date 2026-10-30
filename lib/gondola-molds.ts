@@ -114,6 +114,16 @@ export const GONDOLA_MOLDS: Record<string, Gondola> = {
     validity: [208, 508, 428, 30],
     priceBg: '#E12B62',
   },
+  'gondola-novembro-azul': {
+    name: 'Gôndola Novembro Azul',
+    top: 129,
+    bottom: 498,
+    step: 561,
+    image: [10, 140, 425, 355],
+    ...wide,
+    validity: [189, 501, 428, 32],
+    priceBg: '#1A45A4',
+  },
   'gondola-operacao-preco-baixo': {
     name: 'Gôndola Operação Preço Baixo',
     top: 140,
