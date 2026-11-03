@@ -156,6 +156,7 @@ const offer = z.object({
   empty: z.boolean().optional(),
   adjust: offerAdjust,
   gondolaPrice: offerAdjust,
+  gondolaMoldId: z.string().max(150).optional(),
 });
 export const schemas = {
   products: z.object({
@@ -179,7 +180,12 @@ export const schemas = {
     original: z.string().max(100000),
     stage: z.enum(['catalog', 'layout']).optional(),
     gondola: z
-      .object({ on: z.boolean(), moldId: z.string().max(150).optional(), mold: mold.optional() })
+      .object({
+        on: z.boolean(),
+        moldId: z.string().max(150).optional(),
+        mold: mold.optional(),
+        molds: z.record(z.string().max(150), mold).optional(),
+      })
       .optional(),
     mold,
     pageMolds: z.array(mold.nullable()).max(50).optional(),
