@@ -73,6 +73,8 @@ export type Offer = {
   empty?: boolean;
   /** Ajuste do selo de preço só na gôndola (o espaço lá é outro; foto e nome são comuns). */
   gondolaPrice?: Pick<OfferAdjust, (typeof PRICE_ADJUST)[number]>;
+  /** Modelo de gôndola só desta oferta (ex.: Festival de Salgados); vazio segue o do encarte. */
+  gondolaMoldId?: string;
 };
 /** Partes do ajuste que são do selo de preço. */
 export const PRICE_ADJUST = ['price', 'priceX', 'priceY', 'parts'] as const;
@@ -142,7 +144,13 @@ export type Edition = {
   stage?: 'catalog' | 'layout';
   /** Gôndolas geradas do encarte: mesmas ofertas e ajustes, 2 por folha. */
   /** `mold`: cópia do modelo com os ajustes de layout feitos neste encarte. */
-  gondola?: { on: boolean; moldId?: string; mold?: Mold };
+  gondola?: {
+    on: boolean;
+    moldId?: string;
+    mold?: Mold;
+    /** Layout ajustado neste encarte dos outros modelos usados por oferta (por id). */
+    molds?: Record<string, Mold>;
+  };
   /** Grade própria de cada página (índice = página); vazio usa `mold`. */
   pageMolds?: (Mold | null)[];
   deletedAt?: string;
@@ -166,6 +174,47 @@ export const days = [
 /** Ofertas que viram cartaz de gôndola: as preenchidas, na ordem do encarte. */
 export function gondolaOffers(offers: Offer[]) {
   return offers.filter((o) => !o.empty && (o.description.trim() || o.cents !== null));
+}
+/** Itens do Festival de Salgados (carnes salgadas e defumadas), que têm gôndola própria. */
+const SALGADOS = [
+  'salgad',
+  'bacon',
+  'carne seca',
+  'charque',
+  'jaba',
+  'calabresa',
+  'paio',
+  'xispe',
+  'orelha',
+  'garganta',
+  'rabo',
+  'pe suino',
+  'toucinho',
+  'defumad',
+];
+export function isSalgado(description: string) {
+  const d = normalize(description);
+  return SALGADOS.some((k) => d.includes(k));
+}
+/**
+ * Folhas de gôndola: cada folha só junta cartazes do mesmo modelo (como nas artes da Canva),
+ * na ordem das ofertas; troca de modelo começa folha nova.
+ */
+export function gondolaSheets<M extends { id: string; slots: unknown[] }>(
+  cards: { index: number; mold: M }[],
+) {
+  const sheets: { mold: M; indexes: number[] }[] = [];
+  for (const c of cards) {
+    const last = sheets[sheets.length - 1];
+    if (
+      last &&
+      last.mold.id === c.mold.id &&
+      last.indexes.length < Math.max(1, c.mold.slots.length)
+    )
+      last.indexes.push(c.index);
+    else sheets.push({ mold: c.mold, indexes: [c.index] });
+  }
+  return sheets;
 }
 export function uid() {
   return crypto.randomUUID();

@@ -60,6 +60,15 @@ export const GONDOLA_MOLDS: Record<string, Gondola> = {
     validity: [183, 505, 428, 32],
     priceBg: '#033202',
   },
+  'gondola-festival-de-salgados': {
+    name: 'Gôndola Festival de Salgados',
+    ...wood,
+    ...wide,
+    image: [10, 170, 410, 325],
+    step: 556,
+    validity: [183, 505, 428, 32],
+    priceBg: '#033202',
+  },
   'gondola-quinta-da-carne': {
     name: 'Gôndola Quinta da Carne',
     top: 140,

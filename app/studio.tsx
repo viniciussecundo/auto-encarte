@@ -92,6 +92,8 @@ import {
   pending,
   emptyOffer,
   gondolaOffers,
+  gondolaSheets,
+  isSalgado,
   gondolaView as gondolaCard,
   gondolaAdjust,
   parseTypedPrice,
@@ -652,6 +654,20 @@ export default function Studio() {
       gondolaMolds[0]
     : undefined;
   const gondolaList = edition ? gondolaOffers(edition.offers) : [];
+  const salgadosMold = gondolaMolds.find((m) => m.id === 'seed-gondola-festival-de-salgados');
+  /** Modelo de cada cartaz: o escolhido na oferta, o Festival de Salgados para os salgados, ou o do encarte. */
+  function gondolaModelFor(o: Offer): Mold | undefined {
+    if (!gondolaMold || !edition) return gondolaMold;
+    const own = (id: string) =>
+      id === gondolaMold.id
+        ? gondolaMold
+        : edition.gondola?.molds?.[id] || gondolaMolds.find((m) => m.id === id);
+    if (o.gondolaMoldId) return own(o.gondolaMoldId) || gondolaMold;
+    if (salgadosMold && isSalgado(o.description)) return own(salgadosMold.id) || gondolaMold;
+    return gondolaMold;
+  }
+  const withValidityText = (m: Mold): Mold =>
+    edition ? { ...m, style: { ...m.style, validityText: edition.mold.style.validityText } } : m;
   /** Sem modelo escolhido, a gôndola segue o dia (ou a campanha) do encarte. */
   function gondolaForDay(m: Mold) {
     const name = ' ' + normalize(m.name) + ' ';
@@ -682,24 +698,39 @@ export default function Studio() {
     setEdition((e) => (e ? { ...e, gondola: { on: false, ...e.gondola, ...patch } } : e));
     setDirty(true);
   }
+  /** Layout ajustado: o modelo do encarte, ou o de uma folha com outro modelo (ex.: salgados). */
   function setGondolaMold(m: Mold) {
-    setGondola({ moldId: m.id, mold: m });
+    if (gondolaMold && m.id !== gondolaMold.id)
+      setEdition((e) =>
+        e
+          ? {
+              ...e,
+              gondola: { on: true, ...e.gondola, molds: { ...e.gondola?.molds, [m.id]: m } },
+            }
+          : e,
+      );
+    else setGondola({ moldId: m.id, mold: m });
+    setDirty(true);
   }
   function exportGondolas(opts: ExportOptions) {
     if (!edition || busy || !gondolaMold || !gondolaList.length) return;
     if (exportFile?.url) URL.revokeObjectURL(exportFile.url);
     setExportFile(null);
     void run(async () => {
+      // Cada folha com o seu modelo; folha incompleta completa com espaço vazio.
+      const molds = gondolaSheetList.map((g) => withValidityText(g.mold));
+      const cards = gondolaSheetList.flatMap((g) => [
+        ...g.indexes.map((i) => gondolaCard(edition.offers[i])),
+        ...Array.from({ length: g.mold.slots.length - g.indexes.length }, () => emptyOffer()),
+      ]);
       const result = await exportEdition(
-        {
-          ...gondolaMold,
-          style: { ...gondolaMold.style, validityText: edition.mold.style.validityText },
-        },
-        gondolaList.map(gondolaCard),
+        molds[0],
+        cards,
         validity,
         opts,
         ((name || edition.name).replace(/[^\p{L}\p{N} _-]/gu, '').slice(0, 90) || 'encarte') +
           '-gondolas',
+        molds,
       );
       setWarnings(result.warnings);
       setExportFile(result);
@@ -1271,28 +1302,30 @@ export default function Studio() {
   const gondolaIndexes = edition
     ? edition.offers.flatMap((o, i) => (gondolaOffers([o]).length ? [i] : []))
     : [];
-  const gondolaPer = gondolaMold?.slots.length || 2;
-  const gondolaPages = Math.max(1, Math.ceil(gondolaIndexes.length / gondolaPer));
-  const gondolaStart = Math.min(gondolaPage, gondolaPages - 1) * gondolaPer;
-  const stageMold =
-    showGondola && gondolaMold && edition
-      ? {
-          ...gondolaMold,
-          style: { ...gondolaMold.style, validityText: edition.mold.style.validityText },
-        }
-      : pageMold;
+  const gondolaSheetList =
+    gondolaMold && edition
+      ? gondolaSheets(
+          gondolaIndexes.map((i) => ({
+            index: i,
+            mold: gondolaModelFor(edition.offers[i]) ?? gondolaMold,
+          })),
+        )
+      : [];
+  const gondolaPages = Math.max(1, gondolaSheetList.length);
+  const sheetAt = Math.min(gondolaPage, gondolaPages - 1);
+  const sheet = gondolaSheetList[sheetAt];
+  const sheetMold = sheet?.mold ?? gondolaMold;
+  const stageMold = showGondola && sheetMold && edition ? withValidityText(sheetMold) : pageMold;
   const stageOffers =
     showGondola && edition
-      ? gondolaIndexes
-          .slice(gondolaStart, gondolaStart + gondolaPer)
-          .map((i) => gondolaCard(edition.offers[i]))
+      ? (sheet?.indexes ?? []).map((i) => gondolaCard(edition.offers[i]))
       : currentOffers;
   const toIndex = (local: number) =>
-    showGondola ? gondolaIndexes[gondolaStart + local] : pageStart + local;
+    showGondola ? (sheet?.indexes[local] ?? 0) : pageStart + local;
   const stageActive = showGondola
     ? (() => {
-        const at = adjusting === null ? -1 : gondolaIndexes.indexOf(adjusting);
-        return at >= gondolaStart && at < gondolaStart + gondolaPer ? at - gondolaStart : null;
+        const at = adjusting === null || !sheet ? -1 : sheet.indexes.indexOf(adjusting);
+        return at >= 0 ? at : null;
       })()
     : activeLocal;
   const panelOffer = showGondola
@@ -1339,25 +1372,25 @@ export default function Studio() {
                   size="sm"
                   variant="outline"
                   aria-label="Folha anterior"
-                  disabled={gondolaStart === 0}
+                  disabled={sheetAt === 0}
                   onClick={() => {
                     setAdjusting(null);
-                    setGondolaPage(gondolaStart / gondolaPer - 1);
+                    setGondolaPage(sheetAt - 1);
                   }}
                 >
                   ‹
                 </Button>
                 <span className="zoom-value">
-                  {gondolaStart / gondolaPer + 1}/{gondolaPages}
+                  {sheetAt + 1}/{gondolaPages}
                 </span>
                 <Button
                   size="sm"
                   variant="outline"
                   aria-label="Próxima folha"
-                  disabled={gondolaStart / gondolaPer >= gondolaPages - 1}
+                  disabled={sheetAt >= gondolaPages - 1}
                   onClick={() => {
                     setAdjusting(null);
-                    setGondolaPage(gondolaStart / gondolaPer + 1);
+                    setGondolaPage(sheetAt + 1);
                   }}
                 >
                   ›
@@ -1415,22 +1448,22 @@ export default function Studio() {
               : undefined
           }
           onValidityChange={(v) => {
-            if (showGondola && gondolaMold) {
+            if (showGondola && sheetMold) {
               // A faixa de cada cartaz anda junto com a do primeiro.
-              const old = gondolaMold.validity;
+              const old = sheetMold.validity;
               const dx = v.x - old.x,
                 dy = v.y - old.y;
               setGondolaMold({
-                ...gondolaMold,
+                ...sheetMold,
                 validity: { x: v.x, y: v.y, w: v.w, h: v.h },
-                extraValidity: gondolaMold.extraValidity?.map((b) => ({
+                extraValidity: sheetMold.extraValidity?.map((b) => ({
                   ...b,
                   x: b.x + dx,
                   y: b.y + dy,
                   w: v.w,
                   h: v.h,
                 })),
-                style: { ...gondolaMold.style, validitySize: Math.round(v.size) },
+                style: { ...sheetMold.style, validitySize: Math.round(v.size) },
               });
               return;
             }
@@ -1554,6 +1587,27 @@ export default function Studio() {
                   >
                     Mais opções
                   </Button>
+                  {showGondola && edition && adjusting !== null && (
+                    <Choice
+                      label="Modelo desta gôndola"
+                      value={edition.offers[adjusting]?.gondolaMoldId ?? ''}
+                      onChange={(v) => {
+                        const index = adjusting;
+                        patchOffer(index, { gondolaMoldId: v || undefined });
+                        setAdjusting(null);
+                      }}
+                      options={[
+                        {
+                          value: '',
+                          label:
+                            salgadosMold && isSalgado(edition.offers[adjusting]?.description ?? '')
+                              ? 'Automático (Festival de Salgados)'
+                              : 'Automático (' + (gondolaMold?.name ?? '') + ')',
+                        },
+                        ...gondolaMolds.map((m) => ({ value: m.id, label: m.name })),
+                      ]}
+                    />
+                  )}
                   {showGondola && (
                     <Button
                       variant="ghost"
@@ -2262,9 +2316,9 @@ export default function Studio() {
                                 size="sm"
                                 onClick={() => {
                                   setAdjusting(null);
-                                  if (showGondola && gondolaMold)
+                                  if (showGondola && sheetMold)
                                     setEditingMold({
-                                      mold: gondolaMold,
+                                      mold: sheetMold,
                                       edition: true,
                                       gondola: true,
                                     });
@@ -2565,11 +2619,9 @@ export default function Studio() {
                                         ? '1 cartaz'
                                         : gondolaList.length + ' cartazes'}{' '}
                                       ·{' '}
-                                      {Math.ceil(gondolaList.length / gondolaMold.slots.length) ===
-                                      1
+                                      {gondolaSheetList.length === 1
                                         ? '1 folha'
-                                        : Math.ceil(gondolaList.length / gondolaMold.slots.length) +
-                                          ' folhas'}
+                                        : gondolaSheetList.length + ' folhas'}
                                       . Mesmos produtos, preços e ajustes do encarte.
                                     </p>
                                     <Button
@@ -2606,9 +2658,7 @@ export default function Studio() {
                                     {gondolaOpen && (
                                       <DownloadPanel
                                         mold={gondolaMold}
-                                        pageCount={Math.ceil(
-                                          gondolaList.length / gondolaMold.slots.length,
-                                        )}
+                                        pageCount={gondolaSheetList.length}
                                         currentPage={0}
                                         busy={busy}
                                         result={exportFile}
