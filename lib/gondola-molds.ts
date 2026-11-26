@@ -123,6 +123,16 @@ export const GONDOLA_MOLDS: Record<string, Gondola> = {
     validity: [208, 508, 428, 30],
     priceBg: '#E12B62',
   },
+  'gondola-black-friday': {
+    name: 'Gôndola Black Friday',
+    top: 126,
+    bottom: 498,
+    step: 562,
+    image: [10, 140, 425, 355],
+    ...wide,
+    validity: [189, 502, 428, 30],
+    priceBg: '#000000',
+  },
   'gondola-esquenta-black': {
     name: 'Gôndola Esquenta Black',
     top: 126,
