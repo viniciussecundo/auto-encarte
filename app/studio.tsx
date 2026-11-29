@@ -674,6 +674,7 @@ export default function Studio() {
     const special = [
       ['outubro rosa', 'outubro-rosa'],
       ['novembro azul', 'novembro-azul'],
+      ['natal', 'natal'],
       ['esquenta', 'esquenta-black'],
       ['black', 'black-friday'],
       ['preco baixo', 'operacao-preco-baixo'],
