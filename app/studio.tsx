@@ -59,6 +59,7 @@ import BgRemover from './bg-remover';
 import PhotoImport from './photo-import';
 import DownloadPanel from './download-panel';
 import NameDialog from './name-dialog';
+import ClientDialog from './client-dialog';
 import MoldEditor from './mold-editor';
 import MoldProfiles, { MoldSelection } from './mold-profiles';
 import {
@@ -97,6 +98,8 @@ import {
   DEFAULT_CLIENT,
   clientList,
   clientOf,
+  clientOptions,
+  NEW_CLIENT,
   type Client,
   isSalgado,
   gondolaView as gondolaCard,
@@ -162,6 +165,8 @@ export default function Studio() {
     [newClient, setNewClient] = useState(''),
     [renaming, setRenaming] = useState(''),
     [linked, setLinked] = useState(''),
+    // Cadastro rápido de cliente ("+ Novo cliente…"): o que fazer com o id criado.
+    [askClient, setAskClient] = useState<((id: string) => void) | null>(null),
     [onlyCurrent, setOnlyCurrent] = useState(false),
     [edition, setEdition] = useState<Edition | null>(null),
     [text, setText] = useState(''),
@@ -1188,10 +1193,18 @@ export default function Studio() {
     setData((d) => (d ? { ...d, products: [p, ...d.products.filter((x) => x.id !== p.id)] } : d));
     setRevision((v) => v + 1);
   }
+  // Nomes dos clientes recém-criados (a lista do estado ainda não chegou ao callback).
+  const clientNames = useRef<Record<string, string>>({});
+  const clientName = (id: string) =>
+    clients.find((c) => c.id === id)?.name ?? clientNames.current[id] ?? 'novo cliente';
+  function newClientThen(done: (id: string) => void) {
+    setAskClient(() => done);
+  }
   async function saveClient(c: Client) {
     let saved: Client | undefined;
     await run(async () => {
       saved = await save<Client>('clients', c);
+      clientNames.current[saved.id] = saved.name;
       setData((d) =>
         d ? { ...d, clients: [saved!, ...(d.clients ?? []).filter((x) => x.id !== saved!.id)] } : d,
       );
@@ -1213,7 +1226,7 @@ export default function Studio() {
       setStatus(
         archived
           ? 'Molde removido (arquivado). Ele pode ser restaurado em Moldes → Mostrar arquivados.'
-          : 'Molde passou para o cliente ' + (clients.find((c) => c.id === id)?.name ?? id) + '.',
+          : 'Molde passou para o cliente ' + clientName(id) + '.',
       );
     });
   }
@@ -1755,26 +1768,6 @@ export default function Studio() {
       <SidebarProvider className="workspace">
         <Sidebar collapsible="none" className="app-sidebar">
           <SidebarContent>
-            <div className="side-client">
-              <Choice
-                label="Cliente"
-                value={client}
-                onChange={(v) => {
-                  if (v === '__new') {
-                    setView('clients');
-                    setEditingMold(null);
-                    return;
-                  }
-                  setClient(v);
-                  setMoldId('');
-                  setRevision((r) => r + 1);
-                }}
-                options={[
-                  ...clients.map((c) => ({ value: c.id, label: c.name })),
-                  { value: '__new', label: '+ Novo cliente' },
-                ]}
-              />
-            </div>
             <Button className="new" onClick={() => (dirty ? setDiscard(true) : newEdition())}>
               <Plus /> Novo encarte
             </Button>
@@ -1844,6 +1837,7 @@ export default function Studio() {
             <MoldEditor
               initial={editingMold.mold}
               clients={clients}
+              onNewClient={newClientThen}
               edition={editingMold.edition}
               products={products}
               offers={
@@ -2479,15 +2473,19 @@ export default function Studio() {
                               label="Cliente"
                               value={edition ? clientOf(edition) : client}
                               onChange={(v) => {
-                                setClient(v);
-                                setMoldId('');
-                                // Encarte aberto passa para o cliente escolhido.
-                                if (edition) {
-                                  setEdition((e) => (e ? { ...e, client: v } : e));
-                                  setDirty(true);
-                                }
+                                const apply = (id: string) => {
+                                  setClient(id);
+                                  setMoldId('');
+                                  // Encarte aberto passa para o cliente escolhido.
+                                  if (edition) {
+                                    setEdition((e) => (e ? { ...e, client: id } : e));
+                                    setDirty(true);
+                                  }
+                                };
+                                if (v === NEW_CLIENT) newClientThen(apply);
+                                else apply(v);
                               }}
-                              options={clients.map((c) => ({ value: c.id, label: c.name }))}
+                              options={clientOptions(clients)}
                             />
                           </div>
                         )}
@@ -2979,11 +2977,12 @@ export default function Studio() {
                                       <Choice
                                         label="Enviar para"
                                         value={c.id}
-                                        onChange={(v) => v !== c.id && void moveMoldTo(m, v)}
-                                        options={clients.map((x) => ({
-                                          value: x.id,
-                                          label: x.name,
-                                        }))}
+                                        onChange={(v) =>
+                                          v === NEW_CLIENT
+                                            ? newClientThen((id) => void moveMoldTo(m, id))
+                                            : v !== c.id && void moveMoldTo(m, v)
+                                        }
+                                        options={clientOptions(clients)}
                                       />
                                     )}
                                     <Button
@@ -3049,6 +3048,18 @@ export default function Studio() {
                         }}
                       />
                     </label>
+                    <div className="molds-client">
+                      <Choice
+                        label="Cliente"
+                        value={client}
+                        onChange={(v) =>
+                          v === NEW_CLIENT
+                            ? newClientThen((id) => setClient(id))
+                            : (setClient(v), setMoldId(''))
+                        }
+                        options={clientOptions(clients)}
+                      />
+                    </div>
                     <Button variant="outline" disabled={busy} onClick={() => void installPromos()}>
                       Instalar dias especiais
                     </Button>
@@ -3073,6 +3084,7 @@ export default function Studio() {
                     onEdit={(mold) => setEditingMold({ mold, edition: false })}
                     clients={clients}
                     onClient={(m, id) => void moveMoldTo(m, id)}
+                    onNewClient={newClientThen}
                     onMove={async (m) => {
                       await saveMold(m);
                       setStatus(
@@ -3361,6 +3373,18 @@ export default function Studio() {
             </Button>
           </DialogContent>
         </Dialog>
+      )}
+      {askClient && (
+        <ClientDialog
+          onClose={() => setAskClient(null)}
+          onSave={(name) => {
+            const done = askClient;
+            const existing = clients.find((c) => normalize(c.name) === normalize(name));
+            setAskClient(null);
+            if (existing) return done(existing.id);
+            void saveClient({ id: uid(), name, version: 0 }).then((c) => c && done(c.id));
+          }}
+        />
       )}
       {naming && (
         <NameDialog

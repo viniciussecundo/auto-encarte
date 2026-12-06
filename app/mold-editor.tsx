@@ -7,6 +7,8 @@ import CanvasPreview, { type Selection } from './canvas-preview';
 import {
   days,
   clientOf,
+  clientOptions,
+  NEW_CLIENT,
   type Client,
   grid,
   moldProblems,
@@ -40,10 +42,12 @@ export default function MoldEditor({
   edition = false,
   offers,
   clients,
+  onNewClient,
 }: {
   initial: Mold;
   /** Clientes para escolher o dono do molde (só no cadastro, não no encarte). */
   clients?: Client[];
+  onNewClient?: (done: (id: string) => void) => void;
   products: Product[];
   /** Produtos reais da página do encarte, para a prévia mostrar o resultado de verdade. */
   offers?: Offer[];
@@ -374,8 +378,16 @@ export default function MoldEditor({
             <Choice
               label="Cliente"
               value={clientOf(m)}
-              onChange={(client) => setM({ ...m, client })}
-              options={clients.map((c) => ({ value: c.id, label: c.name }))}
+              onChange={(client) =>
+                client === NEW_CLIENT
+                  ? onNewClient?.((id) => setM((x) => ({ ...x, client: id })))
+                  : setM({ ...m, client })
+              }
+              options={
+                onNewClient
+                  ? clientOptions(clients)
+                  : clients.map((c) => ({ value: c.id, label: c.name }))
+              }
             />
           )}
           <details>
