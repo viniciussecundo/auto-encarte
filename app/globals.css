@@ -2576,3 +2576,9 @@ h2 {
     grid-template-columns: 48px 1fr;
   }
 }
+.molds-client {
+  min-width: 220px;
+}
+.molds-client .field {
+  margin: 0;
+}

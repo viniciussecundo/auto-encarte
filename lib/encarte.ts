@@ -225,6 +225,12 @@ export type Client = { id: string; name: string; version: number; updatedAt?: st
 /** Tudo o que existia antes dos clientes é do Mercado Padrão. */
 export const DEFAULT_CLIENT = 'mercado-padrao';
 export const clientOf = (x: { client?: string }) => x.client || DEFAULT_CLIENT;
+/** Opção "+ Novo cliente…" dos campos Cliente: abre o cadastro rápido. */
+export const NEW_CLIENT = '__novo';
+export const clientOptions = (clients: Client[]) => [
+  ...clients.map((c) => ({ value: c.id, label: c.name })),
+  { value: NEW_CLIENT, label: '+ Novo cliente…' },
+];
 /** Lista de clientes, sempre com o padrão (mesmo antes de ser salvo). */
 export function clientList(saved: Client[]): Client[] {
   const list = saved.some((c) => c.id === DEFAULT_CLIENT)

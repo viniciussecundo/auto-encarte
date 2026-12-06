@@ -19,7 +19,7 @@ import {
   bestCapacity,
   isSpecialDay,
 } from '@/lib/mold-profiles';
-import { clientOf, type Client, type Mold } from '@/lib/encarte';
+import { clientOf, clientOptions, NEW_CLIENT, type Client, type Mold } from '@/lib/encarte';
 const capacities = ['16', '20', '24', 'other'];
 export function MoldSelection({
   molds,
@@ -136,6 +136,7 @@ export default function MoldProfiles({
   onMove,
   clients,
   onClient,
+  onNewClient,
 }: {
   molds: Mold[];
   day: string;
@@ -148,6 +149,8 @@ export default function MoldProfiles({
   /** Clientes para escolher a quem o molde pertence. */
   clients: Client[];
   onClient: (m: Mold, client: string) => void;
+  /** Cadastra um cliente novo e devolve o id. */
+  onNewClient: (done: (id: string) => void) => void;
 }) {
   const [moving, setMoving] = useState<Mold | null>(null),
     [moveDay, setMoveDay] = useState(day),
@@ -338,8 +341,12 @@ export default function MoldProfiles({
                   <Choice
                     label="Cliente"
                     value={clientOf(m)}
-                    onChange={(v) => v !== clientOf(m) && onClient(m, v)}
-                    options={clients.map((c) => ({ value: c.id, label: c.name }))}
+                    onChange={(v) =>
+                      v === NEW_CLIENT
+                        ? onNewClient((id) => onClient(m, id))
+                        : v !== clientOf(m) && onClient(m, v)
+                    }
+                    options={clientOptions(clients)}
                   />
                 )}
                 <div className="card-actions">
