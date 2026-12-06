@@ -9,6 +9,7 @@ export async function GET() {
     const data: { [key: string]: unknown } = {
       products: [],
       molds: [],
+      clients: [],
       editions: [],
       warnings: [],
       user: { email: user.email, name: user.displayName },

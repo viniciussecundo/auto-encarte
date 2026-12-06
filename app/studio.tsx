@@ -48,6 +48,7 @@ import {
   Undo2,
   Redo2,
   Rows2,
+  Users,
   FileUp,
 } from 'lucide-react';
 import { Choice, PriceInput, TextField } from './fields';
@@ -93,6 +94,10 @@ import {
   emptyOffer,
   gondolaOffers,
   gondolaSheets,
+  DEFAULT_CLIENT,
+  clientList,
+  clientOf,
+  type Client,
   isSalgado,
   gondolaView as gondolaCard,
   gondolaAdjust,
@@ -120,6 +125,7 @@ import { saleUnit } from '@/lib/encarte';
 type Data = {
   products: Product[];
   molds: Mold[];
+  clients?: Client[];
   editions: Edition[];
   warnings?: string[];
   user: { email: string; name: string };
@@ -145,6 +151,17 @@ export default function Studio() {
     [status, setStatus] = useState(''),
     [auth, setAuth] = useState(0),
     [view, setView] = useState('new'),
+    // Cliente escolhido no topo do menu: filtra moldes, gôndolas e encartes.
+    [client, setClientState] = useState(() => {
+      try {
+        return localStorage.getItem('auto-encarte:cliente') || DEFAULT_CLIENT;
+      } catch {
+        return DEFAULT_CLIENT;
+      }
+    }),
+    [newClient, setNewClient] = useState(''),
+    [renaming, setRenaming] = useState(''),
+    [onlyCurrent, setOnlyCurrent] = useState(false),
     [edition, setEdition] = useState<Edition | null>(null),
     [text, setText] = useState(''),
     [importing, setImporting] = useState(''),
@@ -261,9 +278,17 @@ export default function Studio() {
   }, []);
   const listCount = useMemo(() => (text.trim() ? parseList(text).length : 0), [text]);
   // Sem escolha manual, a quantidade de espaços segue o tamanho da lista.
-  const autoCapacity = capacityTouched
-    ? undefined
-    : bestCapacity(data?.molds || [], moldDay, listCount)?.cap;
+  const clients = clientList(data?.clients ?? []);
+  /** Id dos moldes prontos instalados para o cliente escolhido. */
+  const seedId = (base: string) => (client === DEFAULT_CLIENT ? base : base + '--' + client);
+  const myMolds = (data?.molds || []).filter((m) => clientOf(m) === client);
+  function setClient(id: string) {
+    setClientState(id);
+    try {
+      localStorage.setItem('auto-encarte:cliente', id);
+    } catch {}
+  }
+  const autoCapacity = capacityTouched ? undefined : bestCapacity(myMolds, moldDay, listCount)?.cap;
   const effectiveCapacity = autoCapacity ? String(autoCapacity) : capacity;
   useEffect(() => {
     if (edition || !dirty) return;
@@ -286,7 +311,7 @@ export default function Studio() {
     const timer = setTimeout(() => setStatus(''), 4500);
     return () => clearTimeout(timer);
   }, [status]);
-  const availableMolds = profileMolds(data?.molds || [], moldDay, effectiveCapacity);
+  const availableMolds = profileMolds(myMolds, moldDay, effectiveCapacity);
   const selectedMold = availableMolds.find((m) => m.id === moldId) || availableMolds[0];
   const currentMold = edition?.mold || selectedMold;
   // Cada página com a sua grade (pageMolds); sem grade própria, a do encarte.
@@ -363,6 +388,7 @@ export default function Studio() {
       mold: structuredClone(currentMold),
       offers,
       stage: 'catalog',
+      client,
       version: 0,
     };
     setEdition(draft);
@@ -643,7 +669,7 @@ export default function Studio() {
   // Na ordem da semana (a das artes da Canva); os criados à mão vão para o fim.
   const gondolaOrder = Object.values(GONDOLA_MOLDS).map((g) => g.name);
   const rank = (m: Mold) => (gondolaOrder.indexOf(m.name) + 1 || 99) as number;
-  const gondolaMolds = (data?.molds || [])
+  const gondolaMolds = myMolds
     .filter((m) => m.day === GONDOLA_DAY && !m.archived)
     .sort((a, b) => rank(a) - rank(b));
   // O layout ajustado neste encarte vale sobre o modelo da biblioteca.
@@ -654,7 +680,9 @@ export default function Studio() {
       gondolaMolds[0]
     : undefined;
   const gondolaList = edition ? gondolaOffers(edition.offers) : [];
-  const salgadosMold = gondolaMolds.find((m) => m.id === 'seed-gondola-festival-de-salgados');
+  const salgadosMold = gondolaMolds.find(
+    (m) => m.id === seedId('seed-gondola-festival-de-salgados'),
+  );
   /** Modelo de cada cartaz: o escolhido na oferta, o Festival de Salgados para os salgados, ou o do encarte. */
   function gondolaModelFor(o: Offer): Mold | undefined {
     if (!gondolaMold || !edition) return gondolaMold;
@@ -695,7 +723,7 @@ export default function Studio() {
       Sábado: 'fim-de-semana',
       Domingo: 'fim-de-semana',
     };
-    return 'seed-gondola-' + (special?.[1] ?? byDay[m.day] ?? 'semanal');
+    return seedId('seed-gondola-' + (special?.[1] ?? byDay[m.day] ?? 'semanal'));
   }
   function setGondola(patch: Partial<NonNullable<Edition['gondola']>>) {
     setEdition((e) => (e ? { ...e, gondola: { on: false, ...e.gondola, ...patch } } : e));
@@ -1065,7 +1093,10 @@ export default function Studio() {
           };
           updateProduct(await save('products', product));
         } else {
-          await saveMold(importedMold(asset, slug));
+          const m = importedMold(asset, slug);
+          // Os moldes prontos de outro cliente ganham id próprio (não sobrescrevem os do padrão).
+          if (client !== DEFAULT_CLIENT && m.id.startsWith('seed-')) m.id += '--' + client;
+          await saveMold({ ...m, client });
         }
         count++;
       }
@@ -1080,7 +1111,7 @@ export default function Studio() {
    * em outro dia, como os instalados antes desta categoria existir.
    */
   async function installPromos(gondolas = false) {
-    const molds = data?.molds || [];
+    const molds = myMolds;
     const files: File[] = [];
     let moved = 0,
       ok = false;
@@ -1156,8 +1187,20 @@ export default function Studio() {
     setData((d) => (d ? { ...d, products: [p, ...d.products.filter((x) => x.id !== p.id)] } : d));
     setRevision((v) => v + 1);
   }
+  async function saveClient(c: Client) {
+    let saved: Client | undefined;
+    await run(async () => {
+      saved = await save<Client>('clients', c);
+      setData((d) =>
+        d ? { ...d, clients: [saved!, ...(d.clients ?? []).filter((x) => x.id !== saved!.id)] } : d,
+      );
+      setStatus('Cliente salvo: ' + saved.name + '.');
+    });
+    return saved;
+  }
   async function saveMold(m: Mold) {
-    const saved = await save('molds', m);
+    // Molde novo fica no cliente escolhido no topo do menu.
+    const saved = await save<Mold>('molds', { ...m, client: m.client ?? client });
     setData((d) => (d ? { ...d, molds: [saved, ...d.molds.filter((x) => x.id !== saved.id)] } : d));
     setMoldId(saved.id);
     setMoldDay(profileDay(saved));
@@ -1257,13 +1300,15 @@ export default function Studio() {
           ? 'Conferir catálogo'
           : 'Revisar encarte'
         : 'Novo encarte'
-      : view === 'molds'
-        ? 'Moldes'
-        : view === 'library'
-          ? 'Biblioteca de produtos'
-          : view === 'gondolas'
-            ? 'Minhas gôndolas'
-            : 'Meus encartes';
+      : view === 'clients'
+        ? 'Clientes'
+        : view === 'molds'
+          ? 'Moldes'
+          : view === 'library'
+            ? 'Biblioteca de produtos'
+            : view === 'gondolas'
+              ? 'Minhas gôndolas'
+              : 'Meus encartes';
   const suggestions = picker !== null && edition ? suggest(edition.offers[picker], products) : [];
   const candidates = query
     ? products.filter(
@@ -1691,6 +1736,26 @@ export default function Studio() {
       <SidebarProvider className="workspace">
         <Sidebar collapsible="none" className="app-sidebar">
           <SidebarContent>
+            <div className="side-client">
+              <Choice
+                label="Cliente"
+                value={client}
+                onChange={(v) => {
+                  if (v === '__new') {
+                    setView('clients');
+                    setEditingMold(null);
+                    return;
+                  }
+                  setClient(v);
+                  setMoldId('');
+                  setRevision((r) => r + 1);
+                }}
+                options={[
+                  ...clients.map((c) => ({ value: c.id, label: c.name })),
+                  { value: '__new', label: '+ Novo cliente' },
+                ]}
+              />
+            </div>
             <Button className="new" onClick={() => (dirty ? setDiscard(true) : newEdition())}>
               <Plus /> Novo encarte
             </Button>
@@ -1700,6 +1765,7 @@ export default function Studio() {
                 ['gondolas', 'Minhas gôndolas', Rows2],
                 ['molds', 'Moldes', LayoutGrid],
                 ['library', 'Biblioteca', Images],
+                ['clients', 'Clientes', Users],
               ].map(([key, label, Icon]) => {
                 const I = Icon as typeof Images;
                 return (
@@ -2389,7 +2455,7 @@ export default function Studio() {
                         )}
                         {!edition && (
                           <MoldSelection
-                            molds={data?.molds || []}
+                            molds={myMolds}
                             day={moldDay}
                             capacity={effectiveCapacity}
                             auto={Boolean(autoCapacity)}
@@ -2536,6 +2602,20 @@ export default function Studio() {
                                     +
                                   </Button>
                                 </span>
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  disabled={busy}
+                                  title="Baixar só a folha que está na tela (dá para trocar para todas)"
+                                  onClick={() => {
+                                    setOnlyCurrent(true);
+                                    if (showGondola) setGondolaOpen(true);
+                                    else setDownloadOpen(true);
+                                  }}
+                                >
+                                  <Download />{' '}
+                                  {showGondola ? 'Baixar esta folha' : 'Baixar esta página'}
+                                </Button>
                                 <Button size="sm" disabled={busy} onClick={() => saveEdition()}>
                                   <Save /> Salvar
                                 </Button>
@@ -2662,11 +2742,15 @@ export default function Studio() {
                                       <DownloadPanel
                                         mold={gondolaMold}
                                         pageCount={gondolaSheetList.length}
-                                        currentPage={0}
+                                        currentPage={sheetAt}
+                                        onlyCurrent={onlyCurrent}
                                         busy={busy}
                                         result={exportFile}
                                         onExport={exportGondolas}
-                                        onClose={() => setGondolaOpen(false)}
+                                        onClose={() => {
+                                          setGondolaOpen(false);
+                                          setOnlyCurrent(false);
+                                        }}
                                       />
                                     )}
                                   </>
@@ -2686,7 +2770,7 @@ export default function Studio() {
                                   label={`Grade da página ${pageIndex + 1}`}
                                   value={edition.pageMolds?.[pageIndex]?.id ?? ''}
                                   onChange={(v) => {
-                                    const chosen = data?.molds.find((m) => m.id === v);
+                                    const chosen = myMolds.find((m) => m.id === v);
                                     setEdition((e) => {
                                       if (!e) return e;
                                       const list = [...(e.pageMolds ?? [])];
@@ -2711,7 +2795,7 @@ export default function Studio() {
                                       value: '',
                                       label: `Igual ao encarte · ${edition.mold.name} (${edition.mold.slots.length} espaços)`,
                                     },
-                                    ...(data?.molds ?? [])
+                                    ...myMolds
                                       .filter((m) => !m.archived && m.day !== GONDOLA_DAY)
                                       .map((m) => ({
                                         value: m.id,
@@ -2731,11 +2815,15 @@ export default function Studio() {
                                 mold={edition.mold}
                                 pageCount={chunks.length}
                                 currentPage={page}
+                                onlyCurrent={onlyCurrent}
                                 busy={busy}
                                 result={exportFile}
                                 error={error}
                                 onExport={exportNow}
-                                onClose={() => setDownloadOpen(false)}
+                                onClose={() => {
+                                  setDownloadOpen(false);
+                                  setOnlyCurrent(false);
+                                }}
                               />
                             )}
                             <div className="button-row">
@@ -2765,6 +2853,88 @@ export default function Studio() {
                   )}
                 </>
               )}
+              {view === 'clients' && !loading && (
+                <section className="panel clients-panel">
+                  <p className="small">
+                    Cada cliente tem os seus moldes, gôndolas e encartes. A biblioteca de produtos é
+                    de todos.
+                  </p>
+                  {clients.map((c) => {
+                    const molds = (data?.molds || []).filter(
+                      (m) => clientOf(m) === c.id && !m.archived,
+                    );
+                    const gondolas = molds.filter((m) => m.day === GONDOLA_DAY).length;
+                    const editions = (data?.editions || []).filter(
+                      (e) => clientOf(e) === c.id && !e.deletedAt,
+                    ).length;
+                    return (
+                      <div className="client-row" key={c.id}>
+                        {renaming === c.id ? (
+                          <Input
+                            autoFocus
+                            aria-label={'Novo nome de ' + c.name}
+                            defaultValue={c.name}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Escape') setRenaming('');
+                              if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+                            }}
+                            onBlur={(e) => {
+                              const v = e.target.value.trim();
+                              setRenaming('');
+                              if (v && v !== c.name) void saveClient({ ...c, name: v });
+                            }}
+                          />
+                        ) : (
+                          <strong>
+                            {c.name}
+                            {c.id === client && <span className="tag">em uso</span>}
+                          </strong>
+                        )}
+                        <span className="tag">
+                          {molds.length - gondolas} moldes · {gondolas} gôndolas · {editions}{' '}
+                          encartes
+                        </span>
+                        <span className="button-row">
+                          {c.id !== client && (
+                            <Button size="sm" variant="outline" onClick={() => setClient(c.id)}>
+                              Usar
+                            </Button>
+                          )}
+                          <Button size="sm" variant="outline" onClick={() => setRenaming(c.id)}>
+                            Renomear
+                          </Button>
+                        </span>
+                      </div>
+                    );
+                  })}
+                  <form
+                    className="client-add"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      const v = newClient.trim();
+                      if (!v) return;
+                      if (clients.some((c) => normalize(c.name) === normalize(v))) {
+                        setError('Já existe um cliente com esse nome.');
+                        return;
+                      }
+                      void saveClient({ id: uid(), name: v, version: 0 }).then((c) => {
+                        if (c) setClient(c.id);
+                      });
+                      setNewClient('');
+                    }}
+                  >
+                    <Input
+                      aria-label="Nome do cliente"
+                      placeholder="Nome do cliente"
+                      value={newClient}
+                      onChange={(e) => setNewClient(e.target.value)}
+                    />
+                    <Button type="submit" disabled={busy || !newClient.trim()}>
+                      Adicionar
+                    </Button>
+                  </form>
+                </section>
+              )}
               {view === 'molds' && !loading && (
                 <>
                   <div className="toolbar">
@@ -2789,7 +2959,7 @@ export default function Studio() {
                     </Button>
                   </div>
                   <MoldProfiles
-                    molds={data?.molds || []}
+                    molds={myMolds}
                     day={profile}
                     onDay={setProfile}
                     busy={busy}
@@ -2803,6 +2973,22 @@ export default function Studio() {
                       })
                     }
                     onEdit={(mold) => setEditingMold({ mold, edition: false })}
+                    clients={clients}
+                    onClient={(m, id) =>
+                      void run(async () => {
+                        const saved = await save<Mold>('molds', { ...m, client: id });
+                        setData((d) =>
+                          d
+                            ? { ...d, molds: [saved, ...d.molds.filter((x) => x.id !== saved.id)] }
+                            : d,
+                        );
+                        setStatus(
+                          'Molde passou para o cliente ' +
+                            (clients.find((c) => c.id === id)?.name ?? id) +
+                            '.',
+                        );
+                      })
+                    }
                     onMove={async (m) => {
                       await saveMold(m);
                       setStatus(
@@ -2850,6 +3036,7 @@ export default function Studio() {
                 <HistoryView
                   key={view}
                   gondolas={view === 'gondolas'}
+                  client={client}
                   gondolaMolds={gondolaMolds}
                   revision={revision}
                   onNew={newEdition}

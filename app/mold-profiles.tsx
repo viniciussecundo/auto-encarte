@@ -19,7 +19,7 @@ import {
   bestCapacity,
   isSpecialDay,
 } from '@/lib/mold-profiles';
-import { type Mold } from '@/lib/encarte';
+import { clientOf, type Client, type Mold } from '@/lib/encarte';
 const capacities = ['16', '20', '24', 'other'];
 export function MoldSelection({
   molds,
@@ -134,6 +134,8 @@ export default function MoldProfiles({
   onEdit,
   onArchive,
   onMove,
+  clients,
+  onClient,
 }: {
   molds: Mold[];
   day: string;
@@ -143,6 +145,9 @@ export default function MoldProfiles({
   onEdit: (m: Mold) => void;
   onArchive: (m: Mold) => void;
   onMove: (m: Mold) => Promise<void>;
+  /** Clientes para escolher a quem o molde pertence. */
+  clients: Client[];
+  onClient: (m: Mold, client: string) => void;
 }) {
   const [moving, setMoving] = useState<Mold | null>(null),
     [moveDay, setMoveDay] = useState(day),
@@ -329,6 +334,14 @@ export default function MoldProfiles({
                     </DropdownMenuContent>
                   </DropdownMenu>
                 </div>
+                {clients.length > 1 && (
+                  <Choice
+                    label="Cliente"
+                    value={clientOf(m)}
+                    onChange={(v) => v !== clientOf(m) && onClient(m, v)}
+                    options={clients.map((c) => ({ value: c.id, label: c.name }))}
+                  />
+                )}
                 <div className="card-actions">
                   <Button onClick={() => onEdit(m)}>
                     <Settings2 /> Configurar molde

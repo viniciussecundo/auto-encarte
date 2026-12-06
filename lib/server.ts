@@ -82,6 +82,7 @@ const mold = z.object({
   id: z.string().min(1).max(150),
   name: z.string().min(1).max(150),
   day: z.string().max(40),
+  client: z.string().max(80).optional(),
   background: asset,
   slots: z.array(slot).min(1).max(100),
   validity: box,
@@ -173,6 +174,12 @@ export const schemas = {
     version: z.number().int().min(0),
   }),
   molds: mold,
+  clients: z.object({
+    id: z.string().min(1).max(80),
+    name: z.string().trim().min(1).max(80),
+    version: z.number().int().min(0),
+    updatedAt: z.string().optional(),
+  }),
   editions: z.object({
     id: z.string().min(1).max(150),
     name: z.string().min(1).max(150),
@@ -189,6 +196,7 @@ export const schemas = {
       .optional(),
     mold,
     pageMolds: z.array(mold.nullable()).max(50).optional(),
+    client: z.string().max(80).optional(),
     offers: z.array(offer).max(500),
     deletedAt: z.string().datetime().optional(),
     version: z.number().int().min(0),

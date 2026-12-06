@@ -25,6 +25,8 @@ export type Mold = {
   id: string;
   name: string;
   day: string;
+  /** Cliente dono do molde (id); sem valor, é do cliente padrão. */
+  client?: string;
   background: Asset;
   slots: Slot[];
   validity: Box;
@@ -153,6 +155,8 @@ export type Edition = {
   };
   /** Grade própria de cada página (índice = página); vazio usa `mold`. */
   pageMolds?: (Mold | null)[];
+  /** Cliente do encarte (id); sem valor, é do cliente padrão. */
+  client?: string;
   deletedAt?: string;
   version: number;
   updatedAt?: string;
@@ -215,6 +219,20 @@ export function gondolaSheets<M extends { id: string; slots: unknown[] }>(
     else sheets.push({ mold: c.mold, indexes: [c.index] });
   }
   return sheets;
+}
+/** Clientes da agência: cada um com os seus moldes, gôndolas e encartes. */
+export type Client = { id: string; name: string; version: number; updatedAt?: string };
+/** Tudo o que existia antes dos clientes é do Mercado Padrão. */
+export const DEFAULT_CLIENT = 'mercado-padrao';
+export const clientOf = (x: { client?: string }) => x.client || DEFAULT_CLIENT;
+/** Lista de clientes, sempre com o padrão (mesmo antes de ser salvo). */
+export function clientList(saved: Client[]): Client[] {
+  const list = saved.some((c) => c.id === DEFAULT_CLIENT)
+    ? saved
+    : [{ id: DEFAULT_CLIENT, name: 'Mercado Padrão', version: 0 }, ...saved];
+  return [...list].sort((a, b) =>
+    a.id === DEFAULT_CLIENT ? -1 : b.id === DEFAULT_CLIENT ? 1 : a.name.localeCompare(b.name),
+  );
 }
 export function uid() {
   return crypto.randomUUID();

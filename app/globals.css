@@ -2499,3 +2499,41 @@ h2 {
 .error-toast .button-row {
   margin-top: 8px;
 }
+
+.side-client {
+  margin-bottom: 12px;
+}
+.side-client .field > span {
+  color: #fff;
+  opacity: 0.8;
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+.side-client button[role='combobox'] {
+  background: #fff;
+  color: #13204a;
+  font-weight: 700;
+}
+.clients-panel {
+  max-width: 760px;
+}
+.client-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--border, #e6dfd3);
+}
+.client-row strong {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+}
+.client-add {
+  display: flex;
+  gap: 10px;
+  margin-top: 16px;
+}
