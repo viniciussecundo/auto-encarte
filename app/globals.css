@@ -2540,3 +2540,39 @@ h2 {
 .edition-client {
   margin: 4px 0 12px;
 }
+.client-row {
+  flex-wrap: wrap;
+}
+.client-linked {
+  flex-basis: 100%;
+  display: grid;
+  gap: 8px;
+  padding: 8px 0 4px;
+}
+.client-linked-row {
+  display: grid;
+  grid-template-columns: 48px 1fr 220px auto;
+  align-items: center;
+  gap: 12px;
+  padding: 8px;
+  border: 1px solid var(--border, #e6dfd3);
+  border-radius: 10px;
+}
+.client-linked-row img {
+  width: 48px;
+  height: 64px;
+  object-fit: cover;
+  border-radius: 6px;
+}
+.client-linked-row small {
+  display: block;
+  opacity: 0.7;
+}
+.client-linked-row .field {
+  margin: 0;
+}
+@media (max-width: 700px) {
+  .client-linked-row {
+    grid-template-columns: 48px 1fr;
+  }
+}
