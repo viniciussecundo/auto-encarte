@@ -161,6 +161,7 @@ export default function Studio() {
     }),
     [newClient, setNewClient] = useState(''),
     [renaming, setRenaming] = useState(''),
+    [linked, setLinked] = useState(''),
     [onlyCurrent, setOnlyCurrent] = useState(false),
     [edition, setEdition] = useState<Edition | null>(null),
     [text, setText] = useState(''),
@@ -1198,6 +1199,24 @@ export default function Studio() {
     });
     return saved;
   }
+  /** Troca o cliente dono do molde (ou o arquiva, com `archived`), sem mexer no resto. */
+  async function moveMoldTo(m: Mold, id: string, archived?: boolean) {
+    await run(async () => {
+      const saved = await save<Mold>('molds', {
+        ...m,
+        client: id,
+        ...(archived !== undefined ? { archived } : {}),
+      });
+      setData((d) =>
+        d ? { ...d, molds: [saved, ...d.molds.filter((x) => x.id !== saved.id)] } : d,
+      );
+      setStatus(
+        archived
+          ? 'Molde removido (arquivado). Ele pode ser restaurado em Moldes → Mostrar arquivados.'
+          : 'Molde passou para o cliente ' + (clients.find((c) => c.id === id)?.name ?? id) + '.',
+      );
+    });
+  }
   async function saveMold(m: Mold) {
     // Molde novo fica no cliente escolhido no topo do menu.
     const saved = await save<Mold>('molds', { ...m, client: m.client ?? client });
@@ -1824,6 +1843,7 @@ export default function Studio() {
           {editingMold ? (
             <MoldEditor
               initial={editingMold.mold}
+              clients={clients}
               edition={editingMold.edition}
               products={products}
               offers={
@@ -2453,7 +2473,7 @@ export default function Studio() {
                             </div>
                           </details>
                         )}
-                        {clients.length > 1 && (
+                        {clients.length > 0 && (
                           <div className="edition-client">
                             <Choice
                               label="Cliente"
@@ -2921,7 +2941,67 @@ export default function Studio() {
                           <Button size="sm" variant="outline" onClick={() => setRenaming(c.id)}>
                             Renomear
                           </Button>
+                          <Button
+                            size="sm"
+                            variant={linked === c.id ? 'default' : 'outline'}
+                            aria-expanded={linked === c.id}
+                            onClick={() => setLinked(linked === c.id ? '' : c.id)}
+                          >
+                            {linked === c.id ? 'Fechar' : 'Ver vinculados'}
+                          </Button>
                         </span>
+                        {linked === c.id && (
+                          <div className="client-linked">
+                            {molds.length ? (
+                              [...molds]
+                                .sort(
+                                  (a, b) =>
+                                    Number(a.day === GONDOLA_DAY) - Number(b.day === GONDOLA_DAY) ||
+                                    a.name.localeCompare(b.name),
+                                )
+                                .map((m) => (
+                                  <div className="client-linked-row" key={m.id}>
+                                    <img
+                                      loading="lazy"
+                                      src={'/api/assets/' + m.background.id}
+                                      alt=""
+                                    />
+                                    <span>
+                                      <strong>{m.name}</strong>
+                                      <small>
+                                        {m.day === GONDOLA_DAY
+                                          ? 'Gôndola'
+                                          : 'Encarte · ' + dayLabel(m.day)}{' '}
+                                        · {m.slots.length} espaços
+                                      </small>
+                                    </span>
+                                    {clients.length > 1 && (
+                                      <Choice
+                                        label="Enviar para"
+                                        value={c.id}
+                                        onChange={(v) => v !== c.id && void moveMoldTo(m, v)}
+                                        options={clients.map((x) => ({
+                                          value: x.id,
+                                          label: x.name,
+                                        }))}
+                                      />
+                                    )}
+                                    <Button
+                                      size="sm"
+                                      variant="ghost"
+                                      disabled={busy}
+                                      title="Arquiva o molde (pode ser restaurado em Moldes)"
+                                      onClick={() => void moveMoldTo(m, c.id, true)}
+                                    >
+                                      Remover
+                                    </Button>
+                                  </div>
+                                ))
+                            ) : (
+                              <p className="small">Nenhum molde ou gôndola neste cliente.</p>
+                            )}
+                          </div>
+                        )}
                       </div>
                     );
                   })}
@@ -2992,21 +3072,7 @@ export default function Studio() {
                     }
                     onEdit={(mold) => setEditingMold({ mold, edition: false })}
                     clients={clients}
-                    onClient={(m, id) =>
-                      void run(async () => {
-                        const saved = await save<Mold>('molds', { ...m, client: id });
-                        setData((d) =>
-                          d
-                            ? { ...d, molds: [saved, ...d.molds.filter((x) => x.id !== saved.id)] }
-                            : d,
-                        );
-                        setStatus(
-                          'Molde passou para o cliente ' +
-                            (clients.find((c) => c.id === id)?.name ?? id) +
-                            '.',
-                        );
-                      })
-                    }
+                    onClient={(m, id) => void moveMoldTo(m, id)}
                     onMove={async (m) => {
                       await saveMold(m);
                       setStatus(

@@ -334,7 +334,7 @@ export default function MoldProfiles({
                     </DropdownMenuContent>
                   </DropdownMenu>
                 </div>
-                {clients.length > 1 && (
+                {clients.length > 0 && (
                   <Choice
                     label="Cliente"
                     value={clientOf(m)}

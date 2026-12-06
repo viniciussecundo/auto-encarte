@@ -6,6 +6,8 @@ import { Choice, TextField } from './fields';
 import CanvasPreview, { type Selection } from './canvas-preview';
 import {
   days,
+  clientOf,
+  type Client,
   grid,
   moldProblems,
   priceStyleOf,
@@ -37,8 +39,11 @@ export default function MoldEditor({
   onClose,
   edition = false,
   offers,
+  clients,
 }: {
   initial: Mold;
+  /** Clientes para escolher o dono do molde (só no cadastro, não no encarte). */
+  clients?: Client[];
   products: Product[];
   /** Produtos reais da página do encarte, para a prévia mostrar o resultado de verdade. */
   offers?: Offer[];
@@ -365,6 +370,14 @@ export default function MoldEditor({
               label: x === 'Sem dia fixo' ? 'Sem dia definido' : x,
             }))}
           />
+          {!edition && clients && clients.length > 0 && (
+            <Choice
+              label="Cliente"
+              value={clientOf(m)}
+              onChange={(client) => setM({ ...m, client })}
+              options={clients.map((c) => ({ value: c.id, label: c.name }))}
+            />
+          )}
           <details>
             <summary>Gerar ou substituir grade</summary>
             <p className="small">
