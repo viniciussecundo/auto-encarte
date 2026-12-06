@@ -2453,6 +2453,24 @@ export default function Studio() {
                             </div>
                           </details>
                         )}
+                        {clients.length > 1 && (
+                          <div className="edition-client">
+                            <Choice
+                              label="Cliente"
+                              value={edition ? clientOf(edition) : client}
+                              onChange={(v) => {
+                                setClient(v);
+                                setMoldId('');
+                                // Encarte aberto passa para o cliente escolhido.
+                                if (edition) {
+                                  setEdition((e) => (e ? { ...e, client: v } : e));
+                                  setDirty(true);
+                                }
+                              }}
+                              options={clients.map((c) => ({ value: c.id, label: c.name }))}
+                            />
+                          </div>
+                        )}
                         {!edition && (
                           <MoldSelection
                             molds={myMolds}
