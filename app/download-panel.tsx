@@ -42,6 +42,7 @@ export default function DownloadPanel({
   mold,
   pageCount,
   currentPage,
+  onlyCurrent,
   busy,
   result,
   error,
@@ -51,6 +52,8 @@ export default function DownloadPanel({
   mold: Mold;
   pageCount: number;
   currentPage: number;
+  /** Abre já em "Esta página" (ex.: botão Baixar da tela cheia). */
+  onlyCurrent?: boolean;
   busy: boolean;
   result: ExportDownload | null;
   /** Erro da última tentativa (mostrado aqui; fora, a janela o esconderia). */
@@ -78,7 +81,7 @@ export default function DownloadPanel({
     height: mold.artboard?.height ?? mold.background.height,
   });
   const [mode, setMode] = useState<Artboard['mode']>(mold.artboard?.mode ?? 'ajustar');
-  const [pages, setPages] = useState<Pages>('tudo');
+  const [pages, setPages] = useState<Pages>(onlyCurrent && pageCount > 1 ? 'esta' : 'tudo');
   const [selected, setSelected] = useState<number[]>([currentPage]);
 
   const artboard: Artboard | undefined =

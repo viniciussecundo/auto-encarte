@@ -1,6 +1,13 @@
 import { authorize, fail } from '@/lib/server';
 import { queryKind } from '@/lib/records';
-import { gondolaOffers, normalize, layoutPages, pending, type Edition } from '@/lib/encarte';
+import {
+  DEFAULT_CLIENT,
+  gondolaOffers,
+  normalize,
+  layoutPages,
+  pending,
+  type Edition,
+} from '@/lib/encarte';
 export async function GET(request: Request) {
   try {
     await authorize();
@@ -8,12 +15,15 @@ export async function GET(request: Request) {
     const trash = url.searchParams.get('status') === 'trash';
     // "Minhas gôndolas": só os encartes com as gôndolas ligadas.
     const gondolas = url.searchParams.get('only') === 'gondolas';
+    const client = (url.searchParams.get('client') || '').slice(0, 80);
     const result = await queryKind('editions', {
       where: [
         trash ? 'deleted=1' : 'deleted=0',
         ...(gondolas ? ["json_extract(data, '$.gondola.on') = 1"] : []),
+        // Só os encartes do cliente escolhido (os antigos, sem cliente, são do padrão).
+        ...(client ? [`COALESCE(json_extract(data, '$.client'), '${DEFAULT_CLIENT}') = ?`] : []),
       ],
-      params: [],
+      params: client ? [client] : [],
       q: normalize(url.searchParams.get('q') || ''),
       order: 'updated DESC',
       limit: Math.min(50, Math.max(1, Number(url.searchParams.get('limit')) || 12)),

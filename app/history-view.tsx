@@ -46,6 +46,7 @@ type Confirmation = { edition: Summary; action: 'trash' | 'delete' };
 
 export default function HistoryView({
   gondolas = false,
+  client,
   gondolaMolds = [],
   revision,
   onOpen,
@@ -57,6 +58,8 @@ export default function HistoryView({
 }: {
   /** "Minhas gôndolas": a mesma lista, só com os encartes que geram gôndolas. */
   gondolas?: boolean;
+  /** Só os encartes deste cliente. */
+  client?: string;
   gondolaMolds?: { id: string; name: string; background: Asset }[];
   revision: number;
   onOpen: (e: Edition) => void;
@@ -86,6 +89,7 @@ export default function HistoryView({
           cursor: String(cursor),
           limit: '12',
           ...(gondolas ? { only: 'gondolas' } : {}),
+          ...(client ? { client } : {}),
         });
         request<Result>('/api/editions?' + params, { signal: controller.signal })
           .then(setResult)
@@ -98,7 +102,7 @@ export default function HistoryView({
       clearTimeout(timer);
       controller.abort();
     };
-  }, [q, filter, cursor, revision, gondolas]);
+  }, [q, filter, cursor, revision, gondolas, client]);
   /** Modelo da gôndola do encarte: o ajustado nele ou o da biblioteca. */
   function gondolaOf(e: Summary) {
     const lib = gondolaMolds.find((m) => m.id === e.gondola?.moldId) || gondolaMolds[0];
