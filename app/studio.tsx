@@ -60,6 +60,7 @@ import PhotoImport from './photo-import';
 import DownloadPanel from './download-panel';
 import NameDialog from './name-dialog';
 import ClientDialog from './client-dialog';
+import RegisterDialog, { type RegisterValues } from './register-dialog';
 import MoldEditor from './mold-editor';
 import MoldProfiles, { MoldSelection } from './mold-profiles';
 import {
@@ -95,6 +96,7 @@ import {
   emptyOffer,
   gondolaOffers,
   gondolaSheets,
+  newMold,
   DEFAULT_CLIENT,
   clientList,
   clientOf,
@@ -123,7 +125,7 @@ import { sample } from '@/lib/sample';
 import { importedMold } from '@/lib/import';
 import { createHistory } from '@/lib/history';
 import { PROMO_MOLDS } from '@/lib/promo-molds';
-import { GONDOLA_MOLDS } from '@/lib/gondola-molds';
+import { GONDOLA_MOLDS, fitGondola, gondolaLayout } from '@/lib/gondola-molds';
 import { saleUnit } from '@/lib/encarte';
 type Data = {
   products: Product[];
@@ -167,6 +169,7 @@ export default function Studio() {
     [linked, setLinked] = useState(''),
     // Cadastro rápido de cliente ("+ Novo cliente…"): o que fazer com o id criado.
     [askClient, setAskClient] = useState<((id: string) => void) | null>(null),
+    [registering, setRegistering] = useState<'encarte' | 'gondola' | null>(null),
     [onlyCurrent, setOnlyCurrent] = useState(false),
     [edition, setEdition] = useState<Edition | null>(null),
     [text, setText] = useState(''),
@@ -716,6 +719,8 @@ export default function Studio() {
     edition ? { ...m, style: { ...m.style, validityText: edition.mold.style.validityText } } : m;
   /** Sem modelo escolhido, a gôndola segue o dia (ou a campanha) do encarte. */
   function gondolaForDay(m: Mold) {
+    // Gôndola vinculada no cadastro do encarte vale primeiro.
+    if (m.gondolaId && gondolaMolds.some((g) => g.id === m.gondolaId)) return m.gondolaId;
     const name = ' ' + normalize(m.name) + ' ';
     const special = [
       ['outubro rosa', 'outubro-rosa'],
@@ -1245,6 +1250,93 @@ export default function Studio() {
           ? 'Molde removido (arquivado). Ele pode ser restaurado em Moldes → Mostrar arquivados.'
           : 'Molde passou para o cliente ' + clientName(id) + '.',
       );
+    });
+  }
+  /**
+   * Cadastro pelo site: lê a arte em branco, envia como fundo e cria o molde com os espaços
+   * achados. A gôndola enviada junto é criada antes e fica vinculada ao encarte.
+   */
+  async function registerArt(v: RegisterValues) {
+    const { artToCanvas, canvasPixels, detectGrid, detectGondola } = await import('@/lib/register');
+    const asFile = async (canvas: HTMLCanvasElement, base: string) =>
+      new File(
+        [await new Promise<Blob>((ok) => canvas.toBlob((b) => ok(b!), 'image/jpeg', 0.92))],
+        base + '.jpg',
+        { type: 'image/jpeg' },
+      );
+    const makeGondola = async (file: File, name: string) => {
+      const { canvas } = await artToCanvas(file, 2480);
+      const fit = detectGondola(canvasPixels(canvas, 794));
+      if (!fit)
+        throw Error(
+          'Não achei os 2 cartazes na arte da gôndola. Envie a folha A4 em branco (cabeçalho, espaço do produto e faixa da validade).',
+        );
+      const asset = await upload(await asFile(canvas, 'gondola'));
+      const g = fitGondola(name, fit);
+      const m = newMold(asset, name);
+      Object.assign(m, gondolaLayout(g));
+      m.day = GONDOLA_DAY;
+      m.client = v.client;
+      m.style = {
+        ...m.style,
+        font: 'Poppins',
+        size: 44,
+        text: '#000000',
+        priceStyle: 'caixa',
+        validitySize: 160,
+        priceBg: g.priceBg,
+        priceText: '#FFDE59',
+        validityColor: '#F6F6F6',
+      };
+      m.artboard = { preset: 'a4', width: 2480, height: 3508, mode: 'preencher' };
+      return save<Mold>('molds', m);
+    };
+    await run(async () => {
+      let saved: Mold;
+      if (v.kind === 'gondola') {
+        saved = await makeGondola(v.file, v.name);
+        setStatus('Gôndola cadastrada: ' + saved.name + '. Confira os espaços e salve.');
+      } else {
+        let gondolaId = v.gondolaId || undefined;
+        if (v.gondolaFile) {
+          const g = await makeGondola(v.gondolaFile, 'Gôndola ' + v.name);
+          setData((d) => (d ? { ...d, molds: [g, ...d.molds] } : d));
+          gondolaId = g.id;
+        }
+        const { canvas, fromPdf } = await artToCanvas(v.file, 1250);
+        const found = detectGrid(canvasPixels(canvas));
+        const asset = await upload(fromPdf ? await asFile(canvas, 'encarte') : v.file);
+        const m = newMold(asset, v.name);
+        m.day = v.day;
+        m.client = v.client;
+        m.gondolaId = gondolaId;
+        if (found) {
+          m.slots = found.slots.map((x) => ({ id: uid(), ...x }));
+          m.validity = found.validity;
+        }
+        m.style = {
+          ...m.style,
+          font: 'Poppins',
+          size: Math.max(10, Math.round(asset.width * 0.0103 * 10) / 10),
+          text: '#000000',
+          priceBg: found?.priceBg ?? m.style.priceBg,
+          priceText: '#FFDE59',
+          validityColor: '#FFFFFF',
+        };
+        saved = await save<Mold>('molds', m);
+        setStatus(
+          found
+            ? `Encarte cadastrado: ${found.rows} × ${found.columns} = ${found.slots.length} espaços. Confira e salve.`
+            : 'Não achei as linhas da grade: criei 24 espaços padrão. Ajuste no Configurar molde.',
+        );
+      }
+      setData((d) =>
+        d ? { ...d, molds: [saved, ...d.molds.filter((x) => x.id !== saved.id)] } : d,
+      );
+      setClient(v.client);
+      setRegistering(null);
+      // Abre o Configurar molde para conferir os espaços achados.
+      setEditingMold({ mold: saved, edition: false });
     });
   }
   async function saveMold(m: Mold) {
@@ -3065,6 +3157,16 @@ export default function Studio() {
                         }}
                       />
                     </label>
+                    <Button disabled={busy} onClick={() => setRegistering('encarte')}>
+                      Cadastrar encarte
+                    </Button>
+                    <Button
+                      variant="outline"
+                      disabled={busy}
+                      onClick={() => setRegistering('gondola')}
+                    >
+                      Cadastrar gôndola
+                    </Button>
                     <div className="molds-client">
                       <Choice
                         label="Cliente"
@@ -3390,6 +3492,18 @@ export default function Studio() {
             </Button>
           </DialogContent>
         </Dialog>
+      )}
+      {registering && (
+        <RegisterDialog
+          kind={registering}
+          clients={clients}
+          client={client}
+          molds={data?.molds || []}
+          busy={busy}
+          onNewClient={newClientThen}
+          onSubmit={(v) => void registerArt(v)}
+          onClose={() => setRegistering(null)}
+        />
       )}
       {askClient && (
         <ClientDialog
