@@ -689,6 +689,17 @@ export default function Studio() {
   const salgadosMold = gondolaMolds.find(
     (m) => m.id === seedId('seed-gondola-festival-de-salgados'),
   );
+  // O Festival de Salgados só vale em encarte que tem o festival: gôndola da Quarta Feirinha
+  // ou algum molde (do encarte ou de uma página) com "salgado" no nome. Fora disso, calabresa,
+  // bacon e defumados ficam na gôndola do próprio encarte.
+  const withSalgados = Boolean(
+    salgadosMold &&
+      edition &&
+      (gondolaMold?.id === seedId('seed-gondola-quarta-feirinha') ||
+        [edition.mold, ...(edition.pageMolds ?? [])].some(
+          (m) => m && normalize(m.name).includes('salgad'),
+        )),
+  );
   /** Modelo de cada cartaz: o escolhido na oferta, o Festival de Salgados para os salgados, ou o do encarte. */
   function gondolaModelFor(o: Offer): Mold | undefined {
     if (!gondolaMold || !edition) return gondolaMold;
@@ -697,7 +708,8 @@ export default function Studio() {
         ? gondolaMold
         : edition.gondola?.molds?.[id] || gondolaMolds.find((m) => m.id === id);
     if (o.gondolaMoldId) return own(o.gondolaMoldId) || gondolaMold;
-    if (salgadosMold && isSalgado(o.description)) return own(salgadosMold.id) || gondolaMold;
+    if (withSalgados && salgadosMold && isSalgado(o.description))
+      return own(salgadosMold.id) || gondolaMold;
     return gondolaMold;
   }
   const withValidityText = (m: Mold): Mold =>
@@ -1083,7 +1095,12 @@ export default function Studio() {
           .replace(/[\u0300-\u036f]/g, '')
           .toLowerCase()
           .replace(/[^a-z0-9]+/g, '-');
-        if (data[kind].some((x) => x.id === 'seed-' + slug)) continue;
+        // Já instalado (para moldes: já instalado para o cliente escolhido).
+        const seed =
+          kind === 'molds' && client !== DEFAULT_CLIENT
+            ? 'seed-' + slug + '--' + client
+            : 'seed-' + slug;
+        if (data[kind].some((x) => x.id === seed)) continue;
         setStatus('Importando ' + (count + 1) + ' de ' + selected.length + ': ' + file.name);
         const asset = await upload(file);
         if (kind === 'products') {
@@ -1680,7 +1697,7 @@ export default function Studio() {
                         {
                           value: '',
                           label:
-                            salgadosMold && isSalgado(edition.offers[adjusting]?.description ?? '')
+                            withSalgados && isSalgado(edition.offers[adjusting]?.description ?? '')
                               ? 'Automático (Festival de Salgados)'
                               : 'Automático (' + (gondolaMold?.name ?? '') + ')',
                         },

@@ -894,6 +894,10 @@ export const JPG_QUALITY = { compressao: 0.8, alta: 0.95, maxima: 1 } as const;
 /** Limite seguro de canvas nos navegadores (iPhone incluso). */
 export const CANVAS_MAX_SIDE = 16384;
 export const CANVAS_MAX_AREA = 60_000_000;
+/** Celular: canvas acima de ~16 milhões de pixels falha (iPhone) e a memória é curta. */
+const MOBILE =
+  typeof navigator !== 'undefined' && /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
+const MOBILE_MAX_AREA = 16_000_000;
 const MM_PER_INCH = 25.4;
 /**
  * Resolução e página de cada exportação. A arte é desenhada direto nessa resolução
@@ -927,7 +931,8 @@ export function exportPlan(m: Pick<Mold, 'background' | 'artboard'>, opts: Expor
       page = { w, h, x: 0, y: 0, iw: w, ih: h };
       ratio = 1;
     }
-    if (opts.pdf === 'digital' && !original) {
+    // No celular o PDF vai em JPG: o PNG de cada folha A4 estoura a memória do aparelho.
+    if (MOBILE || (opts.pdf === 'digital' && !original)) {
       mime = 'image/jpeg';
       quality = 0.85;
     }
@@ -942,7 +947,7 @@ export function exportPlan(m: Pick<Mold, 'background' | 'artboard'>, opts: Expor
   const limit = Math.min(
     CANVAS_MAX_SIDE / f.W,
     CANVAS_MAX_SIDE / f.H,
-    Math.sqrt(CANVAS_MAX_AREA / (f.W * f.H)),
+    Math.sqrt((MOBILE ? MOBILE_MAX_AREA : CANVAS_MAX_AREA) / (f.W * f.H)),
   );
   const capped = ratio > limit;
   if (capped) ratio = limit;
