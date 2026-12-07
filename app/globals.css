@@ -1489,13 +1489,23 @@ summary {
     flex: 1;
     min-width: 0;
   }
+  /* Celular: ícone em cima e o nome inteiro embaixo (antes cortava "Meu…", "Bibli…"). */
   .app-sidebar [data-slot='sidebar-menu-button'] {
-    height: 39px;
+    height: auto;
+    min-height: 50px;
+    flex-direction: column;
     justify-content: center;
-    gap: 6px;
-    padding: 0 6px;
-    font-size: 0.8rem;
-    white-space: nowrap;
+    gap: 3px;
+    padding: 5px 2px;
+    font-size: 0.7rem;
+    line-height: 1.1;
+    text-align: center;
+    white-space: normal;
+  }
+  .app-sidebar [data-slot='sidebar-menu-button'] > span {
+    overflow: visible;
+    text-overflow: clip;
+    white-space: normal;
   }
   .theme-switch.labeled {
     grid-template-columns: 1fr;

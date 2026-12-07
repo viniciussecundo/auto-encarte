@@ -26,6 +26,8 @@ export type ExportDownload = {
   url?: string;
 };
 const cache = new Map<string, Promise<HTMLImageElement>>();
+/** Maior canvas que o celular aceita com folga (o iPhone recusa acima de ~16,7 Mpx). */
+export const MAX_CANVAS_PX = 16_000_000;
 /**
  * Cor predominante da borda do fundo, para as faixas do modo Ajustar. Usa a cor mais frequente
  * (e não a média), para logotipos e selos encostados na borda não mudarem o tom.
@@ -187,7 +189,9 @@ export async function compose(
   // Arquivo final: camadas em 1×. Na tela o Konva multiplica pela densidade do aparelho
   // (3× no iPhone) e uma folha A4 passava do limite de canvas do celular — o PDF não saía.
   const screenRatio = K.pixelRatio;
-  if (print) K.pixelRatio = 1;
+  // Prévia: a camada nasce no tamanho da folha e só depois encolhe para a tela; sem limite,
+  // uma A4 × densidade do celular passa de 16 Mpx (o iPhone deixa a prévia em branco).
+  K.pixelRatio = print ? 1 : Math.min(screenRatio, Math.sqrt(MAX_CANVAS_PX / (f.W * f.H)));
   let stage: InstanceType<typeof K.Stage>, layer: InstanceType<typeof K.Layer>;
   try {
     stage = new K.Stage({ container, width: f.W, height: f.H });
