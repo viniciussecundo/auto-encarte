@@ -27,6 +27,8 @@ export type Mold = {
   day: string;
   /** Cliente dono do molde (id); sem valor, é do cliente padrão. */
   client?: string;
+  /** Gôndola vinculada a este encarte (id do molde de gôndola); sem valor, escolhe pelo nome/dia. */
+  gondolaId?: string;
   background: Asset;
   slots: Slot[];
   validity: Box;

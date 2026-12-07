@@ -5,7 +5,7 @@ import type { Box, Mold } from './encarte';
 const PW = 794,
   PH = 1123;
 type Rect = [x: number, y: number, w: number, h: number];
-type Gondola = {
+export type Gondola = {
   name: string;
   /** Cartaz de cima, em px da página: começo e fim do espaço do produto. */
   top: number;
@@ -250,5 +250,35 @@ export function gondolaLayout(g: Gondola): Pick<Mold, 'slots' | 'validity' | 'ex
     })),
     validity: val(0),
     extraValidity: [val(g.validityStep ?? g.step)],
+  };
+}
+
+/**
+ * Gôndola cadastrada pelo usuário: medidas lidas da arte em branco (lib/register.ts). Foto,
+ * nome e selo seguem as proporções dos modelos da Canva (cartaz de 125 a 498 px).
+ */
+export function fitGondola(
+  name: string,
+  f: { top: number; bottom: number; step: number; band: number; priceBg: string },
+): Gondola {
+  const h = f.bottom - f.top,
+    s = h / 373;
+  const y = (v: number) => f.top + (v - 125) * s;
+  return {
+    name,
+    top: f.top,
+    bottom: f.bottom,
+    step: f.step,
+    image: [10, f.top + 10, 425, h - 20],
+    description: [442, y(200), 300, 92 * s],
+    price: [428, y(291), 353, 194 * s],
+    // A faixa do 2º cartaz também precisa caber na folha.
+    validity: [
+      189,
+      Math.min(f.bottom + Math.max(0, (f.band - 30) / 2), 1123 - f.step - 30),
+      428,
+      Math.min(30, f.band),
+    ],
+    priceBg: f.priceBg,
   };
 }

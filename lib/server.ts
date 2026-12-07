@@ -83,6 +83,7 @@ const mold = z.object({
   name: z.string().min(1).max(150),
   day: z.string().max(40),
   client: z.string().max(80).optional(),
+  gondolaId: z.string().max(150).optional(),
   background: asset,
   slots: z.array(slot).min(1).max(100),
   validity: box,
