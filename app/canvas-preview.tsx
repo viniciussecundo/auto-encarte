@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
-import { compose, absolute } from '@/lib/render';
+import { compose, absolute, MAX_CANVAS_PX } from '@/lib/render';
 import {
   fullAdjust,
   PART_KEYS,
@@ -262,6 +262,12 @@ export default function CanvasPreview({
           stage.width(width);
           stage.height(f.H * ratio);
           stage.scale({ x: ratio, y: ratio });
+          // Nitidez da tela (densidade do aparelho) sem passar do limite de canvas do celular.
+          const px = Math.min(
+            window.devicePixelRatio || 1,
+            Math.sqrt(MAX_CANVAS_PX / (width * f.H * ratio)),
+          );
+          for (const l of stage.getLayers()) l.getCanvas().setPixelRatio(px);
           stage.draw();
         };
         // Redimensiona no próximo quadro: mudar a altura do canvas pode alterar a largura do
