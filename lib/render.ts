@@ -180,16 +180,27 @@ export async function compose(
   const f = artFrame(m, artboard);
   const W = f.W0,
     H = f.H0;
-  const stage = new K.Stage({ container, width: f.W, height: f.H });
   const original = f.s === 1 && !f.ox && !f.oy && f.W === W && f.H === H;
-  if (!original) {
-    const base = new K.Layer({ listening: false });
-    const band = (artboard ?? m.artboard)?.band ?? edgeColor(await loadImage(m.background.id));
-    base.add(new K.Rect({ width: f.W, height: f.H, fill: band }));
-    stage.add(base);
+  const band = original
+    ? null
+    : ((artboard ?? m.artboard)?.band ?? edgeColor(await loadImage(m.background.id)));
+  // Arquivo final: camadas em 1×. Na tela o Konva multiplica pela densidade do aparelho
+  // (3× no iPhone) e uma folha A4 passava do limite de canvas do celular — o PDF não saía.
+  const screenRatio = K.pixelRatio;
+  if (print) K.pixelRatio = 1;
+  let stage: InstanceType<typeof K.Stage>, layer: InstanceType<typeof K.Layer>;
+  try {
+    stage = new K.Stage({ container, width: f.W, height: f.H });
+    if (band) {
+      const base = new K.Layer({ listening: false });
+      base.add(new K.Rect({ width: f.W, height: f.H, fill: band }));
+      stage.add(base);
+    }
+    layer = new K.Layer({ x: f.ox, y: f.oy, scaleX: f.s, scaleY: f.s });
+    stage.add(layer);
+  } finally {
+    K.pixelRatio = screenRatio;
   }
-  const layer = new K.Layer({ x: f.ox, y: f.oy, scaleX: f.s, scaleY: f.s });
-  stage.add(layer);
   const warnings: string[] = [];
   /** Caixas finais de cada produto (foto, nome, selo), para editar direto na prévia. */
   const boxes: {
