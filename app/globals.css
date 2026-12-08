@@ -2592,3 +2592,5 @@ h2 {
 .molds-client .field {
   margin: 0;
 }
+.slot-count { display: flex; gap: 8px; align-items: end; flex-wrap: wrap; margin-top: 8px; }
+.slot-count .field { width: 90px; }

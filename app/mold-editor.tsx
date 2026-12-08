@@ -69,6 +69,46 @@ export default function MoldEditor({
     [error, setError] = useState(''),
     [zoom, setZoom] = useState(100),
     [reading, setReading] = useState(false);
+  function applyGrid(box: Box) {
+    if (
+      !Number.isInteger(rows) ||
+      !Number.isInteger(cols) ||
+      rows < 1 ||
+      cols < 1 ||
+      rows * cols > 100
+    ) {
+      setError('Use de 1 a 100 espaços.');
+      return;
+    }
+    setError('');
+    const slots = grid(rows, cols, box);
+    const inner = m.slots[0];
+    setM({
+      ...m,
+      slots: inner
+        ? slots.map((s) => ({
+            ...s,
+            image: inner.image,
+            description: inner.description,
+            price: inner.price,
+          }))
+        : slots,
+    });
+    setSelected([slots[0].id]);
+    setSelection({ index: 0, part: 'slot' });
+  }
+  /** Área ocupada hoje pelos espaços: a nova grade fica no mesmo lugar. */
+  const slotsArea = (): Box => {
+    if (!m.slots.length) return area;
+    const x = Math.min(...m.slots.map((s) => s.x)),
+      y = Math.min(...m.slots.map((s) => s.y));
+    return {
+      x,
+      y,
+      w: Math.max(...m.slots.map((s) => s.x + s.w)) - x,
+      h: Math.max(...m.slots.map((s) => s.y + s.h)) - y,
+    };
+  };
   /** Relê a grade na arte de fundo (linhas cinza no branco), mantendo o desenho interno dos espaços. */
   async function readGrid() {
     setError('');
@@ -451,24 +491,7 @@ export default function MoldEditor({
               </label>
             </div>
             {boxInputs(area, setArea)}
-            <Button
-              variant="outline"
-              onClick={() => {
-                if (
-                  !Number.isInteger(rows) ||
-                  !Number.isInteger(cols) ||
-                  rows < 1 ||
-                  cols < 1 ||
-                  rows * cols > 100
-                ) {
-                  setError('Use de 1 a 100 espaços.');
-                  return;
-                }
-                setM({ ...m, slots: grid(rows, cols, area) });
-                setSelected([]);
-                setSelection({ index: 0, part: 'slot' });
-              }}
-            >
+            <Button variant="outline" onClick={() => applyGrid(area)}>
               Aplicar grade
             </Button>
           </details>
@@ -501,6 +524,32 @@ export default function MoldEditor({
               <p className="small">
                 Acha os espaços pelas linhas cinza do fundo branco e substitui os atuais.
               </p>
+              <div className="slot-count">
+                <label className="field">
+                  Linhas
+                  <Input
+                    type="number"
+                    value={rows}
+                    min={1}
+                    max={20}
+                    onChange={(e) => setRows(Number(e.target.value))}
+                  />
+                </label>
+                <label className="field">
+                  Colunas
+                  <Input
+                    type="number"
+                    value={cols}
+                    min={1}
+                    max={10}
+                    onChange={(e) => setCols(Number(e.target.value))}
+                  />
+                </label>
+                <Button variant="outline" onClick={() => applyGrid(slotsArea())}>
+                  Aplicar {Number.isInteger(rows * cols) ? rows * cols : ''} espaços
+                </Button>
+              </div>
+              <p className="small">Monta a grade igual na mesma área dos espaços atuais.</p>
               <p className="small">
                 Marque os espaços que deseja configurar juntos. O espaço ativo serve de referência.
               </p>
