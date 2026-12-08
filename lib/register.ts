@@ -89,10 +89,10 @@ export function detectGrid(px: Pixels) {
     for (let x = left; x <= right; x += 2) if (isGray(data, (y * W + x) * 4)) n++;
     return n / Math.ceil((right - left + 1) / 2);
   };
-  const grayCol = (x: number) => {
+  const grayCol = (x: number, y0 = top, y1 = bottom) => {
     let n = 0;
-    for (let y = top; y <= bottom; y += 2) if (isGray(data, (y * W + x) * 4)) n++;
-    return n / Math.ceil((bottom - top + 1) / 2);
+    for (let y = y0; y <= y1; y += 2) if (isGray(data, (y * W + x) * 4)) n++;
+    return n / Math.ceil((y1 - y0 + 1) / 2);
   };
   const mid = (r: [number, number]) => (r[0] + r[1]) / 2;
   const cut = (lines: number[], a: number, b: number, min: number) => {
@@ -109,18 +109,26 @@ export function detectGrid(px: Pixels) {
     bottom,
     H * 0.04,
   );
-  const xs = cut(
-    runs(right - left + 1, (i) => grayCol(left + i) > 0.5).map((r) => left + mid(r)),
-    left,
-    right,
-    W * 0.06,
-  );
-  const rows = ys.length - 1,
-    columns = xs.length - 1;
-  if (rows < 1 || columns < 1 || rows * columns > 60) return null;
+  // Colunas lidas em cada linha: cada faixa pode ter a sua divisão (ex.: faixa de 2 no meio).
+  const rowCols = (y0: number, y1: number) => {
+    const pad = Math.round((y1 - y0) * 0.08);
+    const a = Math.round(y0 + pad),
+      b = Math.round(y1 - pad);
+    return cut(
+      runs(right - left + 1, (i) => grayCol(left + i, a, b) > 0.35).map((r) => left + mid(r)),
+      left,
+      right,
+      W * 0.06,
+    );
+  };
+  const rows = ys.length - 1;
+  const xsOf = Array.from({ length: rows }, (_, r) => rowCols(ys[r], ys[r + 1]));
+  const columns = Math.max(...xsOf.map((x) => x.length - 1));
+  const total = xsOf.reduce((n, x) => n + x.length - 1, 0);
+  if (rows < 1 || columns < 1 || total > 60) return null;
   const slots: Omit<Slot, 'id'>[] = [];
   for (let r = 0; r < rows; r++)
-    for (let c = 0; c < columns; c++)
+    for (let c = 0, xs = xsOf[r]; c < xs.length - 1; c++)
       slots.push({
         x: xs[c] / W,
         y: ys[r] / H,

@@ -1326,7 +1326,7 @@ export default function Studio() {
         saved = await save<Mold>('molds', m);
         setStatus(
           found
-            ? `Encarte cadastrado: ${found.rows} × ${found.columns} = ${found.slots.length} espaços. Confira e salve.`
+            ? `Encarte cadastrado: ${found.slots.length} espaços em ${found.rows} linhas. Confira e salve.`
             : 'Não achei as linhas da grade: criei 24 espaços padrão. Ajuste no Configurar molde.',
         );
       }
