@@ -67,7 +67,40 @@ export default function MoldEditor({
     [area, setArea] = useState<Box>({ x: 0.015, y: 0.09, w: 0.97, h: 0.89 }),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(''),
-    [zoom, setZoom] = useState(100);
+    [zoom, setZoom] = useState(100),
+    [reading, setReading] = useState(false);
+  /** Relê a grade na arte de fundo (linhas cinza no branco), mantendo o desenho interno dos espaços. */
+  async function readGrid() {
+    setError('');
+    setReading(true);
+    try {
+      const { artToCanvas, canvasPixels, detectGrid } = await import('@/lib/register');
+      const res = await fetch('/api/assets/' + encodeURIComponent(m.background.id));
+      if (!res.ok) throw Error('Não foi possível abrir a arte de fundo.');
+      const blob = await res.blob();
+      const { canvas } = await artToCanvas(new File([blob], 'fundo', { type: blob.type }), 1250);
+      const found = detectGrid(canvasPixels(canvas));
+      if (!found)
+        throw Error(
+          'Não achei a grade: a arte precisa de um fundo branco dividido por linhas cinza. Use "Gerar ou substituir grade".',
+        );
+      const inner = m.slots[0];
+      const slots = found.slots.map((s) => ({
+        ...s,
+        ...(inner && { image: inner.image, description: inner.description, price: inner.price }),
+        id: uid(),
+      }));
+      setM({ ...m, slots });
+      setRows(found.rows);
+      setCols(found.columns);
+      setSelected([slots[0].id]);
+      setSelection({ index: 0, part: 'slot' });
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setReading(false);
+    }
+  }
   const [selected, setSelected] = useState<string[]>([initial.slots[0]?.id].filter(Boolean));
   // Lista estável entre renderizações: a prévia só é refeita quando a seleção muda de fato.
   const activeIds = useMemo(() => {
@@ -462,6 +495,12 @@ export default function MoldEditor({
           {tab === 'slots' && (
             <>
               <h2>Espaços de preenchimento</h2>
+              <Button variant="outline" disabled={reading} onClick={() => void readGrid()}>
+                {reading ? 'Lendo a arte…' : 'Ler grade da arte'}
+              </Button>
+              <p className="small">
+                Acha os espaços pelas linhas cinza do fundo branco e substitui os atuais.
+              </p>
               <p className="small">
                 Marque os espaços que deseja configurar juntos. O espaço ativo serve de referência.
               </p>
