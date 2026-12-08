@@ -49,3 +49,21 @@ test('gôndola: acha os 2 cartazes e a faixa de validade', () => {
   assert.ok(Math.abs(r.step - 560) <= 2);
   assert.ok(Math.abs(r.band - 38) <= 3);
 });
+
+test('encarte: cada linha tem a sua divisão de colunas', () => {
+  const px = image(400, 600, (rect) => {
+    rect(0, 0, 400, 80, [20, 90, 30]);
+    rect(0, 300, 400, 303, [180, 180, 180]);
+    rect(0, 450, 400, 453, [180, 180, 180]);
+    rect(132, 80, 135, 300, [180, 180, 180]); // 3 colunas em cima
+    rect(265, 80, 268, 300, [180, 180, 180]);
+    rect(199, 303, 202, 450, [180, 180, 180]); // 2 no meio
+    rect(99, 453, 102, 600, [180, 180, 180]); // 4 embaixo
+    rect(199, 453, 202, 600, [180, 180, 180]);
+    rect(299, 453, 302, 600, [180, 180, 180]);
+  });
+  const r = detectGrid(px);
+  assert.ok(r);
+  assert.equal(r.rows, 3);
+  assert.equal(r.slots.length, 9);
+});
