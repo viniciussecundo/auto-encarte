@@ -21,6 +21,7 @@ import {
   type Product,
   type SlotColors,
   ARTBOARD_MAX,
+  FONTS,
   ARTBOARD_PRESETS,
   type Artboard,
   type ArtboardPreset,
@@ -813,15 +814,83 @@ export default function MoldEditor({
           {tab === 'style' && (
             <>
               <h2>Estilo de todo o molde</h2>
+              <h3>Nome do produto</h3>
               <Choice
-                label="Fonte"
+                label="Fonte do nome e da validade"
                 value={m.style.font}
                 onChange={(font) => setM({ ...m, style: { ...m.style, font } })}
-                options={['Poppins', 'Arial', 'Verdana', 'Georgia'].map((x) => ({
-                  value: x,
-                  label: x,
-                }))}
+                options={FONTS.map((x) => ({ value: x, label: x }))}
               />
+              <div className="two-fields">
+                <Choice
+                  label="Peso"
+                  value={m.style.nameWeight ?? 'bold'}
+                  onChange={(v) =>
+                    setM({
+                      ...m,
+                      style: { ...m.style, nameWeight: v === 'normal' ? 'normal' : 'bold' },
+                    })
+                  }
+                  options={[
+                    { value: 'bold', label: 'Negrito' },
+                    { value: 'normal', label: 'Normal' },
+                  ]}
+                />
+                <Choice
+                  label="Letras"
+                  value={m.style.nameCase ?? 'upper'}
+                  onChange={(v) =>
+                    setM({
+                      ...m,
+                      style: { ...m.style, nameCase: v === 'original' ? 'original' : 'upper' },
+                    })
+                  }
+                  options={[
+                    { value: 'upper', label: 'MAIÚSCULAS' },
+                    { value: 'original', label: 'Como digitado' },
+                  ]}
+                />
+              </div>
+              <Choice
+                label="Alinhamento do nome"
+                value={m.style.nameAlign ?? 'left'}
+                onChange={(v) =>
+                  setM({
+                    ...m,
+                    style: { ...m.style, nameAlign: v as 'left' | 'center' | 'right' },
+                  })
+                }
+                options={[
+                  { value: 'left', label: 'Esquerda' },
+                  { value: 'center', label: 'Centro' },
+                  { value: 'right', label: 'Direita' },
+                ]}
+              />
+              <h3>Selo de preço</h3>
+              <Choice
+                label="Fonte do preço"
+                value={m.style.priceFont ?? ''}
+                onChange={(v) => setM({ ...m, style: { ...m.style, priceFont: v || undefined } })}
+                options={[
+                  { value: '', label: 'Igual ao nome' },
+                  ...FONTS.map((x) => ({ value: x, label: x })),
+                ]}
+              />
+              <label className="field">
+                <span>
+                  Arredondamento do selo: {m.style.priceRadius ?? 'padrão'}
+                  {m.style.priceRadius !== undefined ? '%' : ''}
+                </span>
+                <Input
+                  type="range"
+                  min={0}
+                  max={50}
+                  value={m.style.priceRadius ?? 36}
+                  onChange={(e) =>
+                    setM({ ...m, style: { ...m.style, priceRadius: Number(e.target.value) } })
+                  }
+                />
+              </label>
               <TextField
                 label="Tamanho da descrição (base de 1.000 px)"
                 value={String(m.style.size)}

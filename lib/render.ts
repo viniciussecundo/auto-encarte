@@ -88,9 +88,22 @@ export function loadImage(id: string) {
 /** Fontes servidas pelo próprio site (public/fonts), carregadas antes de desenhar no canvas. */
 const FONT_FILES: Record<string, string> = {
   Poppins: '/fonts/poppins-latin-700-normal.woff2',
+  Montserrat: '/fonts/montserrat-latin-700-normal.woff2',
+  Anton: '/fonts/anton-latin-400-normal.woff2',
+  'Bebas Neue': '/fonts/bebas-neue-latin-400-normal.woff2',
+  Oswald: '/fonts/oswald-latin-700-normal.woff2',
+  'Roboto Condensed': '/fonts/roboto-condensed-latin-700-normal.woff2',
+  'Barlow Condensed': '/fonts/barlow-condensed-latin-700-normal.woff2',
+  'Archivo Black': '/fonts/archivo-black-latin-400-normal.woff2',
+  'League Spartan': '/fonts/league-spartan-latin-700-normal.woff2',
 };
 /** Entrelinha medida nas artes da Canva para cada fonte. */
-const LINE_HEIGHT: Record<string, number> = { Poppins: 0.95 };
+const LINE_HEIGHT: Record<string, number> = {
+  Poppins: 0.95,
+  Anton: 1.1,
+  'Bebas Neue': 0.95,
+  Oswald: 1.1,
+};
 const fonts = new Map<string, Promise<void>>();
 function loadFont(name: string) {
   const file = FONT_FILES[name];
@@ -177,6 +190,7 @@ export async function compose(
 ) {
   const K = (await import('konva')).default;
   await loadFont(m.style.font);
+  if (m.style.priceFont) await loadFont(m.style.priceFont);
   // Tudo abaixo é medido no tamanho do fundo (W×H); a camada leva a arte para a área de
   // trabalho com uma escala única, então nada é esticado. No tamanho original é a identidade.
   const f = artFrame(m, artboard);
@@ -225,6 +239,8 @@ export async function compose(
       color: string,
       align = 'left',
       line = false,
+      font = m.style.font,
+      weight = 'bold',
     ) => {
       const t = new K.Text({
         x: b.x,
@@ -232,10 +248,10 @@ export async function compose(
         width: b.w,
         text,
         fontSize: size,
-        fontFamily: m.style.font,
-        fontStyle: 'bold',
+        fontFamily: font,
+        fontStyle: weight,
         fill: color,
-        lineHeight: LINE_HEIGHT[m.style.font] || 1.05,
+        lineHeight: LINE_HEIGHT[font] || 1.05,
         align,
         ...(line ? { wrap: 'none' } : {}),
       });
@@ -392,10 +408,14 @@ export async function compose(
         );
       if (!print || o.description.trim())
         fitText(
-          o.description.toUpperCase(),
+          m.style.nameCase === 'original' ? o.description : o.description.toUpperCase(),
           nameBox,
           ((m.style.size * W) / 1000) * size.name,
           colors.text,
+          m.style.nameAlign ?? 'left',
+          false,
+          m.style.font,
+          m.style.nameWeight ?? 'bold',
         );
       if (print && o.cents === null) continue;
       const p = scaleBox(absolute(s, s.price, W, H), size.price, area);
@@ -403,6 +423,7 @@ export async function compose(
       // 'compacto' é baixo e comprido (Fim de Semana); 'grande' é mais alto, com o número
       // quase do tamanho do selo. O tamanho pode ser ajustado no molde.
       const styleName = priceStyleOf(m.style);
+      const pf = m.style.priceFont ?? m.style.font;
       const big = styleName !== 'compacto';
       const anchor = absolute(s, s.price, W, H);
       if (styleName === 'caixa') {
@@ -445,7 +466,9 @@ export async function compose(
           width: p.w,
           height: p.h,
           fill: colors.priceBg,
-          cornerRadius: p.h * (big ? 0.34 : 0.38),
+          cornerRadius:
+            p.h *
+            (m.style.priceRadius !== undefined ? m.style.priceRadius / 100 : big ? 0.34 : 0.38),
         }),
       );
       const main = o.cents === null ? '?' : String(Math.floor(o.cents / 100)),
@@ -470,11 +493,11 @@ export async function compose(
           : { x: p.x + p.w * 0.035, y: p.y + p.h * 0.38, w: p.w * 0.16, h: p.h * 0.3 },
         p.h * (big ? 0.3 : 0.22),
       );
-      fitText(o.currency ?? 'R$', cur.at, cur.size, colors.priceText, 'left', true);
+      fitText(o.currency ?? 'R$', cur.at, cur.size, colors.priceText, 'left', true, pf);
       // Valor e centavos formam um bloco: o número começa logo após o "R$" e os centavos
       // vêm colados nele, como no selo da Canva.
       const measure = (text: string, size: number) =>
-        new K.Text({ text, fontSize: size, fontFamily: m.style.font, fontStyle: 'bold' }).width();
+        new K.Text({ text, fontSize: size, fontFamily: pf, fontStyle: 'bold' }).width();
       const start = p.x + p.w * (big ? 0.2 : 0.14),
         limit = p.x + p.w * 0.97;
       let mainSize = p.h * (big ? 1.12 : 0.95),
@@ -494,7 +517,7 @@ export async function compose(
         { x: start, y: p.y + p.h * 0.5 - mainSize * 0.5, w: mainWidth + 2, h: mainSize * 1.1 },
         mainSize,
       );
-      fitText(main, num.at, num.size, colors.priceText, 'left', true);
+      fitText(main, num.at, num.size, colors.priceText, 'left', true, pf);
       const cents = place(
         'dec',
         {
@@ -505,13 +528,13 @@ export async function compose(
         },
         centsSize,
       );
-      fitText(',' + dec, cents.at, cents.size, colors.priceText, 'left', true);
+      fitText(',' + dec, cents.at, cents.size, colors.priceText, 'left', true, pf);
       const unit = place(
         'unit',
         { x: centsX, y: p.y + p.h * 0.6, w: Math.min(centsWidth, limit - centsX), h: p.h * 0.32 },
         p.h * 0.26,
       );
-      fitText(o.unit, unit.at, unit.size, colors.priceText, 'center', true);
+      fitText(o.unit, unit.at, unit.size, colors.priceText, 'center', true, pf);
       box.parts = parts;
     }
     // Elementos que a área de trabalho corta (modo Preencher) são sinalizados, nunca escondidos.
