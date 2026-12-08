@@ -2,6 +2,7 @@ import { env } from 'cloudflare:workers';
 import { getChatGPTUser } from '@/app/chatgpt-auth';
 import { z } from 'zod';
 import { isSameOriginRequest } from './request-security';
+import { FONTS } from './encarte';
 const DEFAULT_AUTHORIZED = 'agencia.turbinetech@gmail.com';
 export function authorizedEmails(raw = env.AUTHORIZED_EMAILS || process.env.AUTHORIZED_EMAILS) {
   return new Set(
@@ -89,7 +90,7 @@ const mold = z.object({
   validity: box,
   extraValidity: z.array(box).max(20).optional(),
   style: z.object({
-    font: z.enum(['Arial', 'Verdana', 'Georgia', 'Poppins']),
+    font: z.enum(FONTS),
     size: z.number().min(8).max(80),
     text: color,
     priceBg: color,
@@ -100,6 +101,11 @@ const mold = z.object({
     nameBg: color.optional(),
     validitySize: z.number().min(50).max(400).optional(),
     validityText: z.string().max(200).optional(),
+    priceFont: z.enum(FONTS).optional(),
+    nameWeight: z.enum(['bold', 'normal']).optional(),
+    nameCase: z.enum(['upper', 'original']).optional(),
+    nameAlign: z.enum(['left', 'center', 'right']).optional(),
+    priceRadius: z.number().min(0).max(50).optional(),
   }),
   safeMargin: z.number().min(0).max(2000).optional(),
   artboard: z

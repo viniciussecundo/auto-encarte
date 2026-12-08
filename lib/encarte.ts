@@ -51,6 +51,15 @@ export type Mold = {
     validitySize?: number;
     /** Texto livre da validade; vazio usa "OFERTAS VÁLIDAS" + a data da edição. */
     validityText?: string;
+    /** Fonte só do selo de preço; sem valor usa a fonte do molde. */
+    priceFont?: string;
+    /** Nome do produto: negrito (padrão) ou normal. */
+    nameWeight?: 'bold' | 'normal';
+    /** Nome em MAIÚSCULAS (padrão) ou como foi digitado. */
+    nameCase?: 'upper' | 'original';
+    nameAlign?: 'left' | 'center' | 'right';
+    /** Arredondamento do selo em % da altura (0 = reto, 50 = pílula). */
+    priceRadius?: number;
   };
   /** Área de trabalho (tamanho da arte). Sem ela vale o tamanho original do fundo. */
   artboard?: Artboard;
@@ -1075,3 +1084,19 @@ export function lockRatio(b: Box, key: 'w' | 'h', value: number): Box {
   const r = b.w / b.h;
   return key === 'w' ? { ...b, w: value, h: value / r } : { ...b, h: value, w: value * r };
 }
+
+/** Fontes disponíveis no molde (arquivos em /public/fonts, licença OFL). */
+export const FONTS = [
+  'Poppins',
+  'Montserrat',
+  'Anton',
+  'Bebas Neue',
+  'Oswald',
+  'Roboto Condensed',
+  'Barlow Condensed',
+  'Archivo Black',
+  'League Spartan',
+  'Arial',
+  'Verdana',
+  'Georgia',
+] as const;
