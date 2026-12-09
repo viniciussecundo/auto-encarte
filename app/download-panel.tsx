@@ -125,7 +125,8 @@ export default function DownloadPanel({
   // O arquivo pronto só vale para as escolhas com que foi gerado.
   const key = JSON.stringify(opts);
   const [madeWith, setMadeWith] = useState<string | null>(null);
-  const fresh = result?.url && madeWith === key;
+  const KIT = JSON.stringify({ kit: true });
+  const fresh = result?.url && (madeWith === key || madeWith === KIT);
   const count = pageList ? pageList.length : pageCount;
   const sizeLabel = feed ? '1080 × 1350' : `${plan.width} × ${plan.height}`;
   const ratioChanged =
@@ -408,7 +409,7 @@ export default function DownloadPanel({
             </div>
           </div>
         ) : null}
-        {error && madeWith === key && !busy && !fresh ? (
+        {error && (madeWith === key || madeWith === KIT) && !busy && !fresh ? (
           <p className="notice" role="alert">
             {error === STALE_MESSAGE ? error : 'Não foi possível gerar o arquivo: ' + error}
             {error === STALE_MESSAGE && (
@@ -434,6 +435,19 @@ export default function DownloadPanel({
             </>
           )}
         </Button>
+        {!print && (
+          <Button
+            variant="outline"
+            className="dl-kit"
+            disabled={busy}
+            onClick={() => {
+              setMadeWith(KIT);
+              onExport({ format: 'png', kit: true });
+            }}
+          >
+            <Download size={16} /> Kit redes sociais: Feed + Story + Status (ZIP)
+          </Button>
+        )}
       </DialogContent>
     </Dialog>
   );

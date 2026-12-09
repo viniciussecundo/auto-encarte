@@ -79,6 +79,16 @@ const slot = box.extend({
     .object({ text: color.optional(), priceBg: color.optional(), priceText: color.optional() })
     .optional(),
 });
+const offerBadge = z.object({
+  name: z.string().max(80),
+  text: z.string().max(60).optional(),
+  shape: z.enum(['estrela', 'circulo', 'faixa']).optional(),
+  color: color.optional(),
+  textColor: color.optional(),
+  asset: asset.optional(),
+  corner: z.enum(['tl', 'tr']).optional(),
+  s: z.number().min(0.3).max(3).optional(),
+});
 const mold = z.object({
   id: z.string().min(1).max(150),
   name: z.string().min(1).max(150),
@@ -165,6 +175,12 @@ const offer = z.object({
   adjust: offerAdjust,
   gondolaPrice: offerAdjust,
   gondolaMoldId: z.string().max(150).optional(),
+  colors: z
+    .object({ text: color.optional(), priceBg: color.optional(), priceText: color.optional() })
+    .optional(),
+  highlight: z.object({ label: z.string().max(30), color: color.optional() }).optional(),
+  covered: z.boolean().optional(),
+  badge: offerBadge.optional(),
 });
 export const schemas = {
   products: z.object({
@@ -181,6 +197,44 @@ export const schemas = {
     version: z.number().int().min(0),
   }),
   molds: mold,
+  badges: offerBadge.extend({
+    id: z.string().min(1).max(150),
+    client: z.string().max(80).optional(),
+    version: z.number().int().min(0),
+    updatedAt: z.string().optional(),
+  }),
+  approvals: z.object({
+    // O id é o próprio código secreto do link.
+    id: z.string().regex(/^[a-f0-9]{32}$/),
+    editionId: z.string().max(150),
+    name: z.string().max(150),
+    validity: z.string().max(200),
+    client: z.string().max(80).optional(),
+    pages: z.array(asset).min(1).max(30),
+    offers: z
+      .array(
+        z.object({
+          n: z.number().int().min(1),
+          description: z.string().max(500),
+          price: z.string().max(40),
+        }),
+      )
+      .max(500),
+    status: z.enum(['pendente', 'aprovado', 'ajustes']),
+    comments: z
+      .array(
+        z.object({
+          at: z.string().max(40),
+          offer: z.number().int().min(1).max(500).optional(),
+          text: z.string().max(1000),
+          by: z.string().max(80).optional(),
+        }),
+      )
+      .max(300),
+    decidedAt: z.string().optional(),
+    version: z.number().int().min(0),
+    updatedAt: z.string().optional(),
+  }),
   clients: z.object({
     id: z.string().min(1).max(80),
     name: z.string().trim().min(1).max(80),

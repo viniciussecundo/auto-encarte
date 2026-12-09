@@ -88,7 +88,85 @@ export type Offer = {
   gondolaPrice?: Pick<OfferAdjust, (typeof PRICE_ADJUST)[number]>;
   /** Modelo de gôndola só desta oferta (ex.: Festival de Salgados); vazio segue o do encarte. */
   gondolaMoldId?: string;
+  /** Cores só desta oferta (texto e selo); vazio segue o espaço e o molde. */
+  colors?: SlotColors;
+  /** Destaque: ocupa também o espaço ao lado (mesma linha), selo maior e faixa com o texto. */
+  highlight?: { label: string; color?: string };
+  /** Espaço tomado pelo destaque da oferta anterior: não desenha nada. */
+  covered?: boolean;
+  /** Selo aplicado nesta oferta (escolhido à mão, nunca automático). */
+  badge?: OfferBadge;
 };
+/** Selo da oferta: um dos prontos (desenhado) ou uma imagem enviada. */
+export type OfferBadge = {
+  name: string;
+  text?: string;
+  shape?: BadgeShape;
+  color?: string;
+  textColor?: string;
+  asset?: Asset;
+  /** Canto da foto e tamanho (1 = padrão). */
+  corner?: 'tl' | 'tr';
+  s?: number;
+};
+export type BadgeShape = 'estrela' | 'circulo' | 'faixa';
+/** Selo guardado na biblioteca (os enviados pela agência). */
+export type Badge = OfferBadge & {
+  id: string;
+  client?: string;
+  version: number;
+  updatedAt?: string;
+};
+/** Selos prontos, desenhados pelo próprio site (texto editável). */
+export const BADGE_PRESETS: OfferBadge[] = [
+  {
+    name: 'Leve 3 pague 2',
+    text: 'LEVE 3\nPAGUE 2',
+    shape: 'estrela',
+    color: '#E30613',
+    textColor: '#FFFFFF',
+  },
+  { name: '-30%', text: '-30%', shape: 'circulo', color: '#E30613', textColor: '#FFFFFF' },
+  {
+    name: 'Preço de clube',
+    text: 'PREÇO DE\nCLUBE',
+    shape: 'faixa',
+    color: '#0B4EA2',
+    textColor: '#FFDE59',
+  },
+  {
+    name: 'Limite por cliente',
+    text: 'LIMITE 3 POR\nCLIENTE',
+    shape: 'faixa',
+    color: '#111111',
+    textColor: '#FFFFFF',
+  },
+  { name: 'Só hoje', text: 'SÓ\nHOJE', shape: 'circulo', color: '#FFDE59', textColor: '#E30613' },
+];
+export const HIGHLIGHT_LABELS = ['OFERTA', 'SÓ HOJE', 'IMPERDÍVEL', 'SUPER OFERTA'];
+/** O espaço seguinte está na mesma linha (à direita)? Só aí o destaque ocupa 2 espaços. */
+export function canSpan(m: Pick<Mold, 'slots'>, local: number) {
+  const a = m.slots[local],
+    b = m.slots[local + 1];
+  return Boolean(a && b && Math.abs(a.y - b.y) < 0.01 && Math.abs(b.x - (a.x + a.w)) < 0.02);
+}
+/**
+ * Liga ou desliga o destaque da oferta `i`. Ligado e com espaço ao lado, entra uma oferta
+ * "coberta" logo depois: a numeração e as páginas continuam batendo com os espaços.
+ */
+export function setHighlight(
+  offers: Offer[],
+  i: number,
+  highlight: Offer['highlight'],
+  span: boolean,
+): Offer[] {
+  const out = [...offers];
+  const hadCover = out[i + 1]?.covered;
+  out[i] = { ...out[i], highlight };
+  if (highlight && span && !hadCover) out.splice(i + 1, 0, { ...emptyOffer(), covered: true });
+  if ((!highlight || !span) && hadCover) out.splice(i + 1, 1);
+  return out;
+}
 /** Partes do ajuste que são do selo de preço. */
 export const PRICE_ADJUST = ['price', 'priceX', 'priceY', 'parts'] as const;
 function pickAdjust(a: OfferAdjust | undefined, price: boolean): OfferAdjust {
@@ -188,7 +266,7 @@ export const days = [
 ];
 /** Ofertas que viram cartaz de gôndola: as preenchidas, na ordem do encarte. */
 export function gondolaOffers(offers: Offer[]) {
-  return offers.filter((o) => !o.empty && (o.description.trim() || o.cents !== null));
+  return offers.filter((o) => !o.empty && !o.covered && (o.description.trim() || o.cents !== null));
 }
 /** Itens do Festival de Salgados (carnes salgadas e defumadas), que têm gôndola própria. */
 const SALGADOS = [
@@ -396,11 +474,11 @@ export function scaleBox(b: Box, factor: number, bounds: Box): Box {
 export function price(cents: number | null) {
   return cents === null ? '' : (cents / 100).toFixed(2).replace('.', ',');
 }
-export function slotColors(m: Mold, s: Slot) {
+export function slotColors(m: Mold, s: Slot, o?: Pick<Offer, 'colors'>) {
   return {
-    text: s.colors?.text || m.style.text,
-    priceBg: s.colors?.priceBg || m.style.priceBg,
-    priceText: s.colors?.priceText || m.style.priceText,
+    text: o?.colors?.text || s.colors?.text || m.style.text,
+    priceBg: o?.colors?.priceBg || s.colors?.priceBg || m.style.priceBg,
+    priceText: o?.colors?.priceText || s.colors?.priceText || m.style.priceText,
   };
 }
 /**
@@ -890,6 +968,8 @@ export type ExportOptions = {
   artboard?: Artboard;
   /** Multiplicador de tamanho (PNG/JPG), de 1 a 2. */
   scale?: number;
+  /** Kit de redes sociais: Feed, Story e Status do WhatsApp num ZIP. */
+  kit?: boolean;
   /** JPG: nível de compressão. */
   quality?: 'compressao' | 'alta' | 'maxima';
   /** PDF: leve para enviar ou 300 DPI para imprimir. */
@@ -1100,3 +1180,19 @@ export const FONTS = [
   'Verdana',
   'Georgia',
 ] as const;
+
+/** Link de aprovação enviado ao cliente: as páginas em imagem e as respostas dele. */
+export type Approval = {
+  id: string;
+  editionId: string;
+  name: string;
+  validity: string;
+  client?: string;
+  pages: Asset[];
+  offers: { n: number; description: string; price: string }[];
+  status: 'pendente' | 'aprovado' | 'ajustes';
+  comments: { at: string; offer?: number; text: string; by?: string }[];
+  decidedAt?: string;
+  version: number;
+  updatedAt?: string;
+};
