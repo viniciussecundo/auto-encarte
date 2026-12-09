@@ -36,6 +36,15 @@ import {
 } from '@/lib/encarte';
 const boxKeys = ['x', 'y', 'w', 'h'] as const;
 const labels = { x: 'Esquerda %', y: 'Topo %', w: 'Largura %', h: 'Altura %' };
+/** Linhas e colunas atuais: linhas pela altura; colunas = a linha com mais espaços. */
+function gridSize(slots: Box[]) {
+  const byRow = new Map<number, number>();
+  for (const s of slots) {
+    const k = Math.round(s.y * 1000);
+    byRow.set(k, (byRow.get(k) ?? 0) + 1);
+  }
+  return { rows: Math.max(1, byRow.size), cols: Math.max(1, ...byRow.values()) };
+}
 export default function MoldEditor({
   initial,
   products,
@@ -64,8 +73,8 @@ export default function MoldEditor({
     [cutNotes, setCutNotes] = useState<string[]>([]),
     [lock, setLock] = useState(false),
     [selection, setSelection] = useState<Selection>({ index: 0, part: 'slot' }),
-    [rows, setRows] = useState(new Set(initial.slots.map((s) => Math.round(s.y * 10000))).size),
-    [cols, setCols] = useState(new Set(initial.slots.map((s) => Math.round(s.x * 10000))).size),
+    [rows, setRows] = useState(gridSize(initial.slots).rows),
+    [cols, setCols] = useState(gridSize(initial.slots).cols),
     [area, setArea] = useState<Box>({ x: 0.015, y: 0.09, w: 0.97, h: 0.89 }),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(''),

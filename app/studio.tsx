@@ -2890,6 +2890,7 @@ export default function Studio() {
                                         pageCount={gondolaSheetList.length}
                                         currentPage={sheetAt}
                                         onlyCurrent={onlyCurrent}
+                                        print
                                         busy={busy}
                                         result={exportFile}
                                         onExport={exportGondolas}

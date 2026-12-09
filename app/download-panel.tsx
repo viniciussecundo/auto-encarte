@@ -44,6 +44,7 @@ export default function DownloadPanel({
   pageCount,
   currentPage,
   onlyCurrent,
+  print,
   busy,
   result,
   error,
@@ -55,6 +56,8 @@ export default function DownloadPanel({
   currentPage: number;
   /** Abre já em "Esta página" (ex.: botão Baixar da tela cheia). */
   onlyCurrent?: boolean;
+  /** Gôndolas: abre sempre em PDF (todas as folhas num arquivo só), sem herdar o PNG do encarte. */
+  print?: boolean;
   busy: boolean;
   result: ExportDownload | null;
   /** Erro da última tentativa (mostrado aqui; fora, a janela o esconderia). */
@@ -63,7 +66,9 @@ export default function DownloadPanel({
   onClose: () => void;
 }) {
   const start = remembered();
-  const [format, setFormat] = useState<ExportOptions['format']>(start?.format ?? 'pdf');
+  const [format, setFormat] = useState<ExportOptions['format']>(
+    print ? 'pdf' : (start?.format ?? 'pdf'),
+  );
   const [quality, setQuality] = useState<NonNullable<ExportOptions['quality']>>(
     start?.quality ?? 'alta',
   );
@@ -71,7 +76,8 @@ export default function DownloadPanel({
     start?.pdf ?? 'digital',
   );
   const [scale, setScale] = useState(start?.scale ?? 1);
-  const [separate, setSeparate] = useState(start?.separate ?? false);
+  // Páginas separadas vale só para este download: lembrada, fazia o "Tudo" sair picado.
+  const [separate, setSeparate] = useState(false);
   const [remember, setRemember] = useState(Boolean(start));
   // Tamanho da arte: começa no do molde e só vale para este download.
   const moldPreset: ArtboardPreset = mold.artboard?.preset ?? 'original';
@@ -128,14 +134,14 @@ export default function DownloadPanel({
       0.005;
 
   useEffect(() => {
-    if (!remember) return;
+    if (!remember || print) return;
     try {
       localStorage.setItem(
         memoryKey,
-        JSON.stringify({ format, quality, pdf: pdfMode, scale, separate } satisfies Remembered),
+        JSON.stringify({ format, quality, pdf: pdfMode, scale } satisfies Remembered),
       );
     } catch {}
-  }, [remember, format, quality, pdfMode, scale, separate]);
+  }, [remember, print, format, quality, pdfMode, scale]);
 
   return (
     <Dialog open onOpenChange={(v) => !v && !busy && onClose()}>
@@ -346,6 +352,13 @@ export default function DownloadPanel({
             />
             Baixar páginas como arquivos separados
           </label>
+        )}
+        {count > 1 && (
+          <p className="small dl-summary">
+            {opts.format === 'pdf' && !separate
+              ? `Sai em 1 arquivo PDF com ${count} páginas.`
+              : `Sai em 1 ZIP com ${count} arquivos separados${opts.format !== 'pdf' ? ' (imagem só tem 1 página por arquivo; escolha PDF para juntar tudo)' : ''}.`}
+          </p>
         )}
         <label className="dl-switch">
           <input
