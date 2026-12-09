@@ -1,4 +1,5 @@
 'use client';
+import { friendlyError } from '@/lib/stale';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { Button } from '@/components/ui/button';
@@ -219,7 +220,7 @@ export default function Studio() {
       setAuth(0);
       setError('');
     } catch (e) {
-      setError((e as Error).message);
+      setError(friendlyError(e));
       if (e instanceof RequestError) setAuth(e.status);
     } finally {
       setLoading(false);
@@ -249,7 +250,7 @@ export default function Studio() {
       })
       .catch((e) => {
         if (active) {
-          setError((e as Error).message);
+          setError(friendlyError(e));
           if (e instanceof RequestError) setAuth(e.status);
         }
       })
@@ -925,7 +926,7 @@ export default function Studio() {
     try {
       await action();
     } catch (e) {
-      setError((e as Error).message);
+      setError(friendlyError(e));
     } finally {
       setBusy(false);
     }

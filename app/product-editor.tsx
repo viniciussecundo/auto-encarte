@@ -1,4 +1,5 @@
 'use client';
+import { friendlyError } from '@/lib/stale';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
@@ -46,7 +47,7 @@ export default function ProductEditor({
       for (const f of Array.from(files).slice(0, 8 - p.assets.length)) all.push(await upload(f));
       setP({ ...p, assets: [...p.assets, ...all] });
     } catch (e) {
-      setError((e as Error).message);
+      setError(friendlyError(e));
     } finally {
       setBusy(false);
     }
@@ -66,7 +67,7 @@ export default function ProductEditor({
       if (next && onSavedNext) onSavedNext(saved);
       else onClose();
     } catch (e) {
-      setError((e as Error).message);
+      setError(friendlyError(e));
     } finally {
       setBusy(false);
     }

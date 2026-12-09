@@ -1,4 +1,5 @@
 'use client';
+import { friendlyError } from '@/lib/stale';
 import { useEffect, useState } from 'react';
 import {
   Archive,
@@ -107,7 +108,7 @@ export default function ProductLibrary({
       onChanged(saved, 'Produto restaurado.', product.id);
       setCursor(0);
     } catch (e) {
-      setError((e as Error).message);
+      setError(friendlyError(e));
     } finally {
       setActing('');
     }
@@ -128,7 +129,7 @@ export default function ProductLibrary({
       }
       setCursor(0);
     } catch (e) {
-      setError((e as Error).message);
+      setError(friendlyError(e));
     } finally {
       setActing('');
     }

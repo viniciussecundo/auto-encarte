@@ -1,4 +1,5 @@
 'use client';
+import { friendlyError } from '@/lib/stale';
 import { useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -137,7 +138,7 @@ export default function MoldEditor({
       setSelected([slots[0].id]);
       setSelection({ index: 0, part: 'slot' });
     } catch (e) {
-      setError((e as Error).message);
+      setError(friendlyError(e));
     } finally {
       setReading(false);
     }
@@ -403,7 +404,7 @@ export default function MoldEditor({
       );
       onClose();
     } catch (e) {
-      setError((e as Error).message);
+      setError(friendlyError(e));
     } finally {
       setBusy(false);
     }
@@ -420,7 +421,7 @@ export default function MoldEditor({
       await onSave(copy ? { ...m, id: uid(), version: 0, name: m.name + ' — cópia' } : m);
       onClose();
     } catch (e) {
-      setError((e as Error).message);
+      setError(friendlyError(e));
     } finally {
       setBusy(false);
     }
