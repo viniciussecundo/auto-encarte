@@ -1,4 +1,5 @@
 'use client';
+import { friendlyError } from '@/lib/stale';
 import { useEffect, useState } from 'react';
 import { Copy, FolderOpen, Search, Trash2, RotateCcw, MoreHorizontal, Repeat2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -124,7 +125,7 @@ export default function HistoryView({
             ? onUpdate
             : onOpen)(edition);
     } catch (e) {
-      setError((e as Error).message);
+      setError(friendlyError(e));
     } finally {
       setOpening('');
     }
@@ -137,7 +138,7 @@ export default function HistoryView({
       onChanged('Encarte restaurado.');
       setCursor(0);
     } catch (e) {
-      setError((e as Error).message);
+      setError(friendlyError(e));
     } finally {
       setActing('');
     }
@@ -158,7 +159,7 @@ export default function HistoryView({
       }
       setCursor(0);
     } catch (e) {
-      setError((e as Error).message);
+      setError(friendlyError(e));
     } finally {
       setActing('');
     }

@@ -1,4 +1,5 @@
 'use client';
+import { STALE_MESSAGE } from '@/lib/stale';
 import { useEffect, useState } from 'react';
 import { Download } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -396,7 +397,12 @@ export default function DownloadPanel({
         ) : null}
         {error && madeWith === key && !busy && !fresh ? (
           <p className="notice" role="alert">
-            Não foi possível gerar o arquivo: {error}
+            {error === STALE_MESSAGE ? error : 'Não foi possível gerar o arquivo: ' + error}
+            {error === STALE_MESSAGE && (
+              <Button variant="outline" onClick={() => location.reload()}>
+                Recarregar agora
+              </Button>
+            )}
           </p>
         ) : null}
         <Button
