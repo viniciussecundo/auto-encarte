@@ -26,6 +26,7 @@ export default function OfferAdjustPanel({
   onChange,
   onClose,
   photos,
+  style,
 }: {
   offer: Offer;
   number: number;
@@ -33,6 +34,8 @@ export default function OfferAdjustPanel({
   onClose: () => void;
   /** Ações de foto (enviar, colar, copiar) do produto em destaque. */
   photos?: ReactNode;
+  /** Edição do texto, preço, cores, destaque e selo (fica no topo). */
+  style?: ReactNode;
 }) {
   const size = fullAdjust(offer);
   // Tudo no padrão equivale a não ter ajuste: não guarda dado à toa.
@@ -48,56 +51,60 @@ export default function OfferAdjustPanel({
           Fechar
         </Button>
       </div>
-      {parts.map(([key, label]) => (
-        <label key={key} className="offer-adjust-row">
-          <span>{label}</span>
-          <Input
-            type="range"
-            min={ADJUST_MIN * 100}
-            max={ADJUST_MAX * 100}
-            step={5}
-            value={Math.round(size[key] * 100)}
-            onChange={(e) => set(key, Number(e.target.value) / 100)}
-          />
-          <output>{Math.round(size[key] * 100)}%</output>
-        </label>
-      ))}
-      {(
-        [
-          ['imageX', 'Foto ↔'],
-          ['imageY', 'Foto ↕'],
-        ] as const
-      ).map(([key, label]) => (
-        <label key={key} className="offer-adjust-row">
-          <span>{label}</span>
-          <Input
-            type="range"
-            min={-OFFSET_MAX * 100}
-            max={OFFSET_MAX * 100}
-            step={1}
-            value={Math.round(size[key] * 100)}
-            onChange={(e) => set(key, Number(e.target.value) / 100)}
-          />
-          <output>{Math.round(size[key] * 100)}</output>
-        </label>
-      ))}
-      <div className="offer-adjust-row">
-        <span>Cópias</span>
-        <div className="offer-adjust-copies" role="radiogroup" aria-label="Cópias da foto">
-          {Array.from({ length: COPIES_MAX }, (_, i) => i + 1).map((n) => (
-            <Button
-              key={n}
-              size="sm"
-              role="radio"
-              aria-checked={size.copies === n}
-              variant={size.copies === n ? 'secondary' : 'outline'}
-              onClick={() => set('copies', n)}
-            >
-              {n}×
-            </Button>
-          ))}
+      {style}
+      <details className="offer-adjust-sizes">
+        <summary>Tamanhos e posição</summary>
+        {parts.map(([key, label]) => (
+          <label key={key} className="offer-adjust-row">
+            <span>{label}</span>
+            <Input
+              type="range"
+              min={ADJUST_MIN * 100}
+              max={ADJUST_MAX * 100}
+              step={5}
+              value={Math.round(size[key] * 100)}
+              onChange={(e) => set(key, Number(e.target.value) / 100)}
+            />
+            <output>{Math.round(size[key] * 100)}%</output>
+          </label>
+        ))}
+        {(
+          [
+            ['imageX', 'Foto ↔'],
+            ['imageY', 'Foto ↕'],
+          ] as const
+        ).map(([key, label]) => (
+          <label key={key} className="offer-adjust-row">
+            <span>{label}</span>
+            <Input
+              type="range"
+              min={-OFFSET_MAX * 100}
+              max={OFFSET_MAX * 100}
+              step={1}
+              value={Math.round(size[key] * 100)}
+              onChange={(e) => set(key, Number(e.target.value) / 100)}
+            />
+            <output>{Math.round(size[key] * 100)}</output>
+          </label>
+        ))}
+        <div className="offer-adjust-row">
+          <span>Cópias</span>
+          <div className="offer-adjust-copies" role="radiogroup" aria-label="Cópias da foto">
+            {Array.from({ length: COPIES_MAX }, (_, i) => i + 1).map((n) => (
+              <Button
+                key={n}
+                size="sm"
+                role="radio"
+                aria-checked={size.copies === n}
+                variant={size.copies === n ? 'secondary' : 'outline'}
+                onClick={() => set('copies', n)}
+              >
+                {n}×
+              </Button>
+            ))}
+          </div>
         </div>
-      </div>
+      </details>
       <div className="offer-adjust-foot">
         <span className="small">Vale só para este produto neste encarte.</span>
         <Button

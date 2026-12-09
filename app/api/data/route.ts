@@ -10,6 +10,8 @@ export async function GET() {
       products: [],
       molds: [],
       clients: [],
+      badges: [],
+      approvals: [],
       editions: [],
       warnings: [],
       user: { email: user.email, name: user.displayName },

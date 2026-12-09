@@ -10,6 +10,8 @@ import {
   moldProblems,
   type Mold,
   type Offer,
+  type OfferBadge,
+  canSpan,
   type Box,
   type Slot,
   type Artboard,
@@ -178,6 +180,107 @@ export function absolute(slot: Slot, box: Box, W: number, H: number) {
     h: box.h * slot.h * H,
   };
 }
+/** Faixa do destaque ("OFERTA", "SÓ HOJE") no canto superior esquerdo do bloco. */
+type KonvaNS = typeof import('konva').default;
+type Layer = InstanceType<KonvaNS['Layer']>;
+function drawRibbon(
+  K: KonvaNS,
+  layer: Layer,
+  area: Box,
+  h: NonNullable<Offer['highlight']>,
+  font: string,
+) {
+  const size = Math.max(10, Math.min(area.h * 0.1, area.w * 0.06));
+  const text = new K.Text({
+    text: h.label,
+    fontSize: size,
+    fontFamily: font,
+    fontStyle: 'bold',
+    fill: '#FFFFFF',
+  });
+  const pad = size * 0.45;
+  const w = Math.min(area.w * 0.9, text.width() + pad * 2),
+    hh = size + pad * 1.2;
+  const x = area.x + area.w * 0.02,
+    y = area.y + area.h * 0.02;
+  layer.add(
+    new K.Rect({ x, y, width: w, height: hh, fill: h.color || '#E30613', cornerRadius: hh * 0.25 }),
+  );
+  text.setAttrs({ x, y: y + (hh - size) / 2, width: w, align: 'center' });
+  layer.add(text);
+}
+/** Selo da oferta sobre a foto: imagem enviada ou um dos prontos (estrela, círculo, faixa). */
+async function drawBadge(
+  K: KonvaNS,
+  layer: Layer,
+  b: OfferBadge,
+  photo: Box,
+  area: Box,
+  W: number,
+) {
+  const k = Math.min(3, Math.max(0.3, b.s ?? 1));
+  const d = Math.min(area.w, area.h) * 0.36 * k;
+  const left = b.corner === 'tl';
+  const x = left ? photo.x : photo.x + photo.w - d,
+    y = photo.y;
+  if (b.asset) {
+    const img = await loadImage(b.asset.id);
+    const r = Math.min(d / img.width, d / img.height);
+    layer.add(
+      new K.Image({
+        image: img,
+        x: x + (d - img.width * r) / 2,
+        y: y + (d - img.height * r) / 2,
+        width: img.width * r,
+        height: img.height * r,
+      }),
+    );
+    return;
+  }
+  const fill = b.color || '#E30613';
+  const shape = b.shape || 'circulo';
+  let box = { x, y, w: d, h: d };
+  if (shape === 'estrela')
+    layer.add(
+      new K.Star({
+        x: x + d / 2,
+        y: y + d / 2,
+        numPoints: 14,
+        innerRadius: d * 0.4,
+        outerRadius: d / 2,
+        fill,
+      }),
+    );
+  else if (shape === 'circulo')
+    layer.add(new K.Circle({ x: x + d / 2, y: y + d / 2, radius: d / 2, fill }));
+  else {
+    box = { x: left ? x : x - d * 0.4, y, w: d * 1.4, h: d * 0.55 };
+    layer.add(
+      new K.Rect({
+        ...{ x: box.x, y: box.y, width: box.w, height: box.h },
+        fill,
+        cornerRadius: box.h * 0.2,
+      }),
+    );
+  }
+  const inner = shape === 'faixa' ? 0.9 : 0.62;
+  const tw = box.w * inner,
+    th = box.h * inner;
+  const t = new K.Text({
+    text: b.text || b.name,
+    width: tw,
+    align: 'center',
+    fontFamily: 'Poppins',
+    fontStyle: 'bold',
+    fill: b.textColor || '#FFFFFF',
+    lineHeight: 1,
+    fontSize: th / 2,
+  });
+  while ((t.height() > th || t.getTextWidth() > tw) && t.fontSize() > 6)
+    t.fontSize(t.fontSize() - 1);
+  t.setAttrs({ x: box.x + (box.w - tw) / 2, y: box.y + (box.h - t.height()) / 2 });
+  layer.add(t);
+}
 export async function compose(
   container: HTMLDivElement,
   m: Mold,
@@ -191,6 +294,8 @@ export async function compose(
   const K = (await import('konva')).default;
   await loadFont(m.style.font);
   if (m.style.priceFont) await loadFont(m.style.priceFont);
+  // Selos prontos são escritos em Poppins.
+  if (offers.some((o) => o.badge && !o.badge.asset)) await loadFont('Poppins');
   // Tudo abaixo é medido no tamanho do fundo (W×H); a camada leva a arte para a área de
   // trabalho com uma escala única, então nada é esticado. No tamanho original é a identidade.
   const f = artFrame(m, artboard);
@@ -294,10 +399,22 @@ export async function compose(
         if (!n) validityBox = area;
       }
     for (let i = 0; i < Math.min(m.slots.length, offers.length); i++) {
-      const s = m.slots[i],
-        o = offers[i],
-        colors = slotColors(m, s),
-        size = adjustment(o);
+      const o = offers[i];
+      if (o.covered && offers[i - 1]?.highlight) {
+        // Espaço tomado pelo destaque anterior: nada desenhado, nada para clicar.
+        const none = { x: 0, y: 0, w: 0, h: 0 };
+        boxes.push({ area: none, photo: null, name: none, price: null, parts: null });
+        continue;
+      }
+      let s = m.slots[i];
+      // Destaque com o espaço ao lado coberto: o bloco vira os dois espaços juntos.
+      if (o.highlight && offers[i + 1]?.covered && canSpan(m, i)) {
+        const next = m.slots[i + 1];
+        s = { ...s, w: next.x + next.w - s.x, h: Math.max(s.h, next.h) };
+      }
+      const colors = slotColors(m, s, o),
+        base = adjustment(o),
+        size = o.highlight ? { ...base, price: base.price * 1.3 } : base;
       // Ajustes por produto crescem a partir do centro, sem sair do espaço.
       const area = { x: s.x * W, y: s.y * H, w: s.w * W, h: s.h * H };
       if (o.empty) {
@@ -380,6 +497,8 @@ export async function compose(
         if (printWidthMm > 0 && crop.width / (printWidthMm / 25.4) < 150)
           warnings.push('Baixa resolução: ' + o.description);
       }
+      if (o.highlight) drawRibbon(K, layer, area, o.highlight, m.style.font);
+      if (o.badge) await drawBadge(K, layer, o.badge, imbox, area, W);
       const lay = layoutAdjust(o);
       const nameBase = scaleBox(absolute(s, s.description, W, H), size.name, area);
       const nameBox = {
@@ -847,5 +966,45 @@ async function exportFeed(
     url: URL.createObjectURL(blob),
     width: FEED_W,
     height: FEED_H,
+  };
+}
+
+/**
+ * Kit de redes sociais num arquivo só: posts de Feed (1080×1350), Story (1080×1920, PNG) e
+ * Status do WhatsApp (1080×1920, JPG mais leve), cada um numa pasta do ZIP.
+ */
+export async function exportKit(
+  m: Mold,
+  offers: Offer[],
+  validity: string,
+  name: string,
+  pageMolds?: (Mold | null)[],
+): Promise<ExportDownload> {
+  const tall = { preset: 'story' as const, width: 1080, height: 1920, mode: 'ajustar' as const };
+  const parts: { folder: string; opts: ExportOptions }[] = [
+    { folder: 'feed', opts: { format: 'png', feed: true } },
+    { folder: 'story', opts: { format: 'png', artboard: tall } },
+    { folder: 'status-whatsapp', opts: { format: 'jpg', quality: 'alta', artboard: tall } },
+  ];
+  const { zip, readZip } = await import('./zip');
+  const files: { name: string; data: Uint8Array }[] = [];
+  const warnings: string[] = [];
+  for (const p of parts) {
+    const r = await exportEdition(m, offers, validity, p.opts, name, pageMolds);
+    warnings.push(...r.warnings);
+    if (!r.url) continue;
+    const buf = await (await fetch(r.url)).arrayBuffer();
+    URL.revokeObjectURL(r.url);
+    if (r.filename.endsWith('.zip'))
+      for (const [n, get] of readZip(buf))
+        files.push({ name: p.folder + '/' + n, data: await get() });
+    else files.push({ name: p.folder + '/' + r.filename, data: new Uint8Array(buf) });
+  }
+  const blob = new Blob([zip(files) as BlobPart], { type: 'application/zip' });
+  return {
+    warnings: [...new Set(warnings)],
+    filename: name + '-redes-sociais.zip',
+    saved: false,
+    url: URL.createObjectURL(blob),
   };
 }

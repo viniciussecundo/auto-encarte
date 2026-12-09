@@ -16,14 +16,17 @@ export async function GET(request: Request) {
     // "Minhas gôndolas": só os encartes com as gôndolas ligadas.
     const gondolas = url.searchParams.get('only') === 'gondolas';
     const client = (url.searchParams.get('client') || '').slice(0, 80);
+    // Encartes do mesmo dia da semana (pelo dia do molde usado).
+    const day = (url.searchParams.get('day') || '').slice(0, 40);
     const result = await queryKind('editions', {
       where: [
         trash ? 'deleted=1' : 'deleted=0',
         ...(gondolas ? ["json_extract(data, '$.gondola.on') = 1"] : []),
         // Só os encartes do cliente escolhido (os antigos, sem cliente, são do padrão).
         ...(client ? [`COALESCE(json_extract(data, '$.client'), '${DEFAULT_CLIENT}') = ?`] : []),
+        ...(day ? ["json_extract(data, '$.mold.day') = ?"] : []),
       ],
-      params: client ? [client] : [],
+      params: [...(client ? [client] : []), ...(day ? [day] : [])],
       q: normalize(url.searchParams.get('q') || ''),
       order: 'updated DESC',
       limit: Math.min(50, Math.max(1, Number(url.searchParams.get('limit')) || 12)),
@@ -38,6 +41,7 @@ export async function GET(request: Request) {
       deletedAt: e.deletedAt,
       version: e.version,
       moldName: e.mold.name,
+      moldDay: e.mold.day,
       moldBackground: e.mold.background,
       offers: e.offers.length,
       pageCount: layoutPages(e.offers, e.mold, e.pageMolds).length,

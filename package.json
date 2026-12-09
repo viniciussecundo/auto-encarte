@@ -14,7 +14,7 @@
     "db:generate": "drizzle-kit generate",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "test": "node --experimental-strip-types --test scripts/parser.test.mjs scripts/core.test.mjs scripts/catalog.test.mjs scripts/canva.test.mjs scripts/mold-profiles.test.mjs scripts/image-size.test.mjs scripts/zip.test.mjs scripts/artboard.test.mjs scripts/history.test.mjs scripts/bg-remove.test.mjs scripts/gondola.test.mjs scripts/feed.test.mjs scripts/pages.test.mjs scripts/register.test.mjs",
+    "test": "node --experimental-strip-types --test scripts/parser.test.mjs scripts/core.test.mjs scripts/catalog.test.mjs scripts/canva.test.mjs scripts/mold-profiles.test.mjs scripts/image-size.test.mjs scripts/zip.test.mjs scripts/artboard.test.mjs scripts/history.test.mjs scripts/bg-remove.test.mjs scripts/gondola.test.mjs scripts/feed.test.mjs scripts/pages.test.mjs scripts/register.test.mjs scripts/highlight.test.mjs",
     "db:migrate:local": "node scripts/migrate-local.mjs"
   },
   "dependencies": {

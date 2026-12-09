@@ -55,6 +55,9 @@ import {
 import { Choice, PriceInput, TextField } from './fields';
 import CanvasPreview from './canvas-preview';
 import OfferAdjustPanel from './offer-adjust';
+import OfferStyle from './offer-style';
+import ApprovalPanel from './approval-panel';
+import LastEdition from './last-edition';
 import ChangesDialog from './changes-dialog';
 import BgRemover from './bg-remover';
 import PhotoImport from './photo-import';
@@ -104,6 +107,11 @@ import {
   clientOptions,
   NEW_CLIENT,
   type Client,
+  type Badge,
+  type Approval,
+  slotColors,
+  canSpan as canSpanAt,
+  setHighlight,
   isSalgado,
   gondolaView as gondolaCard,
   gondolaAdjust,
@@ -132,6 +140,8 @@ type Data = {
   products: Product[];
   molds: Mold[];
   clients?: Client[];
+  badges?: Badge[];
+  approvals?: Approval[];
   editions: Edition[];
   warnings?: string[];
   user: { email: string; name: string };
@@ -662,14 +672,20 @@ export default function Studio() {
     if (exportFile?.url) URL.revokeObjectURL(exportFile.url);
     setExportFile(null);
     void run(async () => {
-      const result = await exportEdition(
-        edition.mold,
-        edition.offers,
-        validity,
-        opts,
-        (name || edition.name).replace(/[^\p{L}\p{N} _-]/gu, '').slice(0, 100) || 'encarte',
-        edition.pageMolds,
-      );
+      const file =
+        (name || edition.name).replace(/[^\p{L}\p{N} _-]/gu, '').slice(0, 100) || 'encarte';
+      const result = opts.kit
+        ? await (
+            await import('@/lib/render')
+          ).exportKit(edition.mold, edition.offers, validity, file, edition.pageMolds)
+        : await exportEdition(
+            edition.mold,
+            edition.offers,
+            validity,
+            opts,
+            file,
+            edition.pageMolds,
+          );
       setWarnings(result.warnings);
       setExportFile(result);
       setStatus(`Exportação pronta: ${result.filename}`);
@@ -1734,6 +1750,47 @@ export default function Studio() {
               number={(adjusting ?? 0) + 1}
               onChange={(adjust) => setAdjust(adjusting ?? 0, adjust)}
               onClose={() => setAdjusting(null)}
+              style={
+                <OfferStyle
+                  key={panelOffer.id}
+                  offer={panelOffer}
+                  canSpan={
+                    !showGondola && stageActive !== null && canSpanAt(stageMold, stageActive)
+                  }
+                  defaults={slotColors(
+                    stageMold,
+                    stageMold.slots[stageActive ?? 0] ?? stageMold.slots[0],
+                  )}
+                  badges={(data?.badges ?? []).filter((b) => clientOf(b) === client)}
+                  onPatch={(patch) => patchOffer(adjusting ?? 0, patch)}
+                  onHighlight={(h) => {
+                    const at = adjusting ?? 0;
+                    const span =
+                      !showGondola && stageActive !== null && canSpanAt(stageMold, stageActive);
+                    setEdition((prev) =>
+                      prev ? { ...prev, offers: setHighlight(prev.offers, at, h, span) } : prev,
+                    );
+                    setDirty(true);
+                  }}
+                  onUploadBadge={async (file) => {
+                    let saved: Badge | null = null;
+                    await run(async () => {
+                      const asset = await upload(file);
+                      saved = await save<Badge>('badges', {
+                        id: uid(),
+                        name: file.name.replace(/\.[^.]+$/, '').slice(0, 80) || 'Selo',
+                        asset,
+                        client,
+                        version: 0,
+                      });
+                      const b = saved;
+                      setData((d) => (d ? { ...d, badges: [b, ...(d.badges ?? [])] } : d));
+                      setStatus('Selo guardado na biblioteca deste cliente.');
+                    });
+                    return saved;
+                  }}
+                />
+              }
               photos={
                 <div className="offer-photo-actions">
                   <label className="upload-label">
@@ -2117,6 +2174,27 @@ export default function Studio() {
                         )}
                         {!edition ? (
                           <>
+                            <LastEdition
+                              client={client}
+                              day={moldDay}
+                              onCopy={(e) => {
+                                setEdition({
+                                  ...structuredClone(e),
+                                  id: uid(),
+                                  version: 0,
+                                  deletedAt: undefined,
+                                });
+                                setName(e.name);
+                                setValidity('');
+                                setText(e.original);
+                                setPage(0);
+                                setDirty(true);
+                                setStatus(
+                                  'Cópia do último encarte: troque o que mudou e informe a validade nova.',
+                                );
+                              }}
+                              onChanges={setChangesFor}
+                            />
                             <h2>Sua lista de ofertas</h2>
                             <p>Cole a mensagem recebida no WhatsApp.</p>
                             <Textarea
@@ -2235,6 +2313,8 @@ export default function Studio() {
                             <div className="offer-list">
                               {currentOffers.map((o, local) => {
                                 const index = pageStart + local;
+                                // Espaço tomado pelo destaque anterior não aparece na lista.
+                                if (o.covered && edition.offers[index - 1]?.highlight) return null;
                                 return (
                                   <article
                                     key={o.id}
@@ -2986,6 +3066,29 @@ export default function Studio() {
                                 exporta
                               </span>
                             </div>
+                            <ApprovalPanel
+                              edition={edition}
+                              name={name}
+                              validity={validity}
+                              client={client}
+                              existing={
+                                (data?.approvals ?? [])
+                                  .filter((a) => a.editionId === edition.id)
+                                  .sort((a, b) =>
+                                    (b.updatedAt ?? '').localeCompare(a.updatedAt ?? ''),
+                                  )[0]
+                              }
+                              busy={busy}
+                              run={run}
+                              onSaved={(a) => {
+                                setData((d) =>
+                                  d ? { ...d, approvals: [a, ...(d.approvals ?? [])] } : d,
+                                );
+                                setStatus(
+                                  'Link de aprovação pronto: copie ou envie pelo WhatsApp.',
+                                );
+                              }}
+                            />
                             <CanvaPanel
                               edition={edition}
                               dirty={dirty}
