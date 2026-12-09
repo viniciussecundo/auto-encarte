@@ -39,6 +39,8 @@ export default function OfferStyle({
 }) {
   // O painel é recriado a cada oferta (key), então o preço digitado começa no dela.
   const [price, setPrice] = useState(money(offer.cents));
+  // Compacto: cada parte só abre quando pedida, para não tapar o encarte.
+  const [open, setOpen] = useState<'' | 'texto' | 'cores' | 'destaque' | 'selo'>('');
   const color = (k: 'text' | 'priceBg' | 'priceText', v: string | undefined) => {
     const next = { ...offer.colors, [k]: v };
     if (!v) delete next[k];
@@ -48,209 +50,246 @@ export default function OfferStyle({
   const all: OfferBadge[] = [...BADGE_PRESETS, ...badges];
   return (
     <div className="offer-style">
-      <label className="field">
-        <span>Nome</span>
-        <Input
-          value={offer.description}
-          onChange={(e) => onPatch({ description: e.target.value })}
-        />
-      </label>
-      <div className="offer-style-row">
-        <label className="field">
-          <span>Preço</span>
-          <Input
-            inputMode="decimal"
-            value={price}
-            onChange={(e) => {
-              setPrice(e.target.value);
-              const c = parseTypedPrice(e.target.value);
-              if (c !== null && c > 0) onPatch({ cents: c });
-            }}
-          />
-        </label>
-        <label className="field">
-          <span>Unidade</span>
-          <Input
-            value={offer.unit}
-            maxLength={25}
-            onChange={(e) => onPatch({ unit: e.target.value.toUpperCase() })}
-          />
-        </label>
-      </div>
-      <div className="offer-style-row colors">
+      <div className="offer-style-tabs" role="tablist" aria-label="Editar oferta">
         {(
           [
-            ['text', 'Texto'],
-            ['priceBg', 'Fundo do preço'],
-            ['priceText', 'Número do preço'],
+            ['texto', 'Texto e preço'],
+            ['cores', 'Cores'],
+            ['destaque', offer.highlight ? 'Destaque ✓' : 'Destaque'],
+            ['selo', offer.badge ? 'Selo ✓' : 'Selo'],
           ] as const
         ).map(([k, label]) => (
-          <label key={k} className="field">
-            <span>{label}</span>
-            <span className="color-pick">
-              <input
-                type="color"
-                aria-label={label}
-                value={offer.colors?.[k] ?? defaults[k]}
-                onChange={(e) => color(k, e.target.value)}
-              />
-              {offer.colors?.[k] && (
-                <button type="button" className="link" onClick={() => color(k, undefined)}>
-                  padrão
-                </button>
-              )}
-            </span>
-          </label>
+          <button
+            key={k}
+            type="button"
+            role="tab"
+            aria-selected={open === k}
+            className={open === k ? 'on' : ''}
+            onClick={() => setOpen(open === k ? '' : k)}
+          >
+            {label}
+          </button>
         ))}
       </div>
-      <div className="offer-style-block">
-        <strong>Destaque</strong>
-        <div className="chip-row">
-          <Button
-            size="sm"
-            variant={!offer.highlight ? 'secondary' : 'outline'}
-            onClick={() => onHighlight(undefined)}
-          >
-            Sem destaque
-          </Button>
-          {HIGHLIGHT_LABELS.map((label) => (
-            <Button
-              key={label}
-              size="sm"
-              variant={offer.highlight?.label === label ? 'secondary' : 'outline'}
-              onClick={() => onHighlight({ ...offer.highlight, label })}
-            >
-              {label}
-            </Button>
-          ))}
-        </div>
-        {offer.highlight && (
+      {open === 'texto' && (
+        <>
+          <label className="field">
+            <span>Nome</span>
+            <Input
+              value={offer.description}
+              onChange={(e) => onPatch({ description: e.target.value })}
+            />
+          </label>
           <div className="offer-style-row">
             <label className="field">
-              <span>Texto da faixa</span>
+              <span>Preço</span>
               <Input
-                value={offer.highlight.label}
-                maxLength={30}
-                onChange={(e) => onHighlight({ ...offer.highlight!, label: e.target.value })}
+                inputMode="decimal"
+                value={price}
+                onChange={(e) => {
+                  setPrice(e.target.value);
+                  const c = parseTypedPrice(e.target.value);
+                  if (c !== null && c > 0) onPatch({ cents: c });
+                }}
               />
             </label>
             <label className="field">
-              <span>Cor da faixa</span>
-              <input
-                type="color"
-                value={offer.highlight.color ?? '#e30613'}
-                onChange={(e) => onHighlight({ ...offer.highlight!, color: e.target.value })}
+              <span>Unidade</span>
+              <Input
+                value={offer.unit}
+                maxLength={25}
+                onChange={(e) => onPatch({ unit: e.target.value.toUpperCase() })}
               />
             </label>
           </div>
-        )}
-        <p className="small">
-          {canSpan || offer.highlight
-            ? 'Ocupa também o espaço ao lado, com o preço maior. As ofertas seguintes andam uma casa.'
-            : 'No fim da linha: o destaque fica no próprio espaço, com o preço maior.'}
-        </p>
-      </div>
-      <div className="offer-style-block">
-        <strong>Selo</strong>
-        <div className="badge-grid">
-          <button
-            type="button"
-            className={'badge-pick' + (!offer.badge ? ' on' : '')}
-            onClick={() => badge(undefined)}
-          >
-            Sem selo
-          </button>
-          {all.map((b, i) => (
-            <button
-              key={i}
-              type="button"
-              className={'badge-pick' + (offer.badge?.name === b.name ? ' on' : '')}
-              style={
-                b.asset
-                  ? undefined
-                  : {
-                      background: b.color,
-                      color: b.textColor,
-                      borderRadius: b.shape === 'faixa' ? 6 : 999,
-                    }
-              }
-              onClick={() =>
-                badge({
-                  name: b.name,
-                  text: b.text,
-                  shape: b.shape,
-                  color: b.color,
-                  textColor: b.textColor,
-                  asset: b.asset,
-                  corner: offer.badge?.corner,
-                  s: offer.badge?.s,
-                })
-              }
-              title={b.name}
-            >
-              {b.asset ? (
-                <img src={'/api/assets/' + b.asset.id} alt={b.name} />
-              ) : (
-                (b.text || b.name).replace('\n', ' ')
-              )}
-            </button>
-          ))}
-          <label className="badge-pick upload">
-            + Enviar selo
-            <input
-              type="file"
-              accept="image/png,image/webp,image/jpeg,image/svg+xml"
-              onChange={async (e) => {
-                const f = e.target.files?.[0];
-                e.target.value = '';
-                if (!f) return;
-                const b = await onUploadBadge(f);
-                if (b) badge({ name: b.name, asset: b.asset });
-              }}
-            />
-          </label>
-        </div>
-        {offer.badge && (
-          <>
-            {!offer.badge.asset && (
-              <label className="field">
-                <span>Texto do selo</span>
-                <Input
-                  value={offer.badge.text ?? ''}
-                  maxLength={60}
-                  onChange={(e) => badge({ ...offer.badge!, text: e.target.value })}
-                />
+        </>
+      )}
+      {open === 'cores' && (
+        <>
+          <div className="offer-style-row colors">
+            {(
+              [
+                ['text', 'Texto'],
+                ['priceBg', 'Fundo do preço'],
+                ['priceText', 'Número do preço'],
+              ] as const
+            ).map(([k, label]) => (
+              <label key={k} className="field">
+                <span>{label}</span>
+                <span className="color-pick">
+                  <input
+                    type="color"
+                    aria-label={label}
+                    value={offer.colors?.[k] ?? defaults[k]}
+                    onChange={(e) => color(k, e.target.value)}
+                  />
+                  {offer.colors?.[k] && (
+                    <button type="button" className="link" onClick={() => color(k, undefined)}>
+                      padrão
+                    </button>
+                  )}
+                </span>
               </label>
-            )}
-            <div className="offer-style-row">
-              <label className="field">
-                <span>Tamanho do selo: {Math.round((offer.badge.s ?? 1) * 100)}%</span>
-                <Input
-                  type="range"
-                  min={40}
-                  max={200}
-                  step={5}
-                  value={Math.round((offer.badge.s ?? 1) * 100)}
-                  onChange={(e) => badge({ ...offer.badge!, s: Number(e.target.value) / 100 })}
-                />
-              </label>
+            ))}
+          </div>
+        </>
+      )}
+      {open === 'destaque' && (
+        <>
+          <div className="offer-style-block">
+            <strong>Destaque</strong>
+            <div className="chip-row">
               <Button
-                variant="outline"
                 size="sm"
-                onClick={() =>
-                  badge({ ...offer.badge!, corner: offer.badge!.corner === 'tl' ? 'tr' : 'tl' })
-                }
+                variant={!offer.highlight ? 'secondary' : 'outline'}
+                onClick={() => onHighlight(undefined)}
               >
-                Mudar de lado
+                Sem destaque
               </Button>
+              {HIGHLIGHT_LABELS.map((label) => (
+                <Button
+                  key={label}
+                  size="sm"
+                  variant={offer.highlight?.label === label ? 'secondary' : 'outline'}
+                  onClick={() => onHighlight({ ...offer.highlight, label })}
+                >
+                  {label}
+                </Button>
+              ))}
             </div>
-          </>
-        )}
-        <p className="small">
-          Selos só entram quando você escolhe. Envie PNG com fundo transparente para o seu próprio
-          estilo.
-        </p>
-      </div>
+            {offer.highlight && (
+              <div className="offer-style-row">
+                <label className="field">
+                  <span>Texto da faixa</span>
+                  <Input
+                    value={offer.highlight.label}
+                    maxLength={30}
+                    onChange={(e) => onHighlight({ ...offer.highlight!, label: e.target.value })}
+                  />
+                </label>
+                <label className="field">
+                  <span>Cor da faixa</span>
+                  <input
+                    type="color"
+                    value={offer.highlight.color ?? '#e30613'}
+                    onChange={(e) => onHighlight({ ...offer.highlight!, color: e.target.value })}
+                  />
+                </label>
+              </div>
+            )}
+            <p className="small">
+              {canSpan || offer.highlight
+                ? 'Ocupa também o espaço ao lado, com o preço maior. As ofertas seguintes andam uma casa.'
+                : 'No fim da linha: o destaque fica no próprio espaço, com o preço maior.'}
+            </p>
+          </div>
+        </>
+      )}
+      {open === 'selo' && (
+        <>
+          <div className="offer-style-block">
+            <strong>Selo</strong>
+            <div className="badge-grid">
+              <button
+                type="button"
+                className={'badge-pick' + (!offer.badge ? ' on' : '')}
+                onClick={() => badge(undefined)}
+              >
+                Sem selo
+              </button>
+              {all.map((b, i) => (
+                <button
+                  key={i}
+                  type="button"
+                  className={'badge-pick' + (offer.badge?.name === b.name ? ' on' : '')}
+                  style={
+                    b.asset
+                      ? undefined
+                      : {
+                          background: b.color,
+                          color: b.textColor,
+                          borderRadius: b.shape === 'faixa' ? 6 : 999,
+                        }
+                  }
+                  onClick={() =>
+                    badge({
+                      name: b.name,
+                      text: b.text,
+                      shape: b.shape,
+                      color: b.color,
+                      textColor: b.textColor,
+                      asset: b.asset,
+                      corner: offer.badge?.corner,
+                      s: offer.badge?.s,
+                    })
+                  }
+                  title={b.name}
+                >
+                  {b.asset ? (
+                    <img src={'/api/assets/' + b.asset.id} alt={b.name} />
+                  ) : (
+                    (b.text || b.name).replace('\n', ' ')
+                  )}
+                </button>
+              ))}
+              <label className="badge-pick upload">
+                + Enviar selo
+                <input
+                  type="file"
+                  accept="image/png,image/webp,image/jpeg,image/svg+xml"
+                  onChange={async (e) => {
+                    const f = e.target.files?.[0];
+                    e.target.value = '';
+                    if (!f) return;
+                    const b = await onUploadBadge(f);
+                    if (b) badge({ name: b.name, asset: b.asset });
+                  }}
+                />
+              </label>
+            </div>
+            {offer.badge && (
+              <>
+                {!offer.badge.asset && (
+                  <label className="field">
+                    <span>Texto do selo</span>
+                    <Input
+                      value={offer.badge.text ?? ''}
+                      maxLength={60}
+                      onChange={(e) => badge({ ...offer.badge!, text: e.target.value })}
+                    />
+                  </label>
+                )}
+                <div className="offer-style-row">
+                  <label className="field">
+                    <span>Tamanho do selo: {Math.round((offer.badge.s ?? 1) * 100)}%</span>
+                    <Input
+                      type="range"
+                      min={40}
+                      max={200}
+                      step={5}
+                      value={Math.round((offer.badge.s ?? 1) * 100)}
+                      onChange={(e) => badge({ ...offer.badge!, s: Number(e.target.value) / 100 })}
+                    />
+                  </label>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() =>
+                      badge({ ...offer.badge!, corner: offer.badge!.corner === 'tl' ? 'tr' : 'tl' })
+                    }
+                  >
+                    Mudar de lado
+                  </Button>
+                </div>
+              </>
+            )}
+            <p className="small">
+              Selos só entram quando você escolhe. Envie PNG com fundo transparente para o seu
+              próprio estilo.
+            </p>
+          </div>
+        </>
+      )}
     </div>
   );
 }

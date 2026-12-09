@@ -2875,3 +2875,6 @@ h2 {
   align-items: center;
   gap: 6px;
 }
+.offer-style-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+.offer-style-tabs button { padding: 5px 10px; font-size: 0.78rem; font-weight: 700; border: 1px solid var(--border); border-radius: 999px; background: var(--card); color: inherit; cursor: pointer; }
+.offer-style-tabs button.on { background: var(--primary); color: var(--primary-foreground); border-color: var(--primary); }
