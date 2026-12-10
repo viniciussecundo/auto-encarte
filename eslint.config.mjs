@@ -12,6 +12,11 @@ const eslintConfig = defineConfig([
     'out/**',
     'build/**',
     'next-env.d.ts',
+    // Saídas de build e cache local (não são código-fonte).
+    'dist/**',
+    '.vinext/**',
+    '.wrangler/**',
+    'public/**',
     // Skills de design instaladas pelo Impeccable.
     '.claude/**',
   ]),

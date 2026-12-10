@@ -874,8 +874,10 @@ export default function CanvasPreview({
             if (e.locked) continue;
             const on = e.id === activeElement;
             const r = new K.Rect({
-              x: e.x * W,
-              y: e.y * H,
+              x: e.x * W + (e.w * W) / 2,
+              y: e.y * H + (e.h * H) / 2,
+              offsetX: (e.w * W) / 2,
+              offsetY: (e.h * H) / 2,
               width: e.w * W,
               height: e.h * H,
               rotation: e.rotation ?? 0,
@@ -900,15 +902,21 @@ export default function CanvasPreview({
               ev.cancelBubble = true;
               if (!on) callbacks.current.onElementSelect?.(e.id);
             });
-            const commit = () =>
+            // Centro e tamanho finais; limitados para o elemento não sumir da arte.
+            const commit = () => {
+              const w = Math.min(2.5, (r.width() * Math.abs(r.scaleX())) / W),
+                h = Math.min(2.5, (r.height() * Math.abs(r.scaleY())) / H);
+              const cx = Math.max(0, Math.min(1, r.x() / W)),
+                cy = Math.max(0, Math.min(1, r.y() / H));
               callbacks.current.onElementChange?.({
                 ...e,
-                x: r.x() / W,
-                y: r.y() / H,
-                w: (r.width() * r.scaleX()) / W,
-                h: (r.height() * r.scaleY()) / H,
-                rotation: Math.round(r.rotation()),
+                x: cx - w / 2,
+                y: cy - h / 2,
+                w,
+                h,
+                rotation: Math.round(r.rotation()) % 360,
               });
+            };
             r.on('dragend', commit);
             r.on('transformend', commit);
             el2.add(r);

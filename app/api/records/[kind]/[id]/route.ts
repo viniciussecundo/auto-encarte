@@ -5,12 +5,16 @@ import { indexColumns, parseStored, type StoredRow } from '@/lib/records';
 const command = z.object({ version: z.number().int().min(1) });
 const patchCommand = command.extend({ action: z.enum(['trash', 'restore']) });
 
-function recordKind(kind: string): 'products' | 'editions' {
-  if (kind !== 'products' && kind !== 'editions') throw new ApiError(404, 'Registro desconhecido.');
-  return kind;
+/** Produtos e encartes passam pela lixeira; temas e selos enviados podem ser excluídos direto. */
+const DIRECT = ['themes', 'badges'] as const;
+type Kind = 'products' | 'editions' | (typeof DIRECT)[number];
+function recordKind(kind: string): Kind {
+  if (kind === 'products' || kind === 'editions' || (DIRECT as readonly string[]).includes(kind))
+    return kind as Kind;
+  throw new ApiError(404, 'Registro desconhecido.');
 }
 
-async function find(kind: 'products' | 'editions', id: string) {
+async function find(kind: Kind, id: string) {
   const row = await db()
     .prepare('SELECT id,kind,data,version,updated FROM records WHERE id=? AND kind=?')
     .bind(id, kind)
@@ -18,7 +22,11 @@ async function find(kind: 'products' | 'editions', id: string) {
   if (!row)
     throw new ApiError(
       404,
-      kind === 'products' ? 'Produto não encontrado.' : 'Encarte não encontrado.',
+      kind === 'products'
+        ? 'Produto não encontrado.'
+        : kind === 'editions'
+          ? 'Encarte não encontrado.'
+          : 'Item não encontrado.',
     );
   const parsed = parseStored(kind, row);
   if (!parsed.value) throw new ApiError(422, 'Este registro possui dados inválidos e foi isolado.');
@@ -35,6 +43,8 @@ export async function PATCH(
     const { kind: raw, id } = await params,
       kind = recordKind(raw),
       input = patchCommand.parse(await request.json());
+    if (kind !== 'products' && kind !== 'editions')
+      throw new ApiError(400, 'Este item não tem lixeira; exclua direto.');
     const { row, value } = await find(kind, id);
     if (row.version !== input.version)
       throw new ApiError(
@@ -80,7 +90,7 @@ export async function DELETE(
         409,
         'Este registro mudou em outro computador. Atualize a lista e tente novamente.',
       );
-    if (!value.deletedAt)
+    if (!value.deletedAt && (kind === 'products' || kind === 'editions'))
       throw new ApiError(400, 'Mova o registro para a lixeira antes de excluir definitivamente.');
     const result = await db()
       .prepare('DELETE FROM records WHERE id=? AND kind=? AND version=?')

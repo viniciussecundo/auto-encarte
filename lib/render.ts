@@ -216,7 +216,6 @@ async function drawBadge(
   b: OfferBadge,
   photo: Box,
   area: Box,
-  W: number,
 ) {
   const k = Math.min(3, Math.max(0.3, b.s ?? 1));
   const d = Math.min(area.w, area.h) * 0.36 * k;
@@ -294,6 +293,7 @@ export async function compose(
   const K = (await import('konva')).default;
   await loadFont(m.style.font);
   if (m.style.priceFont) await loadFont(m.style.priceFont);
+  if (m.style.validityFont) await loadFont(m.style.validityFont);
   // Selos prontos são escritos em Poppins.
   if (offers.some((o) => o.badge && !o.badge.asset)) await loadFont('Poppins');
   // Tudo abaixo é medido no tamanho do fundo (W×H); a camada leva a arte para a área de
@@ -345,9 +345,12 @@ export async function compose(
         if (Boolean(e.behind) !== behind) continue;
         const w = e.w * W,
           h = e.h * H;
+        // Gira pelo centro, como no Canva (x/y continuam sendo o canto do elemento sem giro).
         const g = new K.Group({
-          x: e.x * W,
-          y: e.y * H,
+          x: e.x * W + w / 2,
+          y: e.y * H + h / 2,
+          offsetX: w / 2,
+          offsetY: h / 2,
           rotation: e.rotation ?? 0,
           opacity: e.opacity ?? 1,
         });
@@ -422,7 +425,7 @@ export async function compose(
       line = false,
       font = m.style.font,
       weight = 'bold',
-      fx: { stroke?: string; heavy?: boolean } = {},
+      fx: { stroke?: string; heavy?: boolean; shadow?: boolean } = {},
     ) => {
       // 'black': mesma fonte com contorno da própria cor (engrossa o traço, como na Canva).
       const heavy = weight === 'black' || fx.heavy;
@@ -440,8 +443,10 @@ export async function compose(
         align,
         ...(line ? { wrap: 'none' } : {}),
       });
+      // Contorno (ou traço extra grosso) ocupa espaço além da letra: entra na medida.
+      const extra = () => t.fontSize() * (fx.stroke ? 0.09 : heavy ? 0.055 : 0);
       while (
-        (t.height() > b.h || (line && t.measureSize(text).width > b.w)) &&
+        (t.height() > b.h || (line && t.measureSize(text).width + extra() > b.w)) &&
         t.fontSize() > size * (line ? 0.4 : 0.65)
       )
         t.fontSize(t.fontSize() - 1);
@@ -459,7 +464,7 @@ export async function compose(
         t.strokeWidth(fs * 0.055);
         t.lineJoin('round');
       }
-      if (m.style.textShadow) {
+      if (m.style.textShadow && fx.shadow) {
         t.shadowColor('#000000');
         t.shadowOpacity(0.35);
         t.shadowBlur(fs * 0.08);
@@ -482,6 +487,10 @@ export async function compose(
           W * 0.017 * ((m.style.validitySize ?? 100) / 100),
           m.style.validityColor,
           'center',
+          false,
+          m.style.validityFont ?? m.style.font,
+          'bold',
+          { shadow: true },
         );
         const width = Math.max(40, ...vt.textArr.map((l) => l.width)),
           height = Math.max(1, vt.textArr.length) * vt.fontSize() * (vt.lineHeight() || 1);
@@ -600,7 +609,7 @@ export async function compose(
           warnings.push('Baixa resolução: ' + o.description);
       }
       if (o.highlight) drawRibbon(K, layer, area, o.highlight, m.style.font);
-      if (o.badge) await drawBadge(K, layer, o.badge, imbox, area, W);
+      if (o.badge) await drawBadge(K, layer, o.badge, imbox, area);
       const lay = layoutAdjust(o);
       const nameBase = scaleBox(absolute(s, s.description, W, H), size.name, area);
       const nameBox = {
@@ -637,7 +646,7 @@ export async function compose(
           false,
           m.style.font,
           m.style.nameWeight ?? 'bold',
-          { stroke: m.style.nameStroke },
+          { stroke: m.style.nameStroke, shadow: true },
         );
       if (print && o.cents === null) continue;
       const p = scaleBox(absolute(s, s.price, W, H), size.price, area);
@@ -695,7 +704,7 @@ export async function compose(
       );
       const pw = m.style.priceWeight ?? 'bold',
         pk = (v?: number) => (v ?? 100) / 100,
-        pfx = { stroke: m.style.priceStroke };
+        pfx = { stroke: m.style.priceStroke, shadow: true };
       const main = o.cents === null ? '?' : String(Math.floor(o.cents / 100)),
         dec = o.cents === null ? '??' : String(o.cents % 100).padStart(2, '0');
       // Cada peça do selo (cifrão, número, centavos, unidade) pode ser movida e escalada.

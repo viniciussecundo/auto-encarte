@@ -8,7 +8,6 @@ import {
   canvaIsConfigured,
   createCanvaProvider,
   expectedCanvaDataset,
-  parseCanvaDataset,
   validateCanvaDataset,
 } from '../lib/canva.ts';
 import {
@@ -18,7 +17,6 @@ import {
   deleteCanvaConnection,
   decryptCanvaSecret,
   disconnectCanva,
-  encryptCanvaSecret,
   getCanvaAccessToken,
   loadCanvaTokens,
   saveCanvaOAuthTransaction,
@@ -64,7 +62,9 @@ const links = fakeProducts.map((product, index) => ({
   canvaAssetId: `canva-image-${index + 1}`,
   approvedAt: '2026-10-17T00:00:00.000Z',
 }));
-const products = fakeProducts.map(({ image, ...product }) => product);
+const products = fakeProducts.map((p) =>
+  Object.fromEntries(Object.entries(p).filter(([k]) => k !== 'image')),
+);
 const dataset = expectedCanvaDataset(4);
 
 test('mapeia quatro ofertas confirmadas para nomes, centavos, KG/CADA e assets Canva aprovados', () => {
