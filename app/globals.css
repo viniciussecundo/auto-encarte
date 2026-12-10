@@ -2878,3 +2878,7 @@ h2 {
 .offer-style-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
 .offer-style-tabs button { padding: 5px 10px; font-size: 0.78rem; font-weight: 700; border: 1px solid var(--border); border-radius: 999px; background: var(--card); color: inherit; cursor: pointer; }
 .offer-style-tabs button.on { background: var(--primary); color: var(--primary-foreground); border-color: var(--primary); }
+.unit-field { display: grid; gap: 4px; }
+.unit-quick { display: flex; gap: 4px; }
+.unit-quick button { flex: 1; padding: 3px 0; font-size: 0.72rem; font-weight: 800; border: 1px solid var(--border); border-radius: 6px; background: var(--card); color: inherit; cursor: pointer; }
+.unit-quick button.on { background: var(--primary); color: var(--primary-foreground); border-color: var(--primary); }
