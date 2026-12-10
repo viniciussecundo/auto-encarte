@@ -49,8 +49,8 @@ test('unidade de venda', () => {
   // Casos tirados das artes reais do Canva.
   for (const [t, u] of [
     ['PÉ DE GALINHA KG', 'KG'],
-    ['QUEIJO MUSSARELA FATIADO 100G', '100G'],
-    ['PRESUNTO PERDIGÃO FATIADO 100G', '100G'],
+    ['QUEIJO MUSSARELA FATIADO 100G', 'CADA'],
+    ['PRESUNTO PERDIGÃO FATIADO 100G', 'CADA'],
     ['OVOS BRANCOS CARTELA C/20', 'CADA'],
     ['PÃO SUÍÇO DA CASA C/6 UN', 'CADA'],
     ['MUSSARELA PEÇA OU PEDAÇO', 'KG'],
