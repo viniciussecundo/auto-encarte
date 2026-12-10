@@ -38,6 +38,14 @@ test('unidade de venda', () => {
   assert.equal(saleUnit('Linguiça 1kg'), 'CADA');
   assert.equal(saleUnit('Feijão preto kg'), 'CADA');
   assert.equal(saleUnit('File de peito Jaguá BDJ kg'), 'CADA');
+  assert.equal(saleUnit('Batata 2kg'), 'CADA');
+  assert.equal(saleUnit('Calabresa Sadia 2,5kg'), 'CADA');
+  assert.equal(saleUnit('Picanha bovina'), 'KG');
+  assert.equal(saleUnit('Contra filé o kg'), 'KG');
+  assert.equal(saleUnit('Batata'), 'KG');
+  assert.equal(saleUnit('Alface crespa unid'), 'CADA');
+  assert.equal(saleUnit('Arroz 5kg'), 'CADA');
+  assert.equal(saleUnit('Açúcar kg'), 'CADA');
   assert.equal(saleUnit('Coxa bandeja kg'), 'CADA');
 });
 

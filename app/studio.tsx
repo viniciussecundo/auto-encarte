@@ -1228,6 +1228,23 @@ export default function Studio() {
       );
     } else setStatus('Produto salvo na biblioteca.');
   }
+  /**
+   * Troca KG/CADA da oferta e, se ela está ligada a um produto, grava no cadastro: das
+   * próximas vezes o produto já vem certo quando a lista não disser a unidade.
+   */
+  async function setOfferUnit(index: number, unit: 'KG' | 'CADA') {
+    const o = edition?.offers[index];
+    if (!o) return;
+    patchOffer(index, { unit });
+    const p = o.productId ? data?.products.find((x) => x.id === o.productId) : undefined;
+    if (!p || normalize(p.unit) === normalize(unit)) return;
+    try {
+      updateProduct(await save<Product>('products', { ...p, unit }));
+      setStatus(`${p.name}: agora fica ${unit} no cadastro.`);
+    } catch (e) {
+      setError(friendlyError(e));
+    }
+  }
   function updateProduct(p: Product) {
     setData((d) => (d ? { ...d, products: [p, ...d.products.filter((x) => x.id !== p.id)] } : d));
     setRevision((v) => v + 1);
@@ -2395,11 +2412,38 @@ export default function Studio() {
                                           value={o.currency ?? 'R$'}
                                           onChange={(currency) => patchOffer(index, { currency })}
                                         />
-                                        <TextField
-                                          label="Unidade"
-                                          value={o.unit}
-                                          onChange={(unit) => patchOffer(index, { unit })}
-                                        />
+                                        <div className="unit-field">
+                                          <TextField
+                                            label="Unidade"
+                                            value={o.unit}
+                                            onChange={(unit) => patchOffer(index, { unit })}
+                                          />
+                                          <div
+                                            className="unit-quick"
+                                            role="group"
+                                            aria-label="Unidade rápida"
+                                          >
+                                            {(['KG', 'CADA'] as const).map((u) => (
+                                              <button
+                                                key={u}
+                                                type="button"
+                                                className={
+                                                  normalize(o.unit) === normalize(u) ? 'on' : ''
+                                                }
+                                                title={
+                                                  o.productId
+                                                    ? 'Usa ' +
+                                                      u +
+                                                      ' e lembra no cadastro do produto'
+                                                    : 'Usa ' + u
+                                                }
+                                                onClick={() => void setOfferUnit(index, u)}
+                                              >
+                                                {u}
+                                              </button>
+                                            ))}
+                                          </div>
+                                        </div>
                                       </div>
                                     </div>
                                     <div className="button-row">

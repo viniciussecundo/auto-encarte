@@ -354,16 +354,134 @@ function canonical(s: string) {
     .sort()
     .join(' ');
 }
+/** Itens vendidos por embalagem mesmo quando a lista escreve "kg" (ex.: "Feijão kg"). */
+const PACKAGED =
+  /(feijao|farinha|acucar|creme|arroz|espaguete|macarrao|lava roupa|sabao|cafe|sal |sal$|fuba|leite em po|achocolatado|detergente|amaciante|racao|biscoito|bolacha|massa|oleo|margarina|manteiga|requeijao|iogurte|refrigerante|refri|cerveja|suco|agua)/;
+/**
+ * Itens normalmente vendidos a granel, por quilo: carnes, aves, peixes, hortifrúti e frios
+ * fatiados. Só valem quando a lista não diz a embalagem nem "kg"/"un".
+ */
+const BY_WEIGHT = new RegExp(
+  '\\b(' +
+    [
+      'picanha',
+      'alcatra',
+      'patinho',
+      'acem',
+      'acem',
+      'coxao',
+      'musculo',
+      'cupim',
+      'fraldinha',
+      'maminha',
+      'contra file',
+      'contrafile',
+      'file mignon',
+      'costela',
+      'paleta',
+      'lagarto',
+      'carne moida',
+      'carne de sol',
+      'charque',
+      'carne seca',
+      'bisteca',
+      'lombo',
+      'pernil',
+      'panceta',
+      'toucinho',
+      'bacon',
+      'linguica toscana',
+      'linguica',
+      'calabresa',
+      'frango inteiro',
+      'coxa',
+      'sobrecoxa',
+      'asa',
+      'asinha',
+      'peito de frango',
+      'file de peito',
+      'coracao',
+      'moela',
+      'figado',
+      'tilapia',
+      'peixe',
+      'sardinha fresca',
+      'camarao',
+      'tomate',
+      'batata',
+      'cebola',
+      'cenoura',
+      'beterraba',
+      'chuchu',
+      'abobora',
+      'abobrinha',
+      'pepino',
+      'pimentao',
+      'mandioca',
+      'aipim',
+      'inhame',
+      'banana',
+      'maca',
+      'laranja',
+      'limao',
+      'mamao',
+      'melancia',
+      'melao',
+      'manga',
+      'abacate',
+      'uva',
+      'pera',
+      'goiaba',
+      'maracuja',
+      'tangerina',
+      'mexerica',
+      'ponkan',
+      'abacaxi',
+      'pessego',
+      'ameixa',
+      'kiwi',
+      'morango',
+      'mussarela',
+      'mucarela',
+      'queijo prato',
+      'presunto',
+      'mortadela',
+      'salame',
+      'apresuntado',
+      'peito de peru',
+      'pao frances',
+      'pao de sal',
+    ].join('|') +
+    ')\\b',
+);
+/** Itens normalmente vendidos por unidade mesmo sendo hortifrúti (maço, pé, unidade). */
+const BY_PIECE =
+  /\b(alface|couve|cheiro verde|salsinha|cebolinha|coentro|repolho|brocolis|couve flor|rucula|agriao|espinafre|hortela|abacaxi|melancia inteira|coco)\b/;
+
+/**
+ * Unidade dita na própria lista, sem adivinhar: "1kg", "500g", "2 kg" e "un/pct/cx/bdj" são
+ * embalagem (CADA); "kg" solto, "o kg", "/kg", "quilo" e "granel" são preço por quilo (KG).
+ * Sem nada disso, devolve null.
+ */
+export function unitHint(s: string): 'KG' | 'CADA' | null {
+  const n = normalize(s).replace(/(\d),(\d)/g, '$1.$2');
+  if (
+    /\b(bdj|bandeja|un|und|unid|unidade|unidades|cada|pct|pacote|cx|caixa|fardo|lata|garrafa|kit|duzia|maco|pe)\b/.test(
+      n,
+    )
+  )
+    return 'CADA';
+  // Número colado à medida: embalagem fechada (1kg, 2 kg, 500g, 1.5kg, 2l, 350ml).
+  if (/\d\s*(kg|kgs|g|gr|grs|ml|l|lt|lts|litro|litros)\b/.test(n)) return 'CADA';
+  if (/\b(kg|kgs|kilo|quilo|granel)\b/.test(n)) return PACKAGED.test(n) ? 'CADA' : 'KG';
+  return null;
+}
 export function saleUnit(s: string) {
+  const hint = unitHint(s);
+  if (hint) return hint;
   const n = normalize(s);
-  // "Linguiça 1kg" é uma embalagem vendida por unidade; só "kg" sem número indica preço por quilo.
-  // Bandeja ("BDJ") é vendida por unidade mesmo quando a lista traz "KG".
-  if (/\b(bdj|bandeja)\b/.test(n)) return 'CADA';
-  return /\bkg$/.test(n) &&
-    !/\d kg$/.test(n) &&
-    !/(feijao|farinha|acucar|creme|arroz|espaguete|macarrao|lava roupa|sabao)/.test(n)
-    ? 'KG'
-    : 'CADA';
+  if (BY_PIECE.test(n)) return 'CADA';
+  return BY_WEIGHT.test(n) && !PACKAGED.test(n) ? 'KG' : 'CADA';
 }
 const quantityUnits: Record<string, [number, 'g' | 'ml']> = {
   g: [1, 'g'],
@@ -619,7 +737,7 @@ export function associate(offers: Offer[], products: Product[]) {
           .flatMap((p) => structuredClone(p!.assets))
           .filter((a, i, all) => all.findIndex((b) => b.id === a.id) === i)
           .slice(0, 8);
-        return { ...o, assets, unit: found[0]!.unit, confirmed: true };
+        return { ...o, assets, unit: unitHint(o.original) ?? found[0]!.unit, confirmed: true };
       }
       return o;
     }
@@ -631,7 +749,8 @@ export function associate(offers: Offer[], products: Product[]) {
         ...o,
         assets: structuredClone(p.assets),
         productId: p.id,
-        unit: p.unit,
+        // A lista manda quando diz a unidade; senão vale o cadastro do produto.
+        unit: unitHint(o.original) ?? p.unit,
         confirmed: true,
       };
     }
@@ -656,7 +775,7 @@ export function applyCatalogProduct(offers: Offer[], offerId: string, p: Product
           ...o,
           productId: p.id,
           assets: structuredClone(p.assets),
-          unit: p.unit,
+          unit: unitHint(o.original) ?? p.unit,
           confirmed: p.assets.length > 0,
         }
       : o,
