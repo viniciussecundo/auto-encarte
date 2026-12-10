@@ -46,6 +46,32 @@ test('unidade de venda', () => {
   assert.equal(saleUnit('Alface crespa unid'), 'CADA');
   assert.equal(saleUnit('Arroz 5kg'), 'CADA');
   assert.equal(saleUnit('Açúcar kg'), 'CADA');
+  // Casos tirados das artes reais do Canva.
+  for (const [t, u] of [
+    ['PÉ DE GALINHA KG', 'KG'],
+    ['QUEIJO MUSSARELA FATIADO 100G', '100G'],
+    ['PRESUNTO PERDIGÃO FATIADO 100G', '100G'],
+    ['OVOS BRANCOS CARTELA C/20', 'CADA'],
+    ['PÃO SUÍÇO DA CASA C/6 UN', 'CADA'],
+    ['MUSSARELA PEÇA OU PEDAÇO', 'KG'],
+    ['LOMBINHO BOVINO', 'KG'],
+    ['DRUMET CONGELADO', 'KG'],
+    ['SALSICHA PERDIGÃO', 'KG'],
+    ['CARNE MOÍDA CHULETÃO 500G', 'CADA'],
+    ['FILÉ PEITO FRANGO jagua/ copacol BDJ KG', 'CADA'],
+    ['FILÉ PEITO FRANGO ENVELOPADO KG', 'KG'],
+    ['ESPAGUETE ALDENTE/CADORE KG', 'CADA'],
+    ['FEIJÃO MÁXIMO KG', 'CADA'],
+    ['mamão papaia/ coco verde un', 'CADA'],
+    ['mamão formosa kg', 'KG'],
+    ['UVA THOMPSON', 'CADA'],
+    ['coco seco kg', 'KG'],
+    ['KIT CHURRASCO', 'CADA'],
+    ['BATATA PRÉ-FRITA EASY CHEF 2KG', 'CADA'],
+    ['LEITE CONDENSADO GLÓRIA 395G TP', 'CADA'],
+    ['BRAHMA 473ML PACK COM 12', 'CADA'],
+  ])
+    assert.equal(saleUnit(t), u, t);
   assert.equal(saleUnit('Coxa bandeja kg'), 'CADA');
 });
 
