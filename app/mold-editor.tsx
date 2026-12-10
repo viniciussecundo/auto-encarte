@@ -1,5 +1,7 @@
 'use client';
 import { friendlyError } from '@/lib/stale';
+import { upload } from '@/lib/client';
+import { FEED_CAMPAIGNS } from '@/lib/feed';
 import { useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -67,7 +69,7 @@ export default function MoldEditor({
   edition?: boolean;
 }) {
   const [m, setM] = useState<Mold>(structuredClone(initial)),
-    [tab, setTab] = useState<'slots' | 'colors' | 'style' | 'size'>('slots'),
+    [tab, setTab] = useState<'slots' | 'colors' | 'style' | 'art' | 'size'>('slots'),
     /** Tamanho da arte em teste: só vira definitivo numa cópia do molde. */
     [size, setSize] = useState<Artboard | undefined>(initial.artboard),
     [cutNotes, setCutNotes] = useState<string[]>([]),
@@ -158,6 +160,30 @@ export default function MoldEditor({
     const kept = selected.filter((id) => m.slots.some((s) => s.id === id));
     return kept.length ? kept : [m.slots[selection.index]?.id].filter(Boolean);
   }, [selected, m.slots, selection.index]);
+  /** Envia uma arte nova: fundo do encarte (mantém espaços) ou fundo dos posts de Feed. */
+  async function swapBackground(file: File | undefined, target: 'mold' | 'feed') {
+    if (!file) return;
+    setBusy(true);
+    setError('');
+    try {
+      const a = await upload(file);
+      if (target === 'feed') {
+        setM((cur) => ({ ...cur, style: { ...cur.style, feedImage: a, feedTheme: 'custom' } }));
+        return;
+      }
+      const r0 = m.background.width / m.background.height,
+        r1 = a.width / a.height;
+      setM((cur) => ({ ...cur, background: a }));
+      if (Math.abs(r0 - r1) / r0 > 0.02)
+        setError(
+          'Fundo trocado, mas a proporção é diferente da arte anterior: confira se os espaços ficaram no lugar.',
+        );
+    } catch (e) {
+      setError(friendlyError(e));
+    } finally {
+      setBusy(false);
+    }
+  }
   function select(s: Selection) {
     setSelection(s);
     if (!activeIds.includes(m.slots[s.index]?.id))
@@ -512,7 +538,8 @@ export default function MoldEditor({
                 ['slots', '1. Espaços'],
                 ['colors', '2. Cores'],
                 ['style', '3. Estilo'],
-                ['size', '4. Tamanho da arte'],
+                ['art', '4. Fundo e redes'],
+                ['size', '5. Tamanho da arte'],
               ] as const
             ).map(([key, label]) => (
               <button
@@ -819,6 +846,114 @@ export default function MoldEditor({
               >
                 {edition ? 'Usar este tamanho neste encarte' : 'Criar cópia do molde neste tamanho'}
               </Button>
+            </>
+          )}
+          {tab === 'art' && (
+            <>
+              <h2>Personalizar a arte</h2>
+              <h3>Fundo do encarte</h3>
+              <p className="muted-note">
+                Troque a arte de fundo (ex.: versão de Natal) mantendo os espaços, preços e validade
+                no lugar. Use uma arte do mesmo tamanho para nada sair do lugar.
+              </p>
+              <label className="upload-label secondary">
+                <span>{busy ? 'Enviando…' : 'Trocar arte de fundo'}</span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  hidden
+                  disabled={busy}
+                  onChange={(e) => void swapBackground(e.target.files?.[0], 'mold')}
+                />
+              </label>
+              <h3>Faixas que sobram (Feed e Story)</h3>
+              <div className="two-fields">
+                <TextField
+                  label="Cor das faixas"
+                  type="color"
+                  value={m.style.bandColor ?? '#ffffff'}
+                  onChange={(v) => setM({ ...m, style: { ...m.style, bandColor: v } })}
+                />
+                <Button
+                  variant="outline"
+                  disabled={m.style.bandColor === undefined}
+                  onClick={() => setM({ ...m, style: { ...m.style, bandColor: undefined } })}
+                >
+                  Cor automática
+                </Button>
+              </div>
+              <h3>Fundo dos posts de Feed</h3>
+              <Choice
+                label="Fundo do Feed"
+                value={m.style.feedTheme ?? 'auto'}
+                onChange={(v) => setM({ ...m, style: { ...m.style, feedTheme: v } })}
+                options={[
+                  { value: 'auto', label: 'Automático (pelo nome/dia do molde)' },
+                  { value: 'none', label: 'Sem campanha (topo do encarte + cor das faixas)' },
+                  { value: 'custom', label: 'Minha arte (enviar imagem 1080×1350)' },
+                  ...Object.keys(FEED_CAMPAIGNS).map((k) => ({
+                    value: k,
+                    label: 'Campanha: ' + k.replaceAll('-', ' '),
+                  })),
+                ]}
+              />
+              {m.style.feedTheme === 'custom' && (
+                <>
+                  <label className="upload-label secondary">
+                    <span>
+                      {m.style.feedImage
+                        ? 'Trocar fundo do Feed (' + m.style.feedImage.name + ')'
+                        : 'Enviar fundo do Feed'}
+                    </span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      hidden
+                      disabled={busy}
+                      onChange={(e) => void swapBackground(e.target.files?.[0], 'feed')}
+                    />
+                  </label>
+                  <label className="field">
+                    <span>Onde começam as ofertas: {m.style.feedTop ?? 300} px do topo</span>
+                    <Input
+                      type="range"
+                      min={0}
+                      max={700}
+                      step={10}
+                      value={m.style.feedTop ?? 300}
+                      onChange={(e) =>
+                        setM({ ...m, style: { ...m.style, feedTop: Number(e.target.value) } })
+                      }
+                    />
+                  </label>
+                </>
+              )}
+              <h3>Validade no Feed</h3>
+              <label className="field">
+                <span>Tamanho: {m.style.feedValiditySize ?? 100}%</span>
+                <Input
+                  type="range"
+                  min={50}
+                  max={300}
+                  step={10}
+                  value={m.style.feedValiditySize ?? 100}
+                  onChange={(e) =>
+                    setM({
+                      ...m,
+                      style: { ...m.style, feedValiditySize: Number(e.target.value) },
+                    })
+                  }
+                />
+              </label>
+              <TextField
+                label="Cor da validade no Feed"
+                type="color"
+                value={m.style.feedValidityColor ?? '#f6f6f6'}
+                onChange={(v) => setM({ ...m, style: { ...m.style, feedValidityColor: v } })}
+              />
+              <p className="muted-note">
+                A validade do encarte (tamanho, cor e texto) fica na aba 3. Estilo.
+              </p>
             </>
           )}
           {tab === 'style' && (

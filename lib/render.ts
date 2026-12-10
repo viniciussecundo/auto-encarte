@@ -304,7 +304,9 @@ export async function compose(
   const original = f.s === 1 && !f.ox && !f.oy && f.W === W && f.H === H;
   const band = original
     ? null
-    : ((artboard ?? m.artboard)?.band ?? edgeColor(await loadImage(m.background.id)));
+    : ((artboard ?? m.artboard)?.band ??
+      m.style.bandColor ??
+      edgeColor(await loadImage(m.background.id)));
   // Arquivo final: camadas em 1×. Na tela o Konva multiplica pela densidade do aparelho
   // (3× no iPhone) e uma folha A4 passava do limite de canvas do celular — o PDF não saía.
   const screenRatio = K.pixelRatio;
@@ -910,7 +912,7 @@ async function exportFeed(
         const g = c.getContext('2d')!;
         if (bg) g.drawImage(bg, 0, 0, FEED_W, FEED_H);
         else {
-          g.fillStyle = edgeColor(await loadImage(m.background.id));
+          g.fillStyle = m.style.bandColor ?? edgeColor(await loadImage(m.background.id));
           g.fillRect(0, 0, FEED_W, FEED_H);
           g.drawImage(src, 0, 0, src.width, headH, 0, 0, FEED_W, headH);
         }
@@ -932,14 +934,17 @@ async function exportFeed(
           h,
         );
         if (line) {
-          let size = vbox.h * 0.5;
+          // Tamanho e cor da validade escolhidos no molde; cresce até a largura do post.
+          const scale = (m.style.feedValiditySize ?? 100) / 100;
+          let size = vbox.h * 0.5 * scale;
+          const maxW = scale > 1 ? Math.max(vbox.w, FEED_W - 60) : vbox.w;
           const font = (px: number) => `700 ${px}px Poppins, sans-serif`;
           g.font = font(size);
-          while (size > 10 && g.measureText(line).width > vbox.w) g.font = font((size -= 1));
-          g.fillStyle = '#F6F6F6';
+          while (size > 10 && g.measureText(line).width > maxW) g.font = font((size -= 1));
+          g.fillStyle = m.style.feedValidityColor ?? '#F6F6F6';
           g.textAlign = 'center';
           g.textBaseline = 'middle';
-          g.fillText(line, vbox.x + vbox.w / 2, vbox.y + vbox.h / 2);
+          g.fillText(line, scale > 1 ? FEED_W / 2 : vbox.x + vbox.w / 2, vbox.y + vbox.h / 2);
         }
         outputs.push({
           url: c.toDataURL(mime, jpg ? 0.95 : undefined),

@@ -2882,3 +2882,4 @@ h2 {
 .unit-quick { display: flex; gap: 4px; }
 .unit-quick button { flex: 1; padding: 3px 0; font-size: 0.72rem; font-weight: 800; border: 1px solid var(--border); border-radius: 6px; background: var(--card); color: inherit; cursor: pointer; }
 .unit-quick button.on { background: var(--primary); color: var(--primary-foreground); border-color: var(--primary); }
+.muted-note { font-size: 0.8rem; opacity: 0.75; margin: 0 0 6px; }
