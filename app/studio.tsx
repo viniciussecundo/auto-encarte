@@ -108,6 +108,7 @@ import {
   NEW_CLIENT,
   type Client,
   type Badge,
+  type Theme as ArtTheme,
   type Approval,
   slotColors,
   canSpan as canSpanAt,
@@ -141,6 +142,7 @@ type Data = {
   molds: Mold[];
   clients?: Client[];
   badges?: Badge[];
+  themes?: ArtTheme[];
   approvals?: Approval[];
   editions: Edition[];
   warnings?: string[];
@@ -2028,6 +2030,12 @@ export default function Studio() {
                 editingMold.gondola ? stageOffers : editingMold.edition ? currentOffers : undefined
               }
               onClose={() => setEditingMold(null)}
+              themes={data?.themes ?? []}
+              onSaveTheme={async (t) => {
+                const saved = await save<ArtTheme>('themes', { ...t, version: 0 });
+                setData((d) => (d ? { ...d, themes: [saved, ...(d.themes ?? [])] } : d));
+                return saved;
+              }}
               onSave={async (m) => {
                 if (editingMold.gondola) {
                   setGondolaMold(m);
