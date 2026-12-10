@@ -11,6 +11,7 @@ export async function GET() {
       molds: [],
       clients: [],
       badges: [],
+      themes: [],
       approvals: [],
       editions: [],
       warnings: [],

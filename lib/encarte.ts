@@ -21,6 +21,42 @@ export type Slot = Box & {
   price: Box;
   colors?: SlotColors;
 };
+/** Elemento livre na arte (como no Canva): texto, imagem ou forma, em frações da arte. */
+export type MoldElement = {
+  id: string;
+  kind: 'text' | 'image' | 'rect' | 'ellipse';
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** Graus, girando pelo canto superior esquerdo. */
+  rotation?: number;
+  text?: string;
+  font?: string;
+  color?: string;
+  weight?: 'bold' | 'normal' | 'black';
+  align?: 'left' | 'center' | 'right';
+  stroke?: string;
+  asset?: Asset;
+  fill?: string;
+  /** Arredondamento do retângulo (% da menor medida). */
+  radius?: number;
+  opacity?: number;
+  locked?: boolean;
+  /** Na frente dos produtos (padrão) ou atrás deles, logo acima do fundo. */
+  behind?: boolean;
+};
+export function newElement(kind: MoldElement['kind'], asset?: Asset): MoldElement {
+  const base = { id: uid(), kind, x: 0.3, y: 0.4, w: 0.4, h: 0.08 };
+  if (kind === 'text')
+    return { ...base, text: 'SEU TEXTO', color: '#ffffff', weight: 'bold', align: 'center' };
+  if (kind === 'image' && asset) {
+    const w = 0.3,
+      h = Math.min(0.5, (w * asset.height) / asset.width);
+    return { ...base, w, h, asset };
+  }
+  return { ...base, h: 0.1, fill: '#e30613', radius: kind === 'rect' ? 20 : undefined };
+}
 export type Mold = {
   id: string;
   name: string;
@@ -32,6 +68,8 @@ export type Mold = {
   background: Asset;
   slots: Slot[];
   validity: Box;
+  /** Textos, imagens e formas livres por cima da arte (camadas na ordem da lista). */
+  elements?: MoldElement[];
   /** Outras faixas de validade com o mesmo texto (gôndola: uma em cada cartaz da folha). */
   extraValidity?: Box[];
   style: {
@@ -136,6 +174,33 @@ export type OfferBadge = {
 };
 export type BadgeShape = 'estrela' | 'circulo' | 'faixa';
 /** Selo guardado na biblioteca (os enviados pela agência). */
+/** Visual salvo para reaplicar (Natal, Black Friday…): estilo e elementos, sem o fundo. */
+export type Theme = {
+  id: string;
+  name: string;
+  client?: string;
+  style: Partial<Mold['style']>;
+  elements?: MoldElement[];
+  version: number;
+  updatedAt?: string;
+};
+/** Partes do estilo que um tema leva (fundo do Feed incluso; posições dos espaços não). */
+export function themeFrom(m: Mold, name: string): Omit<Theme, 'version'> {
+  return {
+    id: uid(),
+    name,
+    client: m.client,
+    style: structuredClone(m.style),
+    elements: structuredClone(m.elements ?? []),
+  };
+}
+export function applyTheme(m: Mold, t: Theme): Mold {
+  return {
+    ...m,
+    style: { ...m.style, ...structuredClone(t.style) },
+    elements: structuredClone(t.elements ?? []).map((e) => ({ ...e, id: uid() })),
+  };
+}
 export type Badge = OfferBadge & {
   id: string;
   client?: string;
@@ -1164,6 +1229,8 @@ export type ExportOptions = {
   separate?: boolean;
   /** Posts de Feed 1080×1350 como na Canva: fundo da campanha + linhas do encarte + validade. */
   feed?: boolean;
+  /** Só o primeiro post (prévia no editor). */
+  previewFirst?: boolean;
 };
 export const JPG_QUALITY = { compressao: 0.8, alta: 0.95, maxima: 1 } as const;
 /** Limite seguro de canvas nos navegadores (iPhone incluso). */

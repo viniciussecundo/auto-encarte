@@ -8,6 +8,7 @@ import {
   type Offer,
   type Box,
   type PartKey,
+  type MoldElement,
 } from '@/lib/encarte';
 
 type EditPart = 'photo' | 'name' | 'price' | PartKey;
@@ -35,6 +36,9 @@ export default function CanvasPreview({
   validityActive = false,
   onValiditySelect,
   onValidityChange,
+  activeElement,
+  onElementSelect,
+  onElementChange,
 }: {
   mold: Mold;
   offers?: Offer[];
@@ -61,6 +65,10 @@ export default function CanvasPreview({
   validityActive?: boolean;
   onValiditySelect?: (on: boolean) => void;
   onValidityChange?: (v: ValidityEdit) => void;
+  /** Elementos livres: o ativo pode ser arrastado, girado e redimensionado. */
+  activeElement?: string | null;
+  onElementSelect?: (id: string | null) => void;
+  onElementChange?: (e: MoldElement) => void;
 }) {
   const host = useRef<HTMLDivElement>(null),
     wrapper = useRef<HTMLDivElement>(null);
@@ -75,6 +83,8 @@ export default function CanvasPreview({
     onZoom,
     onValiditySelect,
     onValidityChange,
+    onElementSelect,
+    onElementChange,
   });
   /** Parte em edição (foto, nome, selo ou peça do selo); persiste enquanto a cena é refeita. */
   const part = useRef<EditPart>('photo');
@@ -209,6 +219,8 @@ export default function CanvasPreview({
       onZoom,
       onValiditySelect,
       onValidityChange,
+      onElementSelect,
+      onElementChange,
     };
   }, [
     onSelect,
@@ -220,9 +232,12 @@ export default function CanvasPreview({
     onZoom,
     onValiditySelect,
     onValidityChange,
+    onElementSelect,
+    onElementChange,
   ]);
   const clickable = Boolean(onOfferSelect),
-    editsValidity = Boolean(onValidityChange);
+    editsValidity = Boolean(onValidityChange),
+    editsElements = Boolean(onElementChange);
   useEffect(() => {
     let disposed = false;
     const el = document.createElement('div');
@@ -850,6 +865,71 @@ export default function CanvasPreview({
             );
           outlines.draw();
         }
+        // Elementos livres (texto, imagem, forma): clicar escolhe; o ativo arrasta, gira e
+        // muda de tamanho. Travados não respondem ao clique (destrave na lista de camadas).
+        if (editsElements && mold.elements?.length) {
+          const el2 = new K.Layer(fit);
+          stage.add(el2);
+          for (const e of mold.elements) {
+            if (e.locked) continue;
+            const on = e.id === activeElement;
+            const r = new K.Rect({
+              x: e.x * W,
+              y: e.y * H,
+              width: e.w * W,
+              height: e.h * H,
+              rotation: e.rotation ?? 0,
+              stroke: on ? '#a855f7' : 'transparent',
+              strokeWidth: 2,
+              dash: [8, 5],
+              fill: 'transparent',
+              draggable: on,
+              editorPart: true,
+            });
+            r.on('mouseenter', () => {
+              stage.container().style.cursor = on ? 'move' : 'pointer';
+              if (!on) r.stroke('#a855f780');
+              el2.batchDraw();
+            });
+            r.on('mouseleave', () => {
+              stage.container().style.cursor = '';
+              if (!on) r.stroke('transparent');
+              el2.batchDraw();
+            });
+            r.on('click tap', (ev) => {
+              ev.cancelBubble = true;
+              if (!on) callbacks.current.onElementSelect?.(e.id);
+            });
+            const commit = () =>
+              callbacks.current.onElementChange?.({
+                ...e,
+                x: r.x() / W,
+                y: r.y() / H,
+                w: (r.width() * r.scaleX()) / W,
+                h: (r.height() * r.scaleY()) / H,
+                rotation: Math.round(r.rotation()),
+              });
+            r.on('dragend', commit);
+            r.on('transformend', commit);
+            el2.add(r);
+            if (on)
+              el2.add(
+                new K.Transformer({
+                  nodes: [r],
+                  rotateEnabled: true,
+                  flipEnabled: false,
+                  keepRatio: e.kind === 'image',
+                  borderStroke: '#a855f7',
+                  anchorStroke: '#a855f7',
+                  anchorSize: coarse ? 22 : 9,
+                  rotationSnaps: [0, 90, 180, 270],
+                  boundBoxFunc: (old, next) =>
+                    Math.abs(next.width) < 8 || Math.abs(next.height) < 8 ? old : next,
+                }),
+              );
+          }
+          el2.draw();
+        }
         // Troca a cena antiga pela nova no mesmo quadro.
         el.style.display = '';
         shown.current?.();
@@ -879,6 +959,8 @@ export default function CanvasPreview({
     activeOffer,
     validityActive,
     editsValidity,
+    editsElements,
+    activeElement,
     coarse,
   ]);
   return (

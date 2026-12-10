@@ -338,6 +338,80 @@ export async function compose(
   try {
     layer.add(new K.Rect({ width: W, height: H, fill: 'white' }));
     layer.add(new K.Image({ image: await loadImage(m.background.id), width: W, height: H }));
+    // Elementos livres (texto, imagem, forma): os de trás logo acima do fundo.
+    for (const e of m.elements ?? []) if (e.font) await loadFont(e.font);
+    const drawElements = async (behind: boolean) => {
+      for (const e of m.elements ?? []) {
+        if (Boolean(e.behind) !== behind) continue;
+        const w = e.w * W,
+          h = e.h * H;
+        const g = new K.Group({
+          x: e.x * W,
+          y: e.y * H,
+          rotation: e.rotation ?? 0,
+          opacity: e.opacity ?? 1,
+        });
+        if (e.kind === 'rect')
+          g.add(
+            new K.Rect({
+              width: w,
+              height: h,
+              fill: e.fill ?? '#e30613',
+              cornerRadius: (Math.min(w, h) * (e.radius ?? 0)) / 100,
+              stroke: e.stroke,
+              strokeWidth: e.stroke ? Math.min(w, h) * 0.04 : 0,
+            }),
+          );
+        else if (e.kind === 'ellipse')
+          g.add(
+            new K.Ellipse({
+              x: w / 2,
+              y: h / 2,
+              radiusX: w / 2,
+              radiusY: h / 2,
+              fill: e.fill ?? '#e30613',
+              stroke: e.stroke,
+              strokeWidth: e.stroke ? Math.min(w, h) * 0.04 : 0,
+            }),
+          );
+        else if (e.kind === 'image' && e.asset) {
+          try {
+            g.add(new K.Image({ image: await loadImage(e.asset.id), width: w, height: h }));
+          } catch {
+            warnings.push('Imagem do elemento não carregou.');
+          }
+        } else if (e.kind === 'text' && e.text) {
+          const lines = e.text.split('\n').length;
+          const font = e.font ?? m.style.font;
+          const t = new K.Text({
+            width: w,
+            text: e.text,
+            fontFamily: font,
+            fontStyle: e.weight === 'normal' ? 'normal' : 'bold',
+            fontSize: (h / lines) * 0.82,
+            lineHeight: 1.05,
+            fill: e.color ?? '#ffffff',
+            align: e.align ?? 'center',
+            wrap: 'none',
+          });
+          const widest = () => Math.max(...e.text!.split('\n').map((l) => t.measureSize(l).width));
+          while (t.fontSize() > 4 && widest() > w) t.fontSize(t.fontSize() - 1);
+          t.y((h - t.height()) / 2);
+          if (e.stroke) {
+            t.stroke(e.stroke);
+            t.strokeWidth(t.fontSize() * 0.09);
+            t.fillAfterStrokeEnabled(true);
+          } else if (e.weight === 'black') {
+            t.stroke(e.color ?? '#ffffff');
+            t.strokeWidth(t.fontSize() * 0.055);
+            t.lineJoin('round');
+          }
+          g.add(t);
+        }
+        layer.add(g);
+      }
+    };
+    await drawElements(true);
     /** `line`: texto de uma linha só (partes do preço), reduz até caber na largura. */
     const fitText = (
       text: string,
@@ -688,6 +762,7 @@ export async function compose(
       fitText(o.unit, unit.at, unit.size, colors.priceText, 'center', true, pf, pw, pfx);
       box.parts = parts;
     }
+    await drawElements(false);
     // Elementos que a área de trabalho corta (modo Preencher) são sinalizados, nunca escondidos.
     const cuts: {
       index: number;
@@ -980,11 +1055,13 @@ async function exportFeed(
           url: c.toDataURL(mime, jpg ? 0.95 : undefined),
           filename: `${name}-feed-${i + 1}-${n + 1}.${jpg ? 'jpg' : 'png'}`,
         });
+        if (opts.previewFirst) break;
       }
     } finally {
       scene?.stage.destroy();
       host.remove();
     }
+    if (opts.previewFirst && outputs.length) break;
   }
   const { zip, dataUrlBytes } = await import('./zip');
   const one = outputs.length === 1;
