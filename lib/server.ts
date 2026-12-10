@@ -116,6 +116,12 @@ const mold = z.object({
     nameCase: z.enum(['upper', 'original']).optional(),
     nameAlign: z.enum(['left', 'center', 'right']).optional(),
     priceRadius: z.number().min(0).max(50).optional(),
+    bandColor: color.optional(),
+    feedTheme: z.string().max(40).optional(),
+    feedImage: asset.optional(),
+    feedTop: z.number().min(0).max(1200).optional(),
+    feedValiditySize: z.number().min(50).max(300).optional(),
+    feedValidityColor: color.optional(),
   }),
   safeMargin: z.number().min(0).max(2000).optional(),
   artboard: z

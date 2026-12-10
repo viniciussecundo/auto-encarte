@@ -60,6 +60,17 @@ export type Mold = {
     nameAlign?: 'left' | 'center' | 'right';
     /** Arredondamento do selo em % da altura (0 = reto, 50 = pílula). */
     priceRadius?: number;
+    /** Cor das faixas que sobram no Feed/Story (sem ela, a cor da borda do fundo). */
+    bandColor?: string;
+    /** Fundo dos posts de Feed: 'auto' (pelo nome/dia), 'none', 'custom' (feedImage) ou uma campanha. */
+    feedTheme?: string;
+    /** Fundo próprio do Feed (1080×1350), ex.: arte de Natal. */
+    feedImage?: Asset;
+    /** Onde começam as ofertas no fundo próprio (px de 1350). */
+    feedTop?: number;
+    /** Tamanho (%) e cor da validade nos posts de Feed. */
+    feedValiditySize?: number;
+    feedValidityColor?: string;
   };
   /** Área de trabalho (tamanho da arte). Sem ela vale o tamanho original do fundo. */
   artboard?: Artboard;

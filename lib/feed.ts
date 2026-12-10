@@ -54,8 +54,24 @@ function c(
 
 const plain = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
-/** Campanha do molde pelo nome e, se não achar, pelo dia. Sem campanha: undefined. */
-export function feedCampaign(m: Pick<Mold, 'name' | 'day'>): FeedCampaign | undefined {
+/** Fundo do Feed escolhido no molde (Personalizar arte) ou, no automático, pelo nome/dia. */
+export function feedCampaign(
+  m: Pick<Mold, 'name' | 'day'> & { style?: Partial<Mold['style']> },
+): FeedCampaign | undefined {
+  const theme = m.style?.feedTheme ?? 'auto';
+  if (theme === 'none') return;
+  if (theme === 'custom') {
+    const img = m.style?.feedImage;
+    if (!img) return;
+    const top = m.style?.feedTop ?? 300;
+    return {
+      image: '/api/assets/' + encodeURIComponent(img.id),
+      grid: [top, FEED_H - 150],
+      validity: { x: 90, y: FEED_H - 140, w: 900, h: 110 },
+      match: [],
+    };
+  }
+  if (theme !== 'auto') return FEED_CAMPAIGNS[theme];
   for (const text of [m.name, m.day ?? '']) {
     const t = plain(text);
     for (const k of Object.values(FEED_CAMPAIGNS))
