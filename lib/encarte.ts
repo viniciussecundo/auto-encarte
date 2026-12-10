@@ -368,7 +368,34 @@ const BY_WEIGHT = new RegExp(
       'alcatra',
       'patinho',
       'acem',
-      'acem',
+      'peito bovino',
+      'lombinho',
+      'carne especial',
+      'mocoto',
+      'bucho',
+      'rabada',
+      'chispe',
+      'xispe',
+      'orelha',
+      'garganta',
+      'barriga',
+      'picadinho',
+      'copa lombo',
+      'carre',
+      'drumet',
+      'salsicha',
+      'pe de galinha',
+      'pescoco',
+      'passarinho',
+      'strogonoff',
+      'queijo minas',
+      'queijo mussarela',
+      'berinjela',
+      'alho',
+      'caqui',
+      'coco seco',
+      'peca inteira',
+      'pedaco',
       'coxao',
       'musculo',
       'cupim',
@@ -429,7 +456,6 @@ const BY_WEIGHT = new RegExp(
       'melao',
       'manga',
       'abacate',
-      'uva',
       'pera',
       'goiaba',
       'maracuja',
@@ -440,7 +466,6 @@ const BY_WEIGHT = new RegExp(
       'pessego',
       'ameixa',
       'kiwi',
-      'morango',
       'mussarela',
       'mucarela',
       'queijo prato',
@@ -456,17 +481,21 @@ const BY_WEIGHT = new RegExp(
 );
 /** Itens normalmente vendidos por unidade mesmo sendo hortifrúti (maço, pé, unidade). */
 const BY_PIECE =
-  /\b(alface|couve|cheiro verde|salsinha|cebolinha|coentro|repolho|brocolis|couve flor|rucula|agriao|espinafre|hortela|abacaxi|melancia inteira|coco)\b/;
+  /\b(alface|couve|cheiro verde|salsinha|cebolinha|coentro|repolho|brocolis|couve flor|rucula|agriao|espinafre|hortela|abacaxi|melancia inteira|coco verde|uva|morango|mamao papaia|papaia|ovo|ovos)\b/;
 
 /**
  * Unidade dita na própria lista, sem adivinhar: "1kg", "500g", "2 kg" e "un/pct/cx/bdj" são
  * embalagem (CADA); "kg" solto, "o kg", "/kg", "quilo" e "granel" são preço por quilo (KG).
  * Sem nada disso, devolve null.
  */
-export function unitHint(s: string): 'KG' | 'CADA' | null {
+export function unitHint(s: string): string | null {
   const n = normalize(s).replace(/(\d),(\d)/g, '$1.$2');
+  // Frios fatiados vendidos por porção: "Presunto fatiado 100g" → preço a cada 100G.
+  const slice =
+    /\bfatiad\w*\b.*?\b(\d{2,3})\s*(g|gr|grs)\b|\b(\d{2,3})\s*(g|gr|grs)\b.*\bfatiad/.exec(n);
+  if (slice) return `${slice[1] ?? slice[3]}G`;
   if (
-    /\b(bdj|bandeja|un|und|unid|unidade|unidades|cada|pct|pacote|cx|caixa|fardo|lata|garrafa|kit|duzia|maco|pe)\b/.test(
+    /\b(bdj|bandeja|un|und|unid|unidade|unidades|cada|pct|pacote|cx|caixa|fardo|lata|garrafa|kit|duzia|maco|cartela|pack|sache|tp)\b|\bpe\b(?! de)|\bc\/\s*\d+/.test(
       n,
     )
   )
