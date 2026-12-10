@@ -25,6 +25,7 @@ import {
   type SlotColors,
   ARTBOARD_MAX,
   FONTS,
+  CANVA_PRICE_LOOK,
   ARTBOARD_PRESETS,
   type Artboard,
   type ArtboardPreset,
@@ -996,6 +997,44 @@ export default function MoldEditor({
                   ]}
                 />
               </div>
+              <label className="check-field">
+                <input
+                  type="checkbox"
+                  checked={m.style.nameAuto ?? false}
+                  onChange={(e) =>
+                    setM({ ...m, style: { ...m.style, nameAuto: e.target.checked || undefined } })
+                  }
+                />
+                <span>Nome maior nos espaços grandes</span>
+              </label>
+              <label className="check-field">
+                <input
+                  type="checkbox"
+                  checked={m.style.textShadow ?? false}
+                  onChange={(e) =>
+                    setM({
+                      ...m,
+                      style: { ...m.style, textShadow: e.target.checked || undefined },
+                    })
+                  }
+                />
+                <span>Sombra no nome, preço e validade</span>
+              </label>
+              <div className="two-fields">
+                <TextField
+                  label="Contorno do nome"
+                  type="color"
+                  value={m.style.nameStroke ?? '#000000'}
+                  onChange={(v) => setM({ ...m, style: { ...m.style, nameStroke: v } })}
+                />
+                <Button
+                  variant="outline"
+                  disabled={m.style.nameStroke === undefined}
+                  onClick={() => setM({ ...m, style: { ...m.style, nameStroke: undefined } })}
+                >
+                  Sem contorno
+                </Button>
+              </div>
               <Choice
                 label="Alinhamento do nome"
                 value={m.style.nameAlign ?? 'left'}
@@ -1012,6 +1051,68 @@ export default function MoldEditor({
                 ]}
               />
               <h3>Selo de preço</h3>
+              <Button
+                variant="outline"
+                onClick={() => setM({ ...m, style: { ...m.style, ...CANVA_PRICE_LOOK } })}
+              >
+                Aplicar estilo Canva
+              </Button>
+              <Choice
+                label="Espessura do preço"
+                value={m.style.priceWeight ?? 'bold'}
+                onChange={(v) =>
+                  setM({
+                    ...m,
+                    style: { ...m.style, priceWeight: v as 'normal' | 'bold' | 'black' },
+                  })
+                }
+                options={[
+                  { value: 'normal', label: 'Normal' },
+                  { value: 'bold', label: 'Negrito' },
+                  { value: 'black', label: 'Extra grosso (Canva)' },
+                ]}
+              />
+              <div className="two-fields">
+                {(
+                  [
+                    ['priceNumSize', 'Número'],
+                    ['priceCentsSize', 'Centavos'],
+                    ['priceCurSize', 'R$'],
+                    ['priceUnitSize', 'KG / CADA'],
+                  ] as const
+                ).map(([k, label]) => (
+                  <label key={k} className="field">
+                    <span>
+                      {label}: {m.style[k] ?? 100}%
+                    </span>
+                    <Input
+                      type="range"
+                      min={50}
+                      max={200}
+                      step={5}
+                      value={m.style[k] ?? 100}
+                      onChange={(e) =>
+                        setM({ ...m, style: { ...m.style, [k]: Number(e.target.value) } })
+                      }
+                    />
+                  </label>
+                ))}
+              </div>
+              <div className="two-fields">
+                <TextField
+                  label="Contorno do preço"
+                  type="color"
+                  value={m.style.priceStroke ?? '#000000'}
+                  onChange={(v) => setM({ ...m, style: { ...m.style, priceStroke: v } })}
+                />
+                <Button
+                  variant="outline"
+                  disabled={m.style.priceStroke === undefined}
+                  onClick={() => setM({ ...m, style: { ...m.style, priceStroke: undefined } })}
+                >
+                  Sem contorno
+                </Button>
+              </div>
               <Choice
                 label="Fonte do preço"
                 value={m.style.priceFont ?? ''}

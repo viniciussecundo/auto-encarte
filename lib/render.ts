@@ -348,7 +348,11 @@ export async function compose(
       line = false,
       font = m.style.font,
       weight = 'bold',
+      fx: { stroke?: string; heavy?: boolean } = {},
     ) => {
+      // 'black': mesma fonte com contorno da própria cor (engrossa o traço, como na Canva).
+      const heavy = weight === 'black' || fx.heavy;
+      if (weight === 'black') weight = 'bold';
       const t = new K.Text({
         x: b.x,
         y: b.y,
@@ -370,6 +374,23 @@ export async function compose(
       if (t.height() > b.h + 0.5) warnings.push('Texto não cabe: ' + text.slice(0, 50));
       t.height(b.h);
       if (!line) t.ellipsis(true);
+      const fs = t.fontSize();
+      if (fx.stroke) {
+        // Contorno por trás do texto (não come a letra).
+        t.stroke(fx.stroke);
+        t.strokeWidth(fs * 0.09);
+        t.fillAfterStrokeEnabled(true);
+      } else if (heavy) {
+        t.stroke(color);
+        t.strokeWidth(fs * 0.055);
+        t.lineJoin('round');
+      }
+      if (m.style.textShadow) {
+        t.shadowColor('#000000');
+        t.shadowOpacity(0.35);
+        t.shadowBlur(fs * 0.08);
+        t.shadowOffset({ x: fs * 0.03, y: fs * 0.04 });
+      }
       layer.add(t);
       return t;
     };
@@ -400,6 +421,11 @@ export async function compose(
         validityBoxes.push(area);
         if (!n) validityBox = area;
       }
+    // Nome maior nos espaços grandes (ex.: oferta do dia ocupando duas linhas), se ligado.
+    const areas = m.slots.map((x) => x.w * x.h).sort((a, b) => a - b);
+    const typical = areas[Math.floor(areas.length / 2)] || 1;
+    const nameGrow = (x: Box) =>
+      m.style.nameAuto ? Math.min(1.8, Math.max(1, Math.sqrt((x.w * x.h) / typical))) : 1;
     for (let i = 0; i < Math.min(m.slots.length, offers.length); i++) {
       const o = offers[i];
       if (o.covered && offers[i - 1]?.highlight) {
@@ -531,12 +557,13 @@ export async function compose(
         fitText(
           m.style.nameCase === 'original' ? o.description : o.description.toUpperCase(),
           nameBox,
-          ((m.style.size * W) / 1000) * size.name,
+          ((m.style.size * W) / 1000) * size.name * nameGrow(s),
           colors.text,
           m.style.nameAlign ?? 'left',
           false,
           m.style.font,
           m.style.nameWeight ?? 'bold',
+          { stroke: m.style.nameStroke },
         );
       if (print && o.cents === null) continue;
       const p = scaleBox(absolute(s, s.price, W, H), size.price, area);
@@ -592,6 +619,9 @@ export async function compose(
             (m.style.priceRadius !== undefined ? m.style.priceRadius / 100 : big ? 0.34 : 0.38),
         }),
       );
+      const pw = m.style.priceWeight ?? 'bold',
+        pk = (v?: number) => (v ?? 100) / 100,
+        pfx = { stroke: m.style.priceStroke };
       const main = o.cents === null ? '?' : String(Math.floor(o.cents / 100)),
         dec = o.cents === null ? '??' : String(o.cents % 100).padStart(2, '0');
       // Cada peça do selo (cifrão, número, centavos, unidade) pode ser movida e escalada.
@@ -612,17 +642,17 @@ export async function compose(
         big
           ? { x: p.x + p.w * 0.045, y: p.y + p.h * 0.5, w: p.w * 0.2, h: p.h * 0.34 }
           : { x: p.x + p.w * 0.035, y: p.y + p.h * 0.38, w: p.w * 0.16, h: p.h * 0.3 },
-        p.h * (big ? 0.3 : 0.22),
+        p.h * (big ? 0.3 : 0.22) * pk(m.style.priceCurSize),
       );
-      fitText(o.currency ?? 'R$', cur.at, cur.size, colors.priceText, 'left', true, pf);
+      fitText(o.currency ?? 'R$', cur.at, cur.size, colors.priceText, 'left', true, pf, pw, pfx);
       // Valor e centavos formam um bloco: o número começa logo após o "R$" e os centavos
       // vêm colados nele, como no selo da Canva.
       const measure = (text: string, size: number) =>
         new K.Text({ text, fontSize: size, fontFamily: pf, fontStyle: 'bold' }).width();
       const start = p.x + p.w * (big ? 0.2 : 0.14),
         limit = p.x + p.w * 0.97;
-      let mainSize = p.h * (big ? 1.12 : 0.95),
-        centsSize = p.h * (big ? 0.5 : 0.56);
+      let mainSize = p.h * (big ? 1.12 : 0.95) * pk(m.style.priceNumSize),
+        centsSize = p.h * (big ? 0.5 : 0.56) * pk(m.style.priceCentsSize);
       while (
         start + measure(main, mainSize) + measure(',' + dec, centsSize) > limit &&
         mainSize > p.h * 0.5
@@ -638,7 +668,7 @@ export async function compose(
         { x: start, y: p.y + p.h * 0.5 - mainSize * 0.5, w: mainWidth + 2, h: mainSize * 1.1 },
         mainSize,
       );
-      fitText(main, num.at, num.size, colors.priceText, 'left', true, pf);
+      fitText(main, num.at, num.size, colors.priceText, 'left', true, pf, pw, pfx);
       const cents = place(
         'dec',
         {
@@ -649,13 +679,13 @@ export async function compose(
         },
         centsSize,
       );
-      fitText(',' + dec, cents.at, cents.size, colors.priceText, 'left', true, pf);
+      fitText(',' + dec, cents.at, cents.size, colors.priceText, 'left', true, pf, pw, pfx);
       const unit = place(
         'unit',
         { x: centsX, y: p.y + p.h * 0.6, w: Math.min(centsWidth, limit - centsX), h: p.h * 0.32 },
-        p.h * 0.26,
+        p.h * 0.26 * pk(m.style.priceUnitSize),
       );
-      fitText(o.unit, unit.at, unit.size, colors.priceText, 'center', true, pf);
+      fitText(o.unit, unit.at, unit.size, colors.priceText, 'center', true, pf, pw, pfx);
       box.parts = parts;
     }
     // Elementos que a área de trabalho corta (modo Preencher) são sinalizados, nunca escondidos.

@@ -60,6 +60,20 @@ export type Mold = {
     nameAlign?: 'left' | 'center' | 'right';
     /** Arredondamento do selo em % da altura (0 = reto, 50 = pílula). */
     priceRadius?: number;
+    /** Espessura do preço: normal, negrito ou extra (mais grosso, como nas artes da Canva). */
+    priceWeight?: 'normal' | 'bold' | 'black';
+    /** Tamanho (%) de cada peça do selo: número, centavos, "R$" e unidade. */
+    priceNumSize?: number;
+    priceCentsSize?: number;
+    priceCurSize?: number;
+    priceUnitSize?: number;
+    /** Contorno do preço e do nome (cor); sem valor, sem contorno. */
+    priceStroke?: string;
+    nameStroke?: string;
+    /** Sombra leve no preço e no nome. */
+    textShadow?: boolean;
+    /** Nome cresce nos espaços maiores (ex.: oferta do dia ocupando duas linhas). */
+    nameAuto?: boolean;
     /** Cor das faixas que sobram no Feed/Story (sem ela, a cor da borda do fundo). */
     bandColor?: string;
     /** Fundo dos posts de Feed: 'auto' (pelo nome/dia), 'none', 'custom' (feedImage) ou uma campanha. */
@@ -739,17 +753,22 @@ export function suggest(offer: Offer, products: Product[]) {
       if (l[i] && !out.some((x) => x.product.id === l[i].product.id)) out.push(l[i]);
   return out.slice(0, 8);
 }
+/** Palavras que não identificam o produto (unidade, embalagem, ligação): não contam na sugestão. */
+const NOISE =
+  /^(kg|kgs|g|gr|grs|l|lt|lts|ml|un|und|unid|cada|pct|cx|bdj|tp|de|da|do|das|dos|e|c|com|o|a|\d+[a-z]*)$/;
 function suggestOne(description: string, products: Product[]) {
   const n = normalize(description);
   const target = canonical(n);
-  const words = new Set(n.split(' '));
+  const words = new Set(n.split(' ').filter((w) => w && !NOISE.test(w)));
   return products
     .filter((p) => !p.archived && !p.deletedAt)
     .map((p) => {
       const { canon, tokens } = indexed(p);
       const exact = canon.includes(target);
       const score = Math.max(
-        ...tokens.map((a) => {
+        ...tokens.map((all) => {
+          const a = all.filter((x) => x && !NOISE.test(x));
+          if (!a.length || !words.size) return 0;
           const overlap = a.filter((x) => words.has(x)).length;
           return overlap / Math.max(a.length, words.size);
         }),
@@ -937,6 +956,16 @@ export function priceStyleOf(style: Mold['style']): 'compacto' | 'grande' | 'cai
 }
 
 /** Texto da faixa de validade: o digitado livremente ou o padrão com a data da edição. */
+/** Visual das artes da Canva: número grosso, centavos e unidade maiores, nome cresce no espaço. */
+export const CANVA_PRICE_LOOK: Partial<Mold['style']> = {
+  priceWeight: 'black',
+  priceNumSize: 108,
+  priceCentsSize: 115,
+  priceCurSize: 100,
+  priceUnitSize: 115,
+  nameWeight: 'bold',
+  nameAuto: true,
+};
 export function validityLine(style: Mold['style'], validity: string) {
   if (style.validityText !== undefined)
     return style.validityText.replaceAll('{data}', validity.trim().toUpperCase()).trim();
