@@ -84,7 +84,7 @@ import HistoryView from './history-view';
 import CatalogReview from './catalog-review';
 import CanvaPanel from './canva-panel';
 import ThemeSwitch, { savedTheme, type Theme } from './theme-switch';
-import { request, save, upload, RequestError } from '@/lib/client';
+import { request, save, upload, RequestError, deleteRecord } from '@/lib/client';
 import {
   associate,
   applyCatalogProduct,
@@ -2032,9 +2032,22 @@ export default function Studio() {
               onClose={() => setEditingMold(null)}
               themes={data?.themes ?? []}
               onSaveTheme={async (t) => {
-                const saved = await save<ArtTheme>('themes', { ...t, version: 0 });
-                setData((d) => (d ? { ...d, themes: [saved, ...(d.themes ?? [])] } : d));
+                const saved = await save<ArtTheme>('themes', t);
+                setData((d) =>
+                  d
+                    ? {
+                        ...d,
+                        themes: [saved, ...(d.themes ?? []).filter((x) => x.id !== saved.id)],
+                      }
+                    : d,
+                );
                 return saved;
+              }}
+              onDeleteTheme={async (t) => {
+                await deleteRecord('themes', t.id, t.version);
+                setData((d) =>
+                  d ? { ...d, themes: (d.themes ?? []).filter((x) => x.id !== t.id) } : d,
+                );
               }}
               onSave={async (m) => {
                 if (editingMold.gondola) {

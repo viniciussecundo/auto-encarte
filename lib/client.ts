@@ -32,7 +32,11 @@ export function changeRecord<T>(
     body: JSON.stringify({ action, version }),
   });
 }
-export function deleteRecord(kind: 'products' | 'editions', id: string, version: number) {
+export function deleteRecord(
+  kind: 'products' | 'editions' | 'themes' | 'badges',
+  id: string,
+  version: number,
+) {
   return request<{ deleted: true }>('/api/records/' + kind + '/' + encodeURIComponent(id), {
     method: 'DELETE',
     headers: { 'Content-Type': 'application/json' },

@@ -106,6 +106,7 @@ const moldStyle = z.object({
   nameCase: z.enum(['upper', 'original']).optional(),
   nameAlign: z.enum(['left', 'center', 'right']).optional(),
   priceRadius: z.number().min(0).max(50).optional(),
+  validityFont: z.enum(FONTS).optional(),
   priceWeight: z.enum(['normal', 'bold', 'black']).optional(),
   priceNumSize: z.number().min(50).max(200).optional(),
   priceCentsSize: z.number().min(50).max(200).optional(),

@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Choice, TextField } from './fields';
 import CanvasPreview, { type Selection } from './canvas-preview';
+import { ElementBar, QuickBar } from './editor-bars';
 import {
   days,
   clientOf,
@@ -53,16 +54,31 @@ function gridSize(slots: Box[]) {
   }
   return { rows: Math.max(1, byRow.size), cols: Math.max(1, ...byRow.values()) };
 }
-/** Passos do histórico: mudanças a menos de 0,6 s da anterior entram no mesmo passo. */
-let lastPush = 0;
-function historyTick() {
-  const now = Date.now(),
-    fresh = now - lastPush > 600;
-  lastPush = now;
-  return fresh;
+/**
+ * Passos do histórico: só mudanças seguidas no MESMO campo (arrastar um controle) a menos de
+ * 0,6 s viram um passo. Ações diferentes (adicionar e depois mudar a cor) ficam separadas.
+ */
+const history = new WeakMap<object, { at: number; key: string }>();
+function changedKey(a: Mold, b: Mold) {
+  const top = (Object.keys({ ...a, ...b }) as (keyof Mold)[]).filter((k) => a[k] !== b[k]);
+  const style = (Object.keys({ ...a.style, ...b.style }) as (keyof Mold['style'])[]).filter(
+    (k) => a.style[k] !== b.style[k],
+  );
+  return top.join(',') + '|' + style.join(',');
 }
-function historyReset() {
-  lastPush = 0;
+function historyTick(owner: object, key: string) {
+  const now = Date.now(),
+    last = history.get(owner);
+  history.set(owner, { at: now, key });
+  return !last || last.key !== key || now - last.at > 600;
+}
+let keySeq = 0;
+/** Chave única: atualizações por função (ex.: envio de arquivo) são sempre um passo novo. */
+function freshKey() {
+  return 'fn:' + ++keySeq;
+}
+function historyReset(owner: object) {
+  history.delete(owner);
 }
 export default function MoldEditor({
   initial,
@@ -75,6 +91,7 @@ export default function MoldEditor({
   onNewClient,
   themes = [],
   onSaveTheme,
+  onDeleteTheme,
 }: {
   initial: Mold;
   /** Clientes para escolher o dono do molde (só no cadastro, não no encarte). */
@@ -88,7 +105,9 @@ export default function MoldEditor({
   edition?: boolean;
   /** Temas salvos (Natal, Black Friday…) para aplicar com um clique. */
   themes?: Theme[];
-  onSaveTheme?: (t: Omit<Theme, 'version'>) => Promise<Theme>;
+  /** Cria (version 0) ou atualiza um tema. */
+  onSaveTheme?: (t: Theme) => Promise<Theme>;
+  onDeleteTheme?: (t: Theme) => Promise<void>;
 }) {
   const [m, setRaw] = useState<Mold>(structuredClone(initial)),
     [tab, setTab] = useState<'slots' | 'colors' | 'style' | 'art' | 'size'>('slots'),
@@ -109,22 +128,32 @@ export default function MoldEditor({
   // Histórico para Desfazer/Refazer (Ctrl+Z / Ctrl+Y). Mudanças seguidas (arrastar um
   // controle) em menos de 0,6 s viram um passo só.
   const [hist, setHist] = useState<{ past: Mold[]; future: Mold[] }>({ past: [], future: [] });
+  // A prévia do Feed é um arquivo temporário do navegador: liberado ao trocar ou sair.
+  useEffect(
+    () => () => {
+      if (feedPreview) URL.revokeObjectURL(feedPreview);
+    },
+    [feedPreview],
+  );
+  /** Dono estável do histórico deste editor (não muda entre renderizações). */
+  const [owner] = useState(() => ({}));
   function setM(next: Mold | ((cur: Mold) => Mold)) {
-    if (historyTick()) setHist((h) => ({ past: [...h.past.slice(-49), m], future: [] }));
+    const key = typeof next === 'function' ? freshKey() : changedKey(m, next);
+    if (historyTick(owner, key)) setHist((h) => ({ past: [...h.past.slice(-49), m], future: [] }));
     setRaw(next);
   }
   function undo() {
     const prev = hist.past.at(-1);
     if (!prev) return;
     setHist({ past: hist.past.slice(0, -1), future: [m, ...hist.future] });
-    historyReset();
+    historyReset(owner);
     setRaw(prev);
   }
   function redo() {
     const next = hist.future[0];
     if (!next) return;
     setHist({ past: [...hist.past, m], future: hist.future.slice(1) });
-    historyReset();
+    historyReset(owner);
     setRaw(next);
   }
   const keys = useRef({ undo, redo });
@@ -134,13 +163,17 @@ export default function MoldEditor({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey)) return;
+      // Em campos de digitação o Ctrl+Z é do próprio campo.
       const t = e.target as HTMLElement | null;
-      if (
-        t &&
-        (t.tagName === 'TEXTAREA' ||
-          (t.tagName === 'INPUT' && (t as HTMLInputElement).type === 'text'))
-      )
-        return;
+      const typing =
+        t?.isContentEditable ||
+        t?.tagName === 'TEXTAREA' ||
+        (t?.tagName === 'INPUT' &&
+          !['range', 'checkbox', 'radio', 'color', 'button', 'file'].includes(
+            (t as HTMLInputElement).type,
+          ));
+      if (typing) return;
+
       const k = e.key.toLowerCase();
       if (k === 'z' && !e.shiftKey) {
         e.preventDefault();
@@ -272,6 +305,57 @@ export default function MoldEditor({
       setActiveEl(e.id);
     } catch (err) {
       setError(friendlyError(err));
+    }
+  }
+  const myThemes = themes.filter((t) => !t.client || t.client === m.client);
+  /** Aplica o tema; se o molde já tem elementos, confirma antes de trocá-los. */
+  function pickTheme(t: Theme) {
+    const n = m.elements?.length ?? 0;
+    if (
+      n &&
+      !window.confirm(
+        `Aplicar “${t.name}” troca cores, fontes e os ${n} elemento(s) deste molde. Continuar? (Ctrl+Z desfaz)`,
+      )
+    )
+      return;
+    setM(applyTheme(m, t));
+    setActiveEl(null);
+    setError('');
+  }
+  async function saveTheme() {
+    if (!onSaveTheme) return;
+    const name = themeName.trim();
+    const same = myThemes.find((t) => t.name.toLowerCase() === name.toLowerCase());
+    if (same && !window.confirm(`Já existe o tema “${same.name}”. Substituir pelo visual atual?`))
+      return;
+    setBusy(true);
+    try {
+      const fresh = themeFrom(m, name);
+      await onSaveTheme(
+        same ? { ...fresh, id: same.id, version: same.version } : { ...fresh, version: 0 },
+      );
+      setThemeName('');
+    } catch (e) {
+      setError(friendlyError(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function renameTheme(t: Theme) {
+    const name = window.prompt('Novo nome do tema', t.name)?.trim();
+    if (!name || name === t.name || !onSaveTheme) return;
+    try {
+      await onSaveTheme({ ...t, name });
+    } catch (e) {
+      setError(friendlyError(e));
+    }
+  }
+  async function removeTheme(t: Theme) {
+    if (!onDeleteTheme || !window.confirm(`Excluir o tema “${t.name}”?`)) return;
+    try {
+      await onDeleteTheme(t);
+    } catch (e) {
+      setError(friendlyError(e));
     }
   }
   function select(s: Selection) {
@@ -948,22 +1032,35 @@ export default function MoldEditor({
                 aplicar em qualquer encarte ou gôndola com um clique. O fundo e os espaços não
                 mudam.
               </p>
-              {themes.filter((t) => !t.client || t.client === m.client).length > 0 && (
+              {myThemes.length > 0 && (
                 <div className="theme-list">
-                  {themes
-                    .filter((t) => !t.client || t.client === m.client)
-                    .map((t) => (
-                      <button
-                        key={t.id}
-                        type="button"
-                        onClick={() => {
-                          setM(applyTheme(m, t));
-                          setError('');
-                        }}
-                      >
+                  {myThemes.map((t) => (
+                    <span key={t.id} className="theme-item">
+                      <button type="button" onClick={() => pickTheme(t)}>
                         Aplicar “{t.name}”
                       </button>
-                    ))}
+                      {onSaveTheme && (
+                        <button
+                          type="button"
+                          title="Renomear"
+                          aria-label={'Renomear ' + t.name}
+                          onClick={() => void renameTheme(t)}
+                        >
+                          ✎
+                        </button>
+                      )}
+                      {onDeleteTheme && (
+                        <button
+                          type="button"
+                          title="Excluir tema"
+                          aria-label={'Excluir ' + t.name}
+                          onClick={() => void removeTheme(t)}
+                        >
+                          ✕
+                        </button>
+                      )}
+                    </span>
+                  ))}
                 </div>
               )}
               {onSaveTheme && (
@@ -972,17 +1069,7 @@ export default function MoldEditor({
                   <Button
                     variant="outline"
                     disabled={!themeName.trim() || busy}
-                    onClick={async () => {
-                      setBusy(true);
-                      try {
-                        await onSaveTheme(themeFrom(m, themeName.trim()));
-                        setThemeName('');
-                      } catch (e) {
-                        setError(friendlyError(e));
-                      } finally {
-                        setBusy(false);
-                      }
-                    }}
+                    onClick={() => void saveTheme()}
                   >
                     Salvar visual como tema
                   </Button>
@@ -1034,6 +1121,11 @@ export default function MoldEditor({
                   })),
                 ]}
               />
+              {m.style.feedTheme === 'custom' && !m.style.feedImage && (
+                <p className="mold-hint warn" role="status">
+                  <span>Envie o fundo do Feed; sem ele o post usa o fundo automático.</span>
+                </p>
+              )}
               {m.style.feedTheme === 'custom' && (
                 <>
                   <label className="upload-label secondary">
@@ -1080,10 +1172,7 @@ export default function MoldEditor({
                       { format: 'png', feed: true, pages: [0], previewFirst: true },
                       'previa',
                     );
-                    setFeedPreview((old) => {
-                      if (old) URL.revokeObjectURL(old);
-                      return r.url ?? null;
-                    });
+                    setFeedPreview(r.url ?? null);
                   } catch (e) {
                     setError(friendlyError(e));
                   } finally {
@@ -1094,7 +1183,19 @@ export default function MoldEditor({
                 {busy ? 'Gerando…' : 'Ver prévia do Feed'}
               </Button>
               {feedPreview && (
-                <img className="feed-preview" src={feedPreview} alt="Prévia do post de Feed" />
+                <div
+                  className="feed-modal"
+                  role="dialog"
+                  aria-label="Prévia do post de Feed"
+                  onClick={() => setFeedPreview(null)}
+                >
+                  <div onClick={(e) => e.stopPropagation()}>
+                    <img src={feedPreview} alt="Prévia do post de Feed (1080×1350)" />
+                    <Button variant="outline" onClick={() => setFeedPreview(null)}>
+                      Fechar prévia
+                    </Button>
+                  </div>
+                </div>
               )}
               <h3>Validade no Feed</h3>
               <label className="field">
@@ -1477,379 +1578,6 @@ export default function MoldEditor({
           </div>
         </section>
       </div>
-    </div>
-  );
-}
-
-/**
- * Barra de edição rápida (como a do Canva): muda conforme o que foi clicado na prévia —
- * nome, preço, validade ou espaço — e tem Desfazer/Refazer.
- */
-function QuickBar({
-  m,
-  setM,
-  part,
-  canUndo,
-  canRedo,
-  onUndo,
-  onRedo,
-}: {
-  m: Mold;
-  setM: (m: Mold) => void;
-  part: string;
-  canUndo: boolean;
-  canRedo: boolean;
-  onUndo: () => void;
-  onRedo: () => void;
-}) {
-  const st = m.style;
-  const set = (patch: Partial<Mold['style']>) => setM({ ...m, style: { ...st, ...patch } });
-  const color = (label: string, value: string, on: (v: string) => void) => (
-    <label className="qb-color" title={label}>
-      <span>{label}</span>
-      <input type="color" value={value} onChange={(e) => on(e.target.value)} />
-    </label>
-  );
-  const range = (
-    label: string,
-    value: number,
-    min: number,
-    max: number,
-    on: (v: number) => void,
-  ) => (
-    <label className="qb-range">
-      <span>
-        {label} {value}
-      </span>
-      <input
-        type="range"
-        min={min}
-        max={max}
-        value={value}
-        onChange={(e) => on(Number(e.target.value))}
-      />
-    </label>
-  );
-  const select = (
-    label: string,
-    value: string,
-    options: [string, string][],
-    on: (v: string) => void,
-  ) => (
-    <label className="qb-select">
-      <span>{label}</span>
-      <select value={value} onChange={(e) => on(e.target.value)}>
-        {options.map(([v, l]) => (
-          <option key={v} value={v}>
-            {l}
-          </option>
-        ))}
-      </select>
-    </label>
-  );
-  const fonts = FONTS.map((f) => [f, f] as [string, string]);
-  let title = 'Espaço';
-  let body: React.ReactNode = (
-    <p className="qb-hint">Clique no nome, no preço ou na validade da prévia para editar.</p>
-  );
-  if (part === 'description') {
-    title = 'Nome do produto';
-    body = (
-      <>
-        {select('Fonte', st.font, fonts, (v) => set({ font: v as Mold['style']['font'] }))}
-        {select(
-          'Peso',
-          st.nameWeight ?? 'bold',
-          [
-            ['bold', 'Negrito'],
-            ['normal', 'Normal'],
-          ],
-          (v) => set({ nameWeight: v as 'bold' | 'normal' }),
-        )}
-        {color('Cor', st.text, (v) => set({ text: v }))}
-        {range('Tamanho', st.size, 8, 80, (v) => set({ size: v }))}
-        {color('Contorno', st.nameStroke ?? '#000000', (v) => set({ nameStroke: v }))}
-        {st.nameStroke && (
-          <button type="button" onClick={() => set({ nameStroke: undefined })}>
-            Sem contorno
-          </button>
-        )}
-      </>
-    );
-  } else if (part === 'price') {
-    title = 'Selo de preço';
-    body = (
-      <>
-        {select('Fonte', st.priceFont ?? '', [['', 'Igual ao nome'], ...fonts], (v) =>
-          set({ priceFont: (v || undefined) as Mold['style']['priceFont'] }),
-        )}
-        {select(
-          'Espessura',
-          st.priceWeight ?? 'bold',
-          [
-            ['normal', 'Normal'],
-            ['bold', 'Negrito'],
-            ['black', 'Extra grosso'],
-          ],
-          (v) => set({ priceWeight: v as 'normal' | 'bold' | 'black' }),
-        )}
-        {color('Fundo', st.priceBg, (v) => set({ priceBg: v }))}
-        {color('Número', st.priceText, (v) => set({ priceText: v }))}
-        {range('Selo %', st.priceSize ?? 100, 40, 200, (v) => set({ priceSize: v }))}
-        {range('Número %', st.priceNumSize ?? 100, 50, 200, (v) => set({ priceNumSize: v }))}
-        {range('Arredondar', st.priceRadius ?? 36, 0, 50, (v) => set({ priceRadius: v }))}
-      </>
-    );
-  } else if (part === 'validity') {
-    title = 'Validade';
-    body = (
-      <>
-        {color('Cor', st.validityColor, (v) => set({ validityColor: v }))}
-        {range('Tamanho %', st.validitySize ?? 100, 50, 400, (v) => set({ validitySize: v }))}
-        {select('Fonte', st.font, fonts, (v) => set({ font: v as Mold['style']['font'] }))}
-      </>
-    );
-  } else if (part === 'image') title = 'Foto do produto';
-  else if (part === 'element') return null;
-  return (
-    <div className="quick-bar" role="toolbar" aria-label="Edição rápida">
-      <div className="qb-head">
-        <strong>{title}</strong>
-        <span>
-          <button type="button" disabled={!canUndo} onClick={onUndo} title="Desfazer (Ctrl+Z)">
-            ↶ Desfazer
-          </button>
-          <button type="button" disabled={!canRedo} onClick={onRedo} title="Refazer (Ctrl+Y)">
-            ↷ Refazer
-          </button>
-        </span>
-      </div>
-      <div className="qb-body">{body}</div>
-    </div>
-  );
-}
-
-/**
- * Elementos livres (como no Canva): adicionar texto, imagem e formas; a lista é a ordem das
- * camadas (de baixo para cima). O elemento ativo ganha controles próprios.
- */
-function ElementBar({
-  elements,
-  active,
-  onActive,
-  onAdd,
-  onChange,
-}: {
-  elements: MoldElement[];
-  active: string | null;
-  onActive: (id: string | null) => void;
-  onAdd: (kind: MoldElement['kind'], file?: File) => void;
-  onChange: (list: MoldElement[]) => void;
-}) {
-  const i = elements.findIndex((e) => e.id === active);
-  const e = elements[i];
-  const patch = (p: Partial<MoldElement>) =>
-    onChange(elements.map((x) => (x.id === active ? { ...x, ...p } : x)));
-  const move = (to: number) => {
-    if (to < 0 || to >= elements.length) return;
-    const list = [...elements];
-    const [item] = list.splice(i, 1);
-    list.splice(to, 0, item);
-    onChange(list);
-  };
-  const label = (x: MoldElement) =>
-    x.kind === 'text'
-      ? 'Texto: ' + (x.text ?? '').slice(0, 14)
-      : x.kind === 'image'
-        ? 'Imagem'
-        : x.kind === 'rect'
-          ? 'Retângulo'
-          : 'Círculo';
-  return (
-    <div className="quick-bar element-bar">
-      <div className="qb-head">
-        <strong>Adicionar</strong>
-        <span>
-          <button type="button" onClick={() => onAdd('text')}>
-            + Texto
-          </button>
-          <label className="qb-file">
-            + Imagem
-            <input
-              type="file"
-              accept="image/*"
-              hidden
-              onChange={(ev) => {
-                const f = ev.target.files?.[0];
-                if (f) onAdd('image', f);
-                ev.target.value = '';
-              }}
-            />
-          </label>
-          <button type="button" onClick={() => onAdd('rect')}>
-            + Retângulo
-          </button>
-          <button type="button" onClick={() => onAdd('ellipse')}>
-            + Círculo
-          </button>
-        </span>
-      </div>
-      {elements.length > 0 && (
-        <div className="layer-list" aria-label="Camadas">
-          {[...elements].reverse().map((x) => (
-            <button
-              key={x.id}
-              type="button"
-              className={x.id === active ? 'on' : ''}
-              onClick={() => onActive(x.id === active ? null : x.id)}
-            >
-              {x.locked ? '🔒 ' : ''}
-              {label(x)}
-            </button>
-          ))}
-        </div>
-      )}
-      {e && (
-        <div className="qb-body">
-          {e.kind === 'text' && (
-            <>
-              <label className="qb-text">
-                <span>Texto (Enter = nova linha)</span>
-                <textarea
-                  rows={2}
-                  value={e.text ?? ''}
-                  onChange={(ev) => patch({ text: ev.target.value })}
-                />
-              </label>
-              <label className="qb-select">
-                <span>Fonte</span>
-                <select
-                  value={e.font ?? ''}
-                  onChange={(ev) => patch({ font: ev.target.value || undefined })}
-                >
-                  <option value="">Igual ao molde</option>
-                  {FONTS.map((f) => (
-                    <option key={f} value={f}>
-                      {f}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="qb-select">
-                <span>Peso</span>
-                <select
-                  value={e.weight ?? 'bold'}
-                  onChange={(ev) => patch({ weight: ev.target.value as MoldElement['weight'] })}
-                >
-                  <option value="normal">Normal</option>
-                  <option value="bold">Negrito</option>
-                  <option value="black">Extra grosso</option>
-                </select>
-              </label>
-              <label className="qb-select">
-                <span>Alinhar</span>
-                <select
-                  value={e.align ?? 'center'}
-                  onChange={(ev) => patch({ align: ev.target.value as MoldElement['align'] })}
-                >
-                  <option value="left">Esquerda</option>
-                  <option value="center">Centro</option>
-                  <option value="right">Direita</option>
-                </select>
-              </label>
-              <label className="qb-color">
-                <span>Cor</span>
-                <input
-                  type="color"
-                  value={e.color ?? '#ffffff'}
-                  onChange={(ev) => patch({ color: ev.target.value })}
-                />
-              </label>
-            </>
-          )}
-          {(e.kind === 'rect' || e.kind === 'ellipse') && (
-            <label className="qb-color">
-              <span>Cor</span>
-              <input
-                type="color"
-                value={e.fill ?? '#e30613'}
-                onChange={(ev) => patch({ fill: ev.target.value })}
-              />
-            </label>
-          )}
-          {e.kind === 'rect' && (
-            <label className="qb-range">
-              <span>Arredondar {e.radius ?? 0}</span>
-              <input
-                type="range"
-                min={0}
-                max={50}
-                value={e.radius ?? 0}
-                onChange={(ev) => patch({ radius: Number(ev.target.value) })}
-              />
-            </label>
-          )}
-          {e.kind !== 'image' && (
-            <label className="qb-color">
-              <span>Contorno</span>
-              <input
-                type="color"
-                value={e.stroke ?? '#000000'}
-                onChange={(ev) => patch({ stroke: ev.target.value })}
-              />
-            </label>
-          )}
-          {e.stroke && (
-            <button type="button" onClick={() => patch({ stroke: undefined })}>
-              Sem contorno
-            </button>
-          )}
-          <label className="qb-range">
-            <span>Transparência {Math.round((1 - (e.opacity ?? 1)) * 100)}%</span>
-            <input
-              type="range"
-              min={0}
-              max={90}
-              value={Math.round((1 - (e.opacity ?? 1)) * 100)}
-              onChange={(ev) => patch({ opacity: 1 - Number(ev.target.value) / 100 })}
-            />
-          </label>
-          <div className="qb-actions">
-            <button type="button" onClick={() => move(i + 1)} disabled={i >= elements.length - 1}>
-              ↑ Frente
-            </button>
-            <button type="button" onClick={() => move(i - 1)} disabled={i <= 0}>
-              ↓ Trás
-            </button>
-            <button type="button" onClick={() => patch({ behind: !e.behind })}>
-              {e.behind ? 'Na frente dos produtos' : 'Atrás dos produtos'}
-            </button>
-            <button type="button" onClick={() => patch({ locked: !e.locked })}>
-              {e.locked ? '🔓 Destravar' : '🔒 Travar'}
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                const copy = { ...e, id: uid(), x: e.x + 0.02, y: e.y + 0.02 };
-                onChange([...elements, copy]);
-                onActive(copy.id);
-              }}
-            >
-              Duplicar
-            </button>
-            <button
-              type="button"
-              className="danger"
-              onClick={() => {
-                onChange(elements.filter((x) => x.id !== e.id));
-                onActive(null);
-              }}
-            >
-              Excluir
-            </button>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

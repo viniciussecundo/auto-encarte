@@ -62,7 +62,8 @@ export function feedCampaign(
   if (theme === 'none') return;
   if (theme === 'custom') {
     const img = m.style?.feedImage;
-    if (!img) return;
+    // "Minha arte" sem imagem enviada: usa o automático (o editor avisa).
+    if (!img) return feedCampaign({ ...m, style: { ...m.style, feedTheme: 'auto' } });
     const top = m.style?.feedTop ?? 300;
     return {
       image: '/api/assets/' + encodeURIComponent(img.id),

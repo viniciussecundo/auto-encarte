@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { parseList, parsePrice, saleUnit, quantities, catalogDifferences } from '../lib/encarte.ts';
+import { parseList, parsePrice, saleUnit, listUnit, quantities, catalogDifferences } from '../lib/encarte.ts';
 
 const one = (line) => {
   const o = parseList(line)[0];
@@ -46,6 +46,10 @@ test('unidade de venda', () => {
   assert.equal(saleUnit('Alface crespa unid'), 'CADA');
   assert.equal(saleUnit('Arroz 5kg'), 'CADA');
   assert.equal(saleUnit('Açúcar kg'), 'CADA');
+  // A unidade da lista não pode ler o preço como embalagem ("59,90 kg" não é 59 kg).
+  assert.equal(listUnit({ description: 'Picanha bovina', original: 'Picanha bovina - 59,90 kg' }), 'KG');
+  assert.equal(listUnit({ description: 'Arroz 5kg', original: 'Arroz 5kg - 21,90' }), 'CADA');
+  assert.equal(listUnit({ description: 'Picanha bovina', original: 'Picanha bovina - 59,90' }), null);
   // Casos tirados das artes reais do Canva.
   for (const [t, u] of [
     ['PÉ DE GALINHA KG', 'KG'],
@@ -70,6 +74,9 @@ test('unidade de venda', () => {
     ['BATATA PRÉ-FRITA EASY CHEF 2KG', 'CADA'],
     ['LEITE CONDENSADO GLÓRIA 395G TP', 'CADA'],
     ['BRAHMA 473ML PACK COM 12', 'CADA'],
+    ['Pão de queijo C/12', 'CADA'],
+    ['Bolo de cenoura pedaço', 'CADA'],
+    ['Alho frito pote', 'CADA'],
   ])
     assert.equal(saleUnit(t), u, t);
   assert.equal(saleUnit('Coxa bandeja kg'), 'CADA');
