@@ -774,6 +774,8 @@ export default function Studio() {
     // Nome do molde, do encarte e a validade: "12/12" ou "Padrão 12.12" puxam a gôndola 12.12.
     const name = ' ' + normalize(m.name + ' ' + (edition?.name ?? '') + ' ' + validity) + ' ';
     const special = [
+      // Datas fechadas (12.12) valem antes do molde usado.
+      ['12 12', 'padrao-12-12'],
       ['outubro rosa', 'outubro-rosa'],
       ['novembro azul', 'novembro-azul'],
       ['natal', 'natal'],
@@ -782,7 +784,6 @@ export default function Studio() {
       ['preco baixo', 'operacao-preco-baixo'],
       ['dia p', 'dia-p'],
       ['10 10', 'padrao-10-10'],
-      ['12 12', 'padrao-12-12'],
       ['frango', 'super-frango'],
       ['padaria', 'padaria'],
       ['quarta', 'quarta-feirinha'],
