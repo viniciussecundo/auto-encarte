@@ -154,6 +154,13 @@ const emptyProducts: Product[] = [];
 function eachMold(e: Edition, fn: (m: Mold) => Mold): Edition {
   return { ...e, mold: fn(e.mold), pageMolds: e.pageMolds?.map((m) => (m ? fn(m) : m)) };
 }
+const EDITION_DRAFT = 'auto-encarte-edition-v1';
+function clearDrafts() {
+  try {
+    localStorage.removeItem('auto-encarte-draft-v1');
+    localStorage.removeItem(EDITION_DRAFT);
+  } catch {}
+}
 export default function Studio() {
   const [moldDay, setMoldDay] = useState(todayDay),
     [capacity, setCapacity] = useState('24'),
@@ -275,6 +282,20 @@ export default function Studio() {
   }, []);
   useEffect(() => {
     try {
+      const kept = localStorage.getItem(EDITION_DRAFT);
+      if (kept) {
+        const d = JSON.parse(kept) as { edition?: Edition; name?: string; validity?: string };
+        if (d.edition?.id && Array.isArray(d.edition.offers)) {
+          setEdition(d.edition);
+          setName(d.name ?? d.edition.name);
+          setValidity(d.validity ?? d.edition.validity);
+          setText(d.edition.original || '');
+          setView('new');
+          setDirty(true);
+          setRecovered(true);
+          return;
+        }
+      }
       const raw = localStorage.getItem('auto-encarte-draft-v1');
       if (!raw) return;
       const draft = JSON.parse(raw) as {
@@ -319,6 +340,16 @@ export default function Studio() {
       JSON.stringify({ text, name, validity, moldDay, capacity: effectiveCapacity, moldId }),
     );
   }, [edition, dirty, text, name, validity, moldDay, effectiveCapacity, moldId]);
+  // Encarte aberto com alterações não salvas: guarda neste computador para recuperar.
+  useEffect(() => {
+    if (!edition || !dirty) return;
+    const t = setTimeout(() => {
+      try {
+        localStorage.setItem(EDITION_DRAFT, JSON.stringify({ edition, name, validity }));
+      } catch {}
+    }, 400);
+    return () => clearTimeout(t);
+  }, [edition, dirty, name, validity]);
   useEffect(() => {
     if (!dirty) return;
     const f = (e: BeforeUnloadEvent) => {
@@ -424,7 +455,7 @@ export default function Studio() {
       setEdition(saved);
       setData((d) => (d ? { ...d, editions: [saved, ...d.editions] } : d));
       setDirty(false);
-      localStorage.removeItem('auto-encarte-draft-v1');
+      clearDrafts();
       setStatus('Rascunho salvo online. Confira o catálogo.');
     } catch {
       setStatus(
@@ -833,7 +864,8 @@ export default function Studio() {
   function undo(redo = false) {
     const v = redo ? history.redo() : history.undo();
     if (!v) return;
-    setEdition(v);
+    // Mantém a versão do servidor: o histórico guarda cópias anteriores ao último salvar.
+    setEdition((cur) => (cur && cur.id === v.id ? { ...v, version: cur.version } : v));
     setDirty(true);
     setStatus(redo ? 'Refeito.' : 'Desfeito.');
   }
@@ -1402,7 +1434,7 @@ export default function Studio() {
         setRevision((v) => v + 1);
         setDirty(false);
         setConflict(false);
-        localStorage.removeItem('auto-encarte-draft-v1');
+        clearDrafts();
         setStatus('Encarte salvo online.');
       } catch (e) {
         if (e instanceof RequestError && e.status === 409) setConflict(true);
@@ -1465,7 +1497,7 @@ export default function Studio() {
     setPage(0);
     setDirty(false);
     setRecovered(false);
-    localStorage.removeItem('auto-encarte-draft-v1');
+    clearDrafts();
     setView('new');
     setStatus('');
     setError('');
@@ -3038,6 +3070,7 @@ export default function Studio() {
                                         print
                                         busy={busy}
                                         result={exportFile}
+                                        error={error}
                                         onExport={exportGondolas}
                                         onClose={() => {
                                           setGondolaOpen(false);
@@ -3436,6 +3469,7 @@ export default function Studio() {
                     setPage(0);
                     setView('new');
                     setDirty(false);
+                    clearDrafts();
                   }}
                   onUpdate={setChangesFor}
                   onDuplicate={(e) => {

@@ -1,12 +1,14 @@
+import { readBodyWithLimit } from '@/lib/request-security';
 import { authorize, bucket, db, fail, sameOrigin, ApiError } from '@/lib/server';
 import { imageSize } from '@/lib/image-size';
 export async function POST(request: Request) {
   try {
     await authorize();
     sameOrigin(request);
-    if (Number(request.headers.get('content-length') || 0) > 26000000)
-      throw new ApiError(413, 'Use uma imagem de até 25 MB.');
-    const form = await request.formData();
+    const body = await readBodyWithLimit(request, 26000000, 'Use uma imagem de até 25 MB.');
+    const form = await new Response(body as Uint8Array<ArrayBuffer>, {
+      headers: { 'content-type': request.headers.get('content-type') ?? '' },
+    }).formData();
     const file = form.get('file');
     if (!(file instanceof File) || file.size > 25000000)
       throw new ApiError(400, 'Selecione PNG ou JPG de até 25 MB.');

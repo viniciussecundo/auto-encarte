@@ -356,9 +356,11 @@ export default function DownloadPanel({
         )}
         {count > 1 && (
           <p className="small dl-summary">
-            {opts.format === 'pdf' && !separate
-              ? `Sai em 1 arquivo PDF com ${count} páginas.`
-              : `Sai em 1 ZIP com ${count} arquivos separados${opts.format !== 'pdf' ? ' (imagem só tem 1 página por arquivo; escolha PDF para juntar tudo)' : ''}.`}
+            {feed
+              ? `Sai em 1 ZIP com pelo menos ${count} posts: páginas com muitas linhas viram mais de um post.`
+              : opts.format === 'pdf' && !separate
+                ? `Sai em 1 arquivo PDF com ${count} páginas.`
+                : `Sai em 1 ZIP com ${count} arquivos separados${opts.format !== 'pdf' ? ' (imagem só tem 1 página por arquivo; escolha PDF para juntar tudo)' : ''}.`}
           </p>
         )}
         <label className="dl-switch">

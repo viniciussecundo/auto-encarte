@@ -20,9 +20,15 @@ test('destaque insere e retira o espaço coberto sem perder ofertas', () => {
   assert.equal(on.length, 4);
   assert.equal(on[1].covered, true);
   assert.equal(on[2].description, 'B');
-  assert.deepEqual(gondolaOffers(on).map((o) => o.description), ['A', 'B', 'C']);
+  assert.deepEqual(
+    gondolaOffers(on).map((o) => o.description),
+    ['A', 'B', 'C'],
+  );
   const again = setHighlight(on, 0, { label: 'SÓ HOJE' }, true);
   assert.equal(again.length, 4);
   const off = setHighlight(again, 0, undefined, true);
-  assert.deepEqual(off.map((o) => o.description), ['A', 'B', 'C']);
+  assert.deepEqual(
+    off.map((o) => o.description),
+    ['A', 'B', 'C'],
+  );
 });

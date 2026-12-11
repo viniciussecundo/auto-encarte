@@ -606,8 +606,13 @@ export default function MoldEditor({
           : ARTBOARD_PRESETS[size.preset].label
       : 'Original';
     const sized = { ...m, artboard: size };
-    setBusy(true);
     setError('');
+    const errors = moldProblems(sized);
+    if (errors.length) {
+      setError(errors.join(' '));
+      return;
+    }
+    setBusy(true);
     try {
       await onSave(
         edition ? sized : { ...sized, id: uid(), version: 0, name: m.name + ' — ' + label },

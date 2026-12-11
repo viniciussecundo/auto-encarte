@@ -1,7 +1,7 @@
 import { env } from 'cloudflare:workers';
 import { getChatGPTUser } from '@/app/chatgpt-auth';
 import { z } from 'zod';
-import { isSameOriginRequest } from './request-security';
+import { isSameOriginRequest, RequestBodyError } from './request-security';
 import { FONTS } from './encarte';
 const DEFAULT_AUTHORIZED = 'agencia.turbinetech@gmail.com';
 export function authorizedEmails(raw = env.AUTHORIZED_EMAILS || process.env.AUTHORIZED_EMAILS) {
@@ -41,7 +41,7 @@ export function sameOrigin(request: Request) {
     throw new ApiError(403, 'Origem ausente ou não autorizada para esta solicitação.');
 }
 export function fail(error: unknown) {
-  if (error instanceof ApiError)
+  if (error instanceof ApiError || error instanceof RequestBodyError)
     return Response.json({ error: error.message }, { status: error.status });
   if (error instanceof z.ZodError)
     return Response.json(

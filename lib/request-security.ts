@@ -34,12 +34,16 @@ export class RequestBodyError extends Error {
   }
 }
 
-/** Reads JSON with a streaming byte cap, including requests without Content-Length. */
-export async function readJsonWithLimit(request: Request, maxBytes: number): Promise<unknown> {
+/** Reads the body with a streaming byte cap, including requests without Content-Length. */
+export async function readBodyWithLimit(
+  request: Request,
+  maxBytes: number,
+  tooLarge = 'Solicitação muito grande.',
+): Promise<Uint8Array> {
   const declaredLength = request.headers.get('content-length');
   if (declaredLength && Number(declaredLength) > maxBytes)
-    throw new RequestBodyError('Solicitação muito grande.', 413);
-  if (!request.body) throw new RequestBodyError('Corpo JSON ausente ou inválido.', 400);
+    throw new RequestBodyError(tooLarge, 413);
+  if (!request.body) throw new RequestBodyError('Corpo da solicitação ausente ou inválido.', 400);
   const reader = request.body.getReader();
   const chunks: Uint8Array[] = [];
   let total = 0;
@@ -50,13 +54,13 @@ export async function readJsonWithLimit(request: Request, maxBytes: number): Pro
       total += value.byteLength;
       if (total > maxBytes) {
         await reader.cancel();
-        throw new RequestBodyError('Solicitação muito grande.', 413);
+        throw new RequestBodyError(tooLarge, 413);
       }
       chunks.push(value);
     }
   } catch (error) {
     if (error instanceof RequestBodyError) throw error;
-    throw new RequestBodyError('Corpo JSON ausente ou inválido.', 400);
+    throw new RequestBodyError('Corpo da solicitação ausente ou inválido.', 400);
   } finally {
     reader.releaseLock();
   }
@@ -65,6 +69,23 @@ export async function readJsonWithLimit(request: Request, maxBytes: number): Pro
   for (const chunk of chunks) {
     bytes.set(chunk, offset);
     offset += chunk.byteLength;
+  }
+  return bytes;
+}
+
+/** Reads JSON with a streaming byte cap, including requests without Content-Length. */
+export async function readJsonWithLimit(
+  request: Request,
+  maxBytes: number,
+  tooLarge?: string,
+): Promise<unknown> {
+  let bytes: Uint8Array;
+  try {
+    bytes = await readBodyWithLimit(request, maxBytes, tooLarge);
+  } catch (error) {
+    if (error instanceof RequestBodyError && error.status === 400)
+      throw new RequestBodyError('Corpo JSON ausente ou inválido.', 400);
+    throw error;
   }
   try {
     return JSON.parse(new TextDecoder().decode(bytes));

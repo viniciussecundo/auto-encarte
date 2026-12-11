@@ -1,6 +1,6 @@
 # Auto Encarte por Turbine Tech
 
-Ferramenta web privada para transformar listas de ofertas recebidas pelo WhatsApp em encartes prontos para impressão. O sistema mantém uma biblioteca compartilhada de produtos, permite configurar moldes visuais e exporta páginas em PNG, JPG ou PDF A4.
+Ferramenta web privada para transformar listas de ofertas recebidas pelo WhatsApp em encartes prontos para impressão. O sistema mantém uma biblioteca compartilhada de produtos, permite configurar moldes visuais e exporta páginas em PNG, JPG ou PDF (A4, tamanhos de impressão e tamanho personalizado), gôndolas e posts para redes sociais.
 
 **Produção:** [auto-encarte-padrao.agencia-turbinetech.chatgpt.site](https://auto-encarte-padrao.agencia-turbinetech.chatgpt.site/)
 
@@ -15,7 +15,10 @@ Ferramenta web privada para transformar listas de ofertas recebidas pelo WhatsAp
 - Moldes organizados por dia da semana e capacidade.
 - Configuração de imagem, descrição, preço, validade, fonte e cores por célula.
 - Paginação automática e revisão manual da montagem.
-- Exportação em PNG/JPG (várias páginas em um ZIP) e PDF A4 vertical.
+- Exportação em PNG/JPG (várias páginas em um ZIP) e PDF em um arquivo ou páginas separadas, cada página no seu tamanho.
+- Gôndolas, Feed 1080 × 1350 e kit para redes sociais.
+- Editor de molde com elementos, camadas, temas por campanha e desfazer/refazer.
+- Link público de aprovação por token: o cliente aprova ou comenta cada oferta sem login.
 - Histórico, rascunhos, arquivamento, lixeira e controle de conflitos.
 
 ```mermaid
@@ -55,7 +58,7 @@ Depois de criar uma migração, aplique-a ao D1 local com `npm run db:migrate:lo
 O teste de integração exige `npm run dev` ativo em outro terminal:
 
 ```powershell
-node scripts/integration.test.mjs
+npm run test:integration
 ```
 
 ## Documentação
@@ -72,12 +75,12 @@ node scripts/integration.test.mjs
 3. Cada edição salva conserva o molde e as referências de imagem usados.
 4. Imagens não são apagadas automaticamente ao excluir produtos.
 5. Registros na lixeira não participam da montagem ou das associações.
-6. Toda rota de dados e arquivos exige autenticação e o e-mail autorizado.
+6. Toda rota de dados e arquivos exige autenticação e o e-mail autorizado, exceto a página de aprovação, acessível só por quem tem o link com token.
 
 ## Limitações atuais
 
 - A associação ao catálogo usa regras determinísticas, sem IA no servidor.
-- O PDF é A4 RGB rasterizado, não um arquivo CMYK com sangria.
+- O PDF é RGB rasterizado, não um arquivo CMYK com sangria.
 - As divisórias pertencem ao fundo; outra quantidade visual exige outra arte.
 - Produtos podem permanecer pendentes até receberem imagem.
 

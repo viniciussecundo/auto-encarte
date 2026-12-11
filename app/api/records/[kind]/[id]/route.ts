@@ -1,3 +1,4 @@
+import { readJsonWithLimit } from '@/lib/request-security';
 import { z } from 'zod';
 import { authorize, db, fail, sameOrigin, ApiError, schemas } from '@/lib/server';
 import { indexColumns, parseStored, type StoredRow } from '@/lib/records';
@@ -42,7 +43,7 @@ export async function PATCH(
     sameOrigin(request);
     const { kind: raw, id } = await params,
       kind = recordKind(raw),
-      input = patchCommand.parse(await request.json());
+      input = patchCommand.parse(await readJsonWithLimit(request, 20000));
     if (kind !== 'products' && kind !== 'editions')
       throw new ApiError(400, 'Este item não tem lixeira; exclua direto.');
     const { row, value } = await find(kind, id);
@@ -83,7 +84,7 @@ export async function DELETE(
     sameOrigin(request);
     const { kind: raw, id } = await params,
       kind = recordKind(raw),
-      input = command.parse(await request.json());
+      input = command.parse(await readJsonWithLimit(request, 20000));
     const { row, value } = await find(kind, id);
     if (row.version !== input.version)
       throw new ApiError(
