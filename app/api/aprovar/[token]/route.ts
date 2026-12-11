@@ -1,3 +1,4 @@
+import { readJsonWithLimit } from '@/lib/request-security';
 import { z } from 'zod';
 import { db, fail, sameOrigin, ApiError, schemas } from '@/lib/server';
 import { load } from '@/lib/approval';
@@ -35,10 +36,8 @@ const input = z.object({
 export async function POST(request: Request, { params }: { params: Promise<{ token: string }> }) {
   try {
     sameOrigin(request);
-    if (Number(request.headers.get('content-length') || 0) > 10000)
-      throw new ApiError(413, 'Mensagem muito grande.');
     const { token } = await params;
-    const body = input.parse(await request.json());
+    const body = input.parse(await readJsonWithLimit(request, 10000, 'Mensagem muito grande.'));
     if (body.action === 'comentar' && !body.text) throw new ApiError(400, 'Escreva o comentário.');
     // Duas tentativas: se outra pessoa respondeu ao mesmo tempo, relê e grava de novo.
     for (let attempt = 0; attempt < 2; attempt++) {

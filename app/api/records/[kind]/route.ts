@@ -1,3 +1,4 @@
+import { readJsonWithLimit } from '@/lib/request-security';
 import { authorize, db, fail, schemas, sameOrigin, ApiError } from '@/lib/server';
 import { moldProblems } from '@/lib/encarte';
 import { indexColumns } from '@/lib/records';
@@ -7,9 +8,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ kin
     sameOrigin(request);
     const { kind } = await params;
     if (!(kind in schemas)) throw new ApiError(404, 'Registro desconhecido.');
-    if (Number(request.headers.get('content-length') || 0) > 2000000)
-      throw new ApiError(413, 'Edição muito grande.');
-    const data = schemas[kind as keyof typeof schemas].parse(await request.json());
+    const data = schemas[kind as keyof typeof schemas].parse(
+      await readJsonWithLimit(request, 2000000, 'Edição muito grande.'),
+    );
     if (kind === 'molds') {
       const errors = moldProblems(data as import('@/lib/encarte').Mold);
       if (errors.length) throw new ApiError(400, errors.join(' '));

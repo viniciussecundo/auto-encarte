@@ -69,7 +69,16 @@ export function edgeColor(img: HTMLImageElement) {
       .padStart(2, '0');
   return '#' + hex(top.r) + hex(top.g) + hex(top.b);
 }
+/** Limite de imagens guardadas; as menos usadas saem primeiro (o navegador recarrega do cache HTTP). */
+const CACHE_LIMIT = 150;
 export function loadImage(id: string) {
+  const hit = cache.get(id);
+  if (hit) {
+    cache.delete(id);
+    cache.set(id, hit);
+    return hit;
+  }
+  while (cache.size >= CACHE_LIMIT) cache.delete(cache.keys().next().value!);
   if (!cache.has(id))
     cache.set(
       id,
@@ -210,13 +219,7 @@ function drawRibbon(
   layer.add(text);
 }
 /** Selo da oferta sobre a foto: imagem enviada ou um dos prontos (estrela, círculo, faixa). */
-async function drawBadge(
-  K: KonvaNS,
-  layer: Layer,
-  b: OfferBadge,
-  photo: Box,
-  area: Box,
-) {
+async function drawBadge(K: KonvaNS, layer: Layer, b: OfferBadge, photo: Box, area: Box) {
   const k = Math.min(3, Math.max(0.3, b.s ?? 1));
   const d = Math.min(area.w, area.h) * 0.36 * k;
   const left = b.corner === 'tl';
@@ -853,12 +856,12 @@ export async function exportEdition(
   // o botão original foi clicado; nesse caso o aplicativo acabava mostrando só
   // uma mensagem sem uma ação de download que funcionasse nesse contexto.
   const { jsPDF } = await import('jspdf');
-  const newDoc = () =>
-    plan.page
+  const newDoc = (page = plan.page) =>
+    page
       ? new jsPDF({
           unit: 'mm',
-          format: [plan.page.w, plan.page.h],
-          orientation: plan.page.w > plan.page.h ? 'landscape' : 'portrait',
+          format: [page.w, page.h],
+          orientation: page.w > page.h ? 'landscape' : 'portrait',
         })
       : null;
   let doc = format === 'pdf' && !separate ? newDoc() : null;
@@ -894,7 +897,7 @@ export async function exportEdition(
         });
         if (format === 'pdf' && plan.page) {
           const page = plan.page;
-          if (separate) doc = newDoc();
+          if (separate) doc = newDoc(page);
           else if (n) doc!.addPage([page.w, page.h], page.w > page.h ? 'landscape' : 'portrait');
           doc!.addImage(
             data,
@@ -974,23 +977,21 @@ async function exportFeed(
   if (!chosen.length) throw Error('Escolha pelo menos uma página.');
   const jpg = opts.format === 'jpg';
   const mime = jpg ? 'image/jpeg' : 'image/png';
-  const camp = feedCampaign(m);
-  const bg = camp
-    ? await new Promise<HTMLImageElement | null>((ok) => {
-        const im = new Image();
-        im.onload = () => ok(im);
-        im.onerror = () => ok(null);
-        im.src = camp.image;
-      })
-    : null;
-  // Sem campanha: cabeçalho do próprio encarte (até a 1ª linha) no topo e a grade abaixo.
-  const headH = Math.min(
-    380,
-    Math.round((feedRows(m)[0]?.y ?? 0.2) * m.background.height * (FEED_W / m.background.width)),
-  );
-  const grid: [number, number] = camp && bg ? camp.grid : [headH + 12, FEED_H - 100];
-  const vbox = camp && bg ? camp.validity : { x: 140, y: FEED_H - 92, w: 800, h: 72 };
-  const line = validityLine(m.style, validity);
+  // Campanha, faixa e validade seguem o molde de cada página (pode diferir do base).
+  const bgCache = new Map<string, Promise<HTMLImageElement | null>>();
+  const loadBg = (src: string) => {
+    if (!bgCache.has(src))
+      bgCache.set(
+        src,
+        new Promise((ok) => {
+          const im = new Image();
+          im.onload = () => ok(im);
+          im.onerror = () => ok(null);
+          im.src = src;
+        }),
+      );
+    return bgCache.get(src)!;
+  };
   await loadFont('Poppins');
   const outputs: { url: string; filename: string }[] = [];
   const warnings: string[] = [];
@@ -1005,6 +1006,13 @@ async function exportFeed(
       H0 = pm.background.height;
     const k = FEED_W / W0;
     const rows = feedRows(pm);
+    const camp = feedCampaign(pm);
+    const bg = camp ? await loadBg(camp.image) : null;
+    // Sem campanha: cabeçalho do próprio encarte (até a 1ª linha) no topo e a grade abaixo.
+    const headH = Math.min(380, Math.round((rows[0]?.y ?? 0.2) * H0 * k));
+    const grid: [number, number] = camp && bg ? camp.grid : [headH + 12, FEED_H - 100];
+    const vbox = camp && bg ? camp.validity : { x: 140, y: FEED_H - 92, w: 800, h: 72 };
+    const line = validityLine(pm.style, validity);
     try {
       scene = await compose(host, pm, all[i].offers, validity, true, {
         preset: 'original',
@@ -1026,7 +1034,7 @@ async function exportFeed(
         const g = c.getContext('2d')!;
         if (bg) g.drawImage(bg, 0, 0, FEED_W, FEED_H);
         else {
-          g.fillStyle = m.style.bandColor ?? edgeColor(await loadImage(m.background.id));
+          g.fillStyle = pm.style.bandColor ?? edgeColor(await loadImage(pm.background.id));
           g.fillRect(0, 0, FEED_W, FEED_H);
           g.drawImage(src, 0, 0, src.width, headH, 0, 0, FEED_W, headH);
         }
@@ -1049,13 +1057,13 @@ async function exportFeed(
         );
         if (line) {
           // Tamanho e cor da validade escolhidos no molde; cresce até a largura do post.
-          const scale = (m.style.feedValiditySize ?? 100) / 100;
+          const scale = (pm.style.feedValiditySize ?? 100) / 100;
           let size = vbox.h * 0.5 * scale;
           const maxW = scale > 1 ? Math.max(vbox.w, FEED_W - 60) : vbox.w;
           const font = (px: number) => `700 ${px}px Poppins, sans-serif`;
           g.font = font(size);
           while (size > 10 && g.measureText(line).width > maxW) g.font = font((size -= 1));
-          g.fillStyle = m.style.feedValidityColor ?? '#F6F6F6';
+          g.fillStyle = pm.style.feedValidityColor ?? '#F6F6F6';
           g.textAlign = 'center';
           g.textBaseline = 'middle';
           g.fillText(line, scale > 1 ? FEED_W / 2 : vbox.x + vbox.w / 2, vbox.y + vbox.h / 2);
