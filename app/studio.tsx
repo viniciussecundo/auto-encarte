@@ -739,6 +739,10 @@ export default function Studio() {
       gondolaMolds[0]
     : undefined;
   const gondolaList = edition ? gondolaOffers(edition.offers) : [];
+  // Modelos prontos que ainda faltam para este cliente (pelo nome, como na instalação).
+  const missingGondolas = Object.values(GONDOLA_MOLDS)
+    .map((g) => g.name)
+    .filter((n) => !myMolds.some((m) => m.name === n && !m.archived));
   const salgadosMold = gondolaMolds.find(
     (m) => m.id === seedId('seed-gondola-festival-de-salgados'),
   );
@@ -3054,14 +3058,16 @@ export default function Studio() {
                                     >
                                       <Download /> Baixar gôndolas
                                     </Button>
-                                    {gondolaMolds.length < Object.keys(GONDOLA_MOLDS).length && (
+                                    {missingGondolas.length > 0 && (
                                       <Button
-                                        variant="ghost"
+                                        variant="outline"
                                         size="sm"
                                         disabled={busy}
                                         onClick={() => void installPromos(true)}
                                       >
-                                        Instalar os outros modelos de gôndola
+                                        {missingGondolas.length === 1
+                                          ? 'Instalar ' + missingGondolas[0]
+                                          : `Instalar ${missingGondolas.length} modelos de gôndola novos`}
                                       </Button>
                                     )}
                                     {gondolaOpen && (
