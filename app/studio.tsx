@@ -771,7 +771,8 @@ export default function Studio() {
   function gondolaForDay(m: Mold) {
     // Gôndola vinculada no cadastro do encarte vale primeiro.
     if (m.gondolaId && gondolaMolds.some((g) => g.id === m.gondolaId)) return m.gondolaId;
-    const name = ' ' + normalize(m.name) + ' ';
+    // Nome do molde e do encarte: "Encarte 12/12" também puxa a gôndola 12.12.
+    const name = ' ' + normalize(m.name + ' ' + (edition?.name ?? '')) + ' ';
     const special = [
       ['outubro rosa', 'outubro-rosa'],
       ['novembro azul', 'novembro-azul'],
@@ -781,6 +782,7 @@ export default function Studio() {
       ['preco baixo', 'operacao-preco-baixo'],
       ['dia p', 'dia-p'],
       ['10 10', 'padrao-10-10'],
+      ['12 12', 'padrao-12-12'],
       ['frango', 'super-frango'],
       ['padaria', 'padaria'],
       ['quarta', 'quarta-feirinha'],
