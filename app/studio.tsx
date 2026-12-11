@@ -771,8 +771,11 @@ export default function Studio() {
   function gondolaForDay(m: Mold) {
     // Gôndola vinculada no cadastro do encarte vale primeiro.
     if (m.gondolaId && gondolaMolds.some((g) => g.id === m.gondolaId)) return m.gondolaId;
-    const name = ' ' + normalize(m.name) + ' ';
+    // Nome do molde, do encarte e a validade: "12/12" ou "Padrão 12.12" puxam a gôndola 12.12.
+    const name = ' ' + normalize(m.name + ' ' + (edition?.name ?? '') + ' ' + validity) + ' ';
     const special = [
+      // Datas fechadas (12.12) valem antes do molde usado.
+      ['12 12', 'padrao-12-12'],
       ['outubro rosa', 'outubro-rosa'],
       ['novembro azul', 'novembro-azul'],
       ['natal', 'natal'],

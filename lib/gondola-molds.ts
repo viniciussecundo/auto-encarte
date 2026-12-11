@@ -198,6 +198,18 @@ export const GONDOLA_MOLDS: Record<string, Gondola> = {
     validity: [208, 504, 428, 30],
     priceBg: '#C41D06',
   },
+  // Arte "GONDOLAS 12.12" da Canva: mesmo layout do 10.10, só troca o selo.
+  'gondola-padrao-12-12': {
+    name: 'Gôndola Padrão 12.12',
+    ...wood,
+    ...wide,
+    description: [442, 205, 300, 85],
+    image: [10, 160, 420, 335],
+    step: 548,
+    validityStep: 564,
+    validity: [208, 504, 428, 30],
+    priceBg: '#C41D06',
+  },
   // Mesmos fundos de Segunda (Super Frango) e Terça (Padaria), com outra cor de selo.
   'gondola-super-frango': {
     name: 'Gôndola Super Frango',
