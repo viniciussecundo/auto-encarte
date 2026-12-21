@@ -120,13 +120,18 @@ export default function CatalogReview({
         confirme um produto existente.
       </p>
       <div className="button-row" role="group" aria-label="Filtrar conferência">
-        <Button variant={filter === 'all' ? 'default' : 'outline'} onClick={() => setFilter('all')}>
+        <Button
+          aria-pressed={filter === 'all'}
+          variant={filter === 'all' ? 'default' : 'outline'}
+          onClick={() => setFilter('all')}
+        >
           Todos ({offers.length})
         </Button>
         {groups.map((g) => (
           <Button
             key={g.id}
             variant={filter === g.id ? 'default' : 'outline'}
+            aria-pressed={filter === g.id}
             onClick={() => setFilter(g.id)}
           >
             {g.label} ({rows.filter((r) => r.status === g.id).length})

@@ -71,7 +71,9 @@ export default function Approve({ token }: { token: string }) {
     return (
       <main className="approve">
         <h1>Aprovação do encarte</h1>
-        <p className="notice">{error}</p>
+        <p className="notice" role="alert">
+          {error}
+        </p>
       </main>
     );
   if (!view)
@@ -142,8 +144,14 @@ export default function Approve({ token }: { token: string }) {
         >
           Enviar pedido de ajuste
         </button>
-        {done && <p className="approve-done">{done}</p>}
-        {error && <p className="notice">{error}</p>}
+        <p className="approve-done" role="status">
+          {done}
+        </p>
+        {error && (
+          <p className="notice" role="alert">
+            {error}
+          </p>
+        )}
       </section>
       {view.comments.length > 0 && (
         <section className="approve-box">

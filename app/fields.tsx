@@ -8,6 +8,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+/** O Select não aceita opção de valor vazio: ele aparecia em branco e quebrava ao abrir. */
+const EMPTY = '__vazio';
 export function Choice({
   label,
   value,
@@ -22,13 +24,16 @@ export function Choice({
   return (
     <label className="field">
       <span>{label}</span>
-      <Select value={value} onValueChange={onChange}>
+      <Select
+        value={value || (options.some((o) => !o.value) ? EMPTY : '')}
+        onValueChange={(v) => onChange(v === EMPTY ? '' : v)}
+      >
         <SelectTrigger className="w-full" aria-label={label}>
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
           {options.map((o) => (
-            <SelectItem key={o.value} value={o.value}>
+            <SelectItem key={o.value} value={o.value || EMPTY}>
               {o.label}
             </SelectItem>
           ))}
@@ -53,6 +58,8 @@ export function TextField({
   error?: string;
 }) {
   const hint = useId();
+  // Campo ainda não visitado mostra a orientação, sem o vermelho de erro.
+  const [touched, setTouched] = useState(false);
   return (
     <label className="field">
       <span>{label}</span>
@@ -60,12 +67,13 @@ export function TextField({
         type={type}
         value={value}
         placeholder={placeholder}
-        aria-invalid={error ? true : undefined}
+        aria-invalid={error && touched ? true : undefined}
+        onBlur={() => setTouched(true)}
         aria-describedby={error ? hint : undefined}
         onChange={(e) => onChange(e.target.value)}
       />
       {error && (
-        <small id={hint} className="field-error">
+        <small id={hint} className={touched ? 'field-error' : 'field-hint'}>
           {error}
         </small>
       )}

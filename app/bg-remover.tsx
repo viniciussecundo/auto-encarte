@@ -1,4 +1,5 @@
 'use client';
+import { arrowNav } from './fields';
 import { useEffect, useRef, useState } from 'react';
 import { Crop, Eraser, Paintbrush, Undo2, Wand2, Sparkles, RotateCcw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -213,13 +214,14 @@ export default function BgRemover({
       <DialogContent className="max-w-2xl photo-editor">
         <DialogTitle>Recortar a foto</DialogTitle>
         <DialogDescription>{current[2]}.</DialogDescription>
-        <div className="bg-tools" role="radiogroup" aria-label="Ferramenta">
+        <div className="bg-tools" role="radiogroup" aria-label="Ferramenta" onKeyDown={arrowNav}>
           {tools.map(([t, label, hint, Icon]) => (
             <button
               key={t}
               type="button"
               role="radio"
               aria-checked={tool === t}
+              tabIndex={tool === t ? 0 : -1}
               title={hint}
               onClick={() => {
                 setTool(t);

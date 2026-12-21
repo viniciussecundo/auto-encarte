@@ -226,6 +226,7 @@ export default function MoldProfiles({
                   <Button
                     key={cap}
                     variant={capacity === cap ? 'default' : 'outline'}
+                    aria-pressed={capacity === cap}
                     onClick={() => setCapacity(cap)}
                   >
                     {cap === 'other' ? 'Outras' : cap} <span>{count}</span>

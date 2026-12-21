@@ -139,7 +139,7 @@ export function QuickBar({
   } else if (part === 'image') title = 'Foto do produto';
   else if (part === 'element') return null;
   return (
-    <div className="quick-bar" role="toolbar" aria-label="Edição rápida">
+    <div className="quick-bar" role="group" aria-label="Edição rápida">
       <div className="qb-head">
         <strong>{title}</strong>
         <span>
@@ -193,7 +193,7 @@ export function ElementBar({
           ? 'Retângulo'
           : 'Círculo';
   return (
-    <div className="quick-bar element-bar">
+    <div className="quick-bar element-bar" role="group" aria-label="Elementos da arte">
       <div className="qb-head">
         <strong>Adicionar</strong>
         <span>
@@ -205,7 +205,7 @@ export function ElementBar({
             <input
               type="file"
               accept="image/*"
-              hidden
+              className="file-hidden"
               onChange={(ev) => {
                 const f = ev.target.files?.[0];
                 if (f) onAdd('image', f);
@@ -224,12 +224,13 @@ export function ElementBar({
       {elements.length > 0 && (
         <details className="layer-details">
           <summary>Camadas ({elements.length})</summary>
-          <div className="layer-list" aria-label="Camadas">
+          <div className="layer-list" role="group" aria-label="Camadas">
             {[...elements].reverse().map((x) => (
               <button
                 key={x.id}
                 type="button"
                 className={x.id === active ? 'on' : ''}
+                aria-pressed={x.id === active}
                 onClick={() => onActive(x.id === active ? null : x.id)}
               >
                 {x.locked ? '🔒 ' : ''}

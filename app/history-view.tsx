@@ -97,7 +97,10 @@ export default function HistoryView({
           .catch((e) => {
             if (e.name !== 'AbortError') setError(e.message);
           })
-          .finally(() => setLoading(false));
+          .finally(() => {
+            // Busca trocada no meio: quem manda no "carregando" é a mais nova.
+            if (!controller.signal.aborted) setLoading(false);
+          });
       }, 250);
     return () => {
       clearTimeout(timer);

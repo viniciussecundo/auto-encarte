@@ -402,6 +402,21 @@ export default function Studio() {
   const allProducts = data?.products ?? emptyProducts;
   const products = useMemo(() => allProducts.filter((p) => !p.deletedAt), [allProducts]);
   const unresolved = edition?.offers.filter(pending).length || 0;
+  useEffect(() => {
+    if (!recovered) return;
+    const timer = setTimeout(() => setRecovered(false), 8000);
+    return () => clearTimeout(timer);
+  }, [recovered]);
+  // Trocar de etapa tira da tela o botão clicado: sem isto o foco do teclado se perdia.
+  const place = view + '|' + (edition?.stage ?? '') + '|' + (editingMold ? 'molde' : '');
+  const placed = useRef(place);
+  useEffect(() => {
+    if (placed.current === place) return;
+    placed.current = place;
+    if (document.activeElement && document.activeElement !== document.body) return;
+    document.getElementById('conteudo')?.focus({ preventScroll: true });
+    window.scrollTo({ top: 0 });
+  }, [place]);
   /** Esc na tela cheia: primeiro fecha o painel do produto, depois a tela. */
   const closeTop = useRef(() => {});
   useEffect(() => {
@@ -483,6 +498,15 @@ export default function Studio() {
     clearDrafts();
   }
   const canReview = Boolean(currentMold && text.trim() && validity.trim());
+  /** Por que "Analisar catálogo" está desligado, dito na tela. */
+  const lacks = [
+    !currentMold && 'um molde',
+    !validity.trim() && 'a validade',
+    !text.trim() && 'a lista de ofertas',
+  ].filter(Boolean);
+  const missing = lacks.length
+    ? 'Falta ' + lacks.join(', ').replace(/, ([^,]*)$/, ' e $1') + '.'
+    : '';
   const review = async (value = text) => {
     if (!currentMold) throw Error('Cadastre ou escolha um molde.');
     if (!value.trim()) throw Error('Cole a lista de ofertas.');
@@ -765,7 +789,10 @@ export default function Studio() {
     setExportFile(null);
     void run(async () => {
       const file =
-        (name || edition.name).replace(/[^\p{L}\p{N} _-]/gu, '').slice(0, 100) || 'encarte';
+        (name || edition.name)
+          .replace(/[./]+/g, '-')
+          .replace(/[^\p{L}\p{N} _-]/gu, '')
+          .slice(0, 100) || 'encarte';
       const result = opts.kit
         ? await (
             await import('@/lib/render')
@@ -870,8 +897,10 @@ export default function Studio() {
         cards,
         validity,
         opts,
-        ((name || edition.name).replace(/[^\p{L}\p{N} _-]/gu, '').slice(0, 90) || 'encarte') +
-          '-gondolas',
+        ((name || edition.name)
+          .replace(/[./]+/g, '-')
+          .replace(/[^\p{L}\p{N} _-]/gu, '')
+          .slice(0, 90) || 'encarte') + '-gondolas',
         molds,
       );
       setWarnings(result.warnings);
@@ -1992,6 +2021,9 @@ export default function Studio() {
 
   return (
     <div className="studio">
+      <a className="skip-link" href="#conteudo">
+        Ir para o conteúdo
+      </a>
       <header>
         <div className="brand">
           <img
@@ -2004,7 +2036,7 @@ export default function Studio() {
           </div>
         </div>
         {view === 'new' && edition && (
-          <div className="undo-bar">
+          <div className="undo-bar" role="group" aria-label="Desfazer e refazer">
             <Button
               variant="ghost"
               size="sm"
@@ -2035,8 +2067,36 @@ export default function Studio() {
         <ThemeSwitch theme={theme} onChange={setTheme} />
         <span className="account-chip">{data?.user.email || 'Conectando…'}</span>
       </header>
+      {/* Avisos fora da área de trabalho: aparecem em qualquer tela (molde, tela cheia, janelas). */}
+      <div className="toast-stack">
+        {error && (
+          <div className="notice toast-message error-toast" role="alert">
+            <p>{error}</p>
+            <div className="button-row">
+              {conflict && <Button onClick={() => saveEdition(true)}>Salvar cópia</Button>}
+              <Button variant="outline" onClick={() => void load()}>
+                Atualizar dados
+              </Button>
+              <Button variant="ghost" onClick={() => setError('')}>
+                Fechar
+              </Button>
+            </div>
+          </div>
+        )}
+        <div role="status" aria-live="polite">
+          {recovered && (
+            <div className="success toast-message">Rascunho recuperado neste computador.</div>
+          )}
+          {status && <div className="success toast-message">{status}</div>}
+        </div>
+      </div>
       <SidebarProvider className="workspace">
-        <Sidebar collapsible="none" className="app-sidebar">
+        <Sidebar
+          collapsible="none"
+          className="app-sidebar"
+          role="navigation"
+          aria-label="Menu principal"
+        >
           <SidebarContent>
             <Button className="new" onClick={() => guard(newEdition)}>
               <Plus /> Novo encarte
@@ -2054,6 +2114,7 @@ export default function Studio() {
                   <SidebarMenuItem key={String(key)}>
                     <SidebarMenuButton
                       isActive={view === key}
+                      aria-current={view === key ? 'page' : undefined}
                       onClick={() => {
                         // Moldes abre no dia escolhido para a edição.
                         if (key === 'molds' && view !== 'molds') setProfile(moldDay);
@@ -2102,7 +2163,7 @@ export default function Studio() {
             </div>
           </SidebarContent>
         </Sidebar>
-        <main>
+        <main id="conteudo" tabIndex={-1}>
           {editingMold ? (
             <MoldEditor
               initial={editingMold.mold}
@@ -2156,9 +2217,11 @@ export default function Studio() {
                 <div>
                   <h1>{title}</h1>
                 </div>
-                <span className={'save-state ' + (dirty ? 'pending' : 'saved')}>
-                  {busy ? 'Salvando…' : dirty ? 'Alterações pendentes' : 'Salvo'}
-                </span>
+                {(dirty || busy || (edition && view === 'new')) && (
+                  <span className={'save-state ' + (dirty ? 'pending' : 'saved')}>
+                    {busy ? 'Aguarde…' : dirty ? 'Alterações pendentes' : 'Salvo'}
+                  </span>
+                )}
               </div>
               {loading ? (
                 <div className="panel">
@@ -2166,54 +2229,28 @@ export default function Studio() {
                   <Skeleton className="h-60 w-full mt-5" />
                 </div>
               ) : null}
-              {error && (
-                // Fixo na tela (por cima da janela Baixar e visível com a página rolada):
-                // antes ficava só no topo e parecia que o botão não tinha feito nada.
-                <div className="notice toast-message error-toast" role="alert">
-                  <p>{error}</p>
-                  <div className="button-row">
-                    {conflict && <Button onClick={() => saveEdition(true)}>Salvar cópia</Button>}
-                    <Button variant="outline" onClick={() => void load()}>
-                      Atualizar dados
-                    </Button>
-                    <Button variant="ghost" onClick={() => setError('')}>
-                      Fechar
-                    </Button>
-                  </div>
-                </div>
-              )}
-              {recovered && (
-                <div className="success toast-message" role="status">
-                  Rascunho recuperado neste computador.
-                </div>
-              )}
               {data?.warnings?.length ? (
                 <div className="notice">
                   {data.warnings.length} registro(s) inválido(s) foram isolados.
                 </div>
               ) : null}
-              {status && (
-                <div className="success toast-message" role="status">
-                  {status}
-                </div>
-              )}
               {view === 'new' && !loading && (
                 <>
-                  <div className="steps" aria-label="Progresso da montagem">
-                    <b className={!edition ? 'current' : 'complete'}>
-                      <span>1</span> Preparar
-                    </b>
-                    <b
-                      className={
-                        edition?.stage === 'catalog' ? 'current' : edition ? 'complete' : 'muted'
-                      }
-                    >
-                      <span>2</span> Conferir catálogo
-                    </b>
-                    <b className={edition?.stage === 'layout' ? 'current' : 'muted'}>
-                      <span>3</span> Montar e exportar
-                    </b>
-                  </div>
+                  <ol className="steps" aria-label="Progresso da montagem">
+                    {['Preparar', 'Conferir catálogo', 'Montar e exportar'].map((label, i) => {
+                      const now = !edition ? 0 : edition.stage === 'catalog' ? 1 : 2;
+                      return (
+                        <li
+                          key={label}
+                          className={i === now ? 'current' : i < now ? 'complete' : 'muted'}
+                          aria-current={i === now ? 'step' : undefined}
+                        >
+                          <span aria-hidden="true">{i < now ? '✓' : i + 1}</span> {label}
+                          {i < now && <span className="sr-only">(concluída)</span>}
+                        </li>
+                      );
+                    })}
+                  </ol>
                   {edition && (
                     <div className="panel two-fields edition-bar">
                       <TextField
@@ -2346,7 +2383,7 @@ export default function Studio() {
                               <input
                                 type="file"
                                 accept="application/pdf,image/*"
-                                hidden
+                                className="file-hidden"
                                 disabled={Boolean(importing)}
                                 onChange={(e) => {
                                   const file = e.target.files?.[0];
@@ -2384,7 +2421,9 @@ export default function Studio() {
                               />
                               <FileUp size={16} /> Importar arte ou PDF pronto
                             </label>
-                            {importing && <p className="small art-import-status">{importing}</p>}
+                            <p className="small art-import-status" role="status">
+                              {importing}
+                            </p>
                             <div className="panel-footer">
                               {!text.trim() ? (
                                 <Button
@@ -2400,8 +2439,14 @@ export default function Studio() {
                               ) : (
                                 <span />
                               )}
+                              {missing && (
+                                <span id="falta-analisar" className="small missing-hint">
+                                  {missing}
+                                </span>
+                              )}
                               <Button
                                 disabled={!canReview}
+                                aria-describedby={missing ? 'falta-analisar' : undefined}
                                 title="Ctrl+Enter"
                                 onClick={() =>
                                   void run(async () => {
@@ -2463,7 +2508,7 @@ export default function Studio() {
                                         variant="ghost"
                                         size="icon"
                                         disabled={index === 0}
-                                        aria-label="Mover oferta para cima"
+                                        aria-label={`Mover a oferta ${index + 1} para cima`}
                                         onClick={() => moveOffer(index, -1)}
                                       >
                                         <ArrowUp />
@@ -2472,7 +2517,7 @@ export default function Studio() {
                                         variant="ghost"
                                         size="icon"
                                         disabled={index === edition.offers.length - 1}
-                                        aria-label="Mover oferta para baixo"
+                                        aria-label={`Mover a oferta ${index + 1} para baixo`}
                                         onClick={() => moveOffer(index, 1)}
                                       >
                                         <ArrowDown />
@@ -2537,6 +2582,7 @@ export default function Studio() {
                                                 className={
                                                   normalize(o.unit) === normalize(u) ? 'on' : ''
                                                 }
+                                                aria-pressed={normalize(o.unit) === normalize(u)}
                                                 title={
                                                   o.productId
                                                     ? 'Usa ' +
@@ -2568,10 +2614,12 @@ export default function Studio() {
                                         onClick={() => setAdjusting(index)}
                                       >
                                         <Settings2 /> Ajustar tamanho
+                                        <span className="sr-only"> da oferta {index + 1}</span>
                                         {o.adjust ? ' •' : ''}
                                       </Button>
                                       <Button
                                         variant={o.confirmed ? 'secondary' : 'default'}
+                                        aria-pressed={o.confirmed}
                                         disabled={!o.assets.length || o.cents === null}
                                         onClick={() =>
                                           patchOffer(index, { confirmed: !o.confirmed })
@@ -2599,6 +2647,9 @@ export default function Studio() {
                                           });
                                           setAdjusting(null);
                                           setDirty(true);
+                                          setStatus(
+                                            'Oferta removida. O espaço ficou vazio; use Desfazer para voltar.',
+                                          );
                                         }}
                                       >
                                         Remover oferta
@@ -2630,22 +2681,26 @@ export default function Studio() {
                             <Button
                               variant="outline"
                               onClick={() => {
-                                setEdition({
-                                  ...edition,
-                                  offers: [
-                                    ...edition.offers,
-                                    {
-                                      id: uid(),
-                                      description: '',
-                                      original: '',
-                                      cents: null,
-                                      assets: [],
-                                      unit: 'CADA',
-                                      confirmed: false,
-                                    },
-                                  ],
-                                });
+                                const added = { ...emptyOffer(), empty: undefined };
+                                const next = { ...edition, offers: [...edition.offers, added] };
+                                setEdition(next);
                                 setDirty(true);
+                                // A oferta nova entra no fim: vai até ela e já deixa o nome pronto para digitar.
+                                setPage(
+                                  Math.max(
+                                    0,
+                                    layoutPages(next.offers, next.mold, next.pageMolds).length - 1,
+                                  ),
+                                );
+                                setTimeout(
+                                  () =>
+                                    document
+                                      .querySelector<HTMLInputElement>(
+                                        '#offer-' + CSS.escape(added.id) + ' input',
+                                      )
+                                      ?.focus(),
+                                  80,
+                                );
                               }}
                             >
                               Adicionar oferta
@@ -2869,6 +2924,8 @@ export default function Studio() {
                             <div
                               className="fs-editor"
                               role="dialog"
+                              aria-modal="true"
+                              tabIndex={-1}
                               aria-label="Edição em tela cheia"
                             >
                               <div className="fs-bar">

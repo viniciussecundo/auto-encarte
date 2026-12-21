@@ -5,6 +5,7 @@ import { FEED_CAMPAIGNS } from '@/lib/feed';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { arrowNav, Choice, NumberField, TextField } from './fields';
 import CanvasPreview, { type Selection } from './canvas-preview';
 import { ElementBar, QuickBar } from './editor-bars';
@@ -1095,7 +1096,7 @@ export default function MoldEditor({
                 <input
                   type="file"
                   accept="image/*"
-                  hidden
+                  className="file-hidden"
                   disabled={busy}
                   onChange={(e) => void swapBackground(e.target.files?.[0], 'mold')}
                 />
@@ -1147,7 +1148,7 @@ export default function MoldEditor({
                     <input
                       type="file"
                       accept="image/*"
-                      hidden
+                      className="file-hidden"
                       disabled={busy}
                       onChange={(e) => void swapBackground(e.target.files?.[0], 'feed')}
                     />
@@ -1193,19 +1194,17 @@ export default function MoldEditor({
                 {busy ? 'Gerando…' : 'Ver prévia do Feed'}
               </Button>
               {feedPreview && (
-                <div
-                  className="feed-modal"
-                  role="dialog"
-                  aria-label="Prévia do post de Feed"
-                  onClick={() => setFeedPreview(null)}
-                >
-                  <div onClick={(e) => e.stopPropagation()}>
-                    <img src={feedPreview} alt="Prévia do post de Feed (1080×1350)" />
-                    <Button variant="outline" onClick={() => setFeedPreview(null)}>
-                      Fechar prévia
-                    </Button>
-                  </div>
-                </div>
+                <Dialog open onOpenChange={(open) => !open && setFeedPreview(null)}>
+                  <DialogContent>
+                    <DialogTitle>Prévia do post de Feed</DialogTitle>
+                    <DialogDescription>Como o post sai no tamanho 1080×1350.</DialogDescription>
+                    <img
+                      className="feed-full"
+                      src={feedPreview}
+                      alt="Prévia do post de Feed (1080×1350)"
+                    />
+                  </DialogContent>
+                </Dialog>
               )}
               <h3>Validade no Feed</h3>
               <label className="field">
@@ -1552,7 +1551,7 @@ export default function MoldEditor({
               100%
             </Button>
           </div>
-          <div className="zoom-viewport">
+          <div className="zoom-viewport" tabIndex={0} role="region" aria-label="Prévia do molde">
             <div>
               <CanvasPreview
                 zoom={zoom / 100}
