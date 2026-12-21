@@ -263,6 +263,38 @@ export function setHighlight(
   if ((!highlight || !span) && hadCover) out.splice(i + 1, 1);
   return out;
 }
+/** Oferta com o espaço que o destaque dela cobre: andam e saem juntos. */
+function unitAt(offers: Offer[], i: number) {
+  const start = offers[i]?.covered && offers[i - 1]?.highlight ? i - 1 : i;
+  return { start, size: offers[start]?.highlight && offers[start + 1]?.covered ? 2 : 1 };
+}
+/** Troca a oferta de lugar com a anterior (-1) ou a próxima (1); devolve a posição nova. */
+export function moveOffer(offers: Offer[], i: number, delta: -1 | 1) {
+  const me = unitAt(offers, i);
+  const at = delta < 0 ? me.start - 1 : me.start + me.size;
+  if (at < 0 || at >= offers.length) return null;
+  const other = unitAt(offers, at);
+  const [a, b] = delta < 0 ? [other, me] : [me, other];
+  return {
+    offers: [
+      ...offers.slice(0, a.start),
+      ...offers.slice(b.start, b.start + b.size),
+      ...offers.slice(a.start, a.start + a.size),
+      ...offers.slice(b.start + b.size),
+    ],
+    index: delta < 0 ? a.start : a.start + b.size,
+  };
+}
+/** Esvazia o espaço da oferta (as seguintes não andam) e libera o que o destaque cobria. */
+export function clearOffer(offers: Offer[], i: number): Offer[] {
+  return offers.map((o, n) =>
+    n === i
+      ? { ...emptyOffer(), id: o.id }
+      : n === i + 1 && o.covered
+        ? { ...o, covered: undefined }
+        : o,
+  );
+}
 /** Partes do ajuste que são do selo de preço. */
 export const PRICE_ADJUST = ['price', 'priceX', 'priceY', 'parts'] as const;
 function pickAdjust(a: OfferAdjust | undefined, price: boolean): OfferAdjust {
@@ -362,7 +394,8 @@ export const days = [
 ];
 /** Ofertas que viram cartaz de gôndola: as preenchidas, na ordem do encarte. */
 export function gondolaOffers(offers: Offer[]) {
-  return offers.filter((o) => !o.empty && !o.covered && (o.description.trim() || o.cents !== null));
+  // Espaço coberto por um destaque é sempre vazio; preenchido depois, volta a ser oferta.
+  return offers.filter((o) => !o.empty && (o.description.trim() || o.cents !== null));
 }
 /** Itens do Festival de Salgados (carnes salgadas e defumadas), que têm gôndola própria. */
 const SALGADOS = [
@@ -604,38 +637,45 @@ const LIST_MARKS = new RegExp(
   'g',
 );
 export function parseList(text: string): Offer[] {
-  return text
+  const lines = text
     .split(/\r?\n/)
     .map((x) => x.trim())
-    .filter((x) => x && !x.startsWith('```') && !/^🛒|^#{1,6}\s|^PROMO[ÇC][ÃA]O\b/i.test(x))
-    .map((original) => {
-      const clean = original
-        // Numeração da lista ("1.", "01 -", "2)", "3o", "#4", emoji 5), sem cortar "5 kg arroz".
-        // Só no começo da linha, onde fica a numeração.
-        .replace(/^.{0,8}/, (head) => head.replace(LIST_MARKS, (c) => LIST_MARK_TO[c] ?? ''))
-        .replace(
-          /^#?\d{1,3}\s*(?:[.):-]+\s*|\s+(?!(?:kg|g|gr|grs|l|lt|lts|ml|un|und|unid|x|pct|cx|kgs)\b))/i,
-          '',
-        )
-        .replace(/[*`]/g, '')
-        .trim();
-      const m = clean.match(linePrice);
-      // Decimal com uma casa ("1,5") só é preço quando vem depois de traço ou "R$".
-      const explicit = Boolean(m && (m[2] || /[—–-]/.test(m[1])));
-      const oneDecimal = Boolean(m && /[.,]\d$/.test(m[3]));
-      const cents = m && (explicit || !oneDecimal) ? parsePrice((m[2] || '') + m[3]) : null;
-      const description = (cents !== null && m ? clean.slice(0, m.index) : clean).trim();
-      const suffix = cents !== null ? m?.[4]?.toLowerCase() : undefined;
-      return {
-        id: uid(),
-        original,
-        description,
-        cents,
-        unit: suffix ? (suffix === 'kg' ? 'KG' : 'CADA') : saleUnit(description),
-        assets: [],
-        confirmed: false,
-      };
-    });
+    .filter((x) => x && !x.startsWith('```') && !/^🛒|^#{1,6}\s|^PROMO[ÇC][ÃA]O\b/i.test(x));
+  // "7 Macarrão" só é numeração se a lista está numerada; senão é parte do nome ("3 Corações").
+  const inOrder = lines.filter((x, i) => Number(x.match(/^#?0*(\d{1,3})(?!\d)/)?.[1]) === i + 1);
+  const numbered = inOrder.length > 1 && inOrder.length >= lines.length / 2;
+  return lines.map((original) => {
+    const clean = original
+      // Numeração da lista ("1.", "01 -", "2)", "3o", "#4", emoji 5), sem cortar "5 kg arroz".
+      // Só no começo da linha, onde fica a numeração.
+      .replace(/^.{0,8}/, (head) => head.replace(LIST_MARKS, (c) => LIST_MARK_TO[c] ?? ''))
+      // "1.5L" e "1,5 kg" são medidas, não numeração.
+      .replace(/^#?\d{1,3}\s*[.):-]+(?!\d)\s*/, '')
+      .replace(
+        numbered
+          ? /^#?\d{1,3}\s+(?!(?:kg|g|gr|grs|l|lt|lts|ml|un|und|unid|x|pct|cx|kgs)\b)/i
+          : /^#\d{1,3}\s+/,
+        '',
+      )
+      .replace(/[*`]/g, '')
+      .trim();
+    const m = clean.match(linePrice);
+    // Decimal com uma casa ("1,5") só é preço quando vem depois de traço ou "R$".
+    const explicit = Boolean(m && (m[2] || /[—–-]/.test(m[1])));
+    const oneDecimal = Boolean(m && /[.,]\d$/.test(m[3]));
+    const cents = m && (explicit || !oneDecimal) ? parsePrice((m[2] || '') + m[3]) : null;
+    const description = (cents !== null && m ? clean.slice(0, m.index) : clean).trim();
+    const suffix = cents !== null ? m?.[4]?.toLowerCase() : undefined;
+    return {
+      id: uid(),
+      original,
+      description,
+      cents,
+      unit: suffix ? (suffix === 'kg' ? 'KG' : 'CADA') : saleUnit(description),
+      assets: [],
+      confirmed: false,
+    };
+  });
 }
 // Nomes normalizados por produto: calculados uma vez por objeto, não a cada sugestão.
 const productIndex = new WeakMap<Product, { canon: string[]; tokens: string[][] }>();
@@ -935,7 +975,7 @@ export function parseChanges(text: string, offers: Offer[], products: Product[])
   for (const raw of text.split(/\r?\n/)) {
     const line = raw
       .trim()
-      .replace(/^\d+[.)]\s*/, '')
+      .replace(/^\d+[.)](?!\d)\s*/, '')
       .replace(/[*`]/g, '')
       .trim();
     if (!line || line.startsWith('```') || /^🛒/.test(line)) continue;
@@ -989,8 +1029,11 @@ export function applyChanges(offers: Offer[], changes: Change[]): Offer[] {
       next[c.index].cents = c.offer.cents;
       next[c.index].unit = c.offer.unit;
       if (c.offer.original) next[c.index].original = c.offer.original;
-    } else if (c.kind === 'remover' && c.index !== undefined) drop.add(c.index);
-    else if (c.kind === 'incluir' && c.offer) add.push(c.offer);
+    } else if (c.kind === 'remover' && c.index !== undefined) {
+      drop.add(c.index);
+      // O espaço que o destaque dela cobria sai junto.
+      if (next[c.index].highlight && next[c.index + 1]?.covered) drop.add(c.index + 1);
+    } else if (c.kind === 'incluir' && c.offer) add.push(c.offer);
   }
   return [...next.filter((_, i) => !drop.has(i)), ...add];
 }

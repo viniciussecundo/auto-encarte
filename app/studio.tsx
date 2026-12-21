@@ -52,7 +52,7 @@ import {
   Users,
   FileUp,
 } from 'lucide-react';
-import { Choice, PriceInput, TextField } from './fields';
+import { arrowNav, Choice, NumberField, PriceInput, TextField } from './fields';
 import CanvasPreview from './canvas-preview';
 import OfferAdjustPanel from './offer-adjust';
 import OfferStyle from './offer-style';
@@ -116,6 +116,8 @@ import {
   isSalgado,
   gondolaView as gondolaCard,
   gondolaAdjust,
+  moveOffer as moveInList,
+  clearOffer,
   parseTypedPrice,
   price,
   layoutPages,
@@ -135,7 +137,7 @@ import { sample } from '@/lib/sample';
 import { importedMold } from '@/lib/import';
 import { createHistory } from '@/lib/history';
 import { PROMO_MOLDS } from '@/lib/promo-molds';
-import { GONDOLA_MOLDS, fitGondola, gondolaLayout } from '@/lib/gondola-molds';
+import { GONDOLA_MOLDS, fitGondola, gondolaLayout, gondolaSlug } from '@/lib/gondola-molds';
 import { saleUnit } from '@/lib/encarte';
 type Data = {
   products: Product[];
@@ -169,7 +171,8 @@ export default function Studio() {
     [profile, setProfile] = useState('Segunda-feira');
   const [productStatus, setProductStatus] = useState('pending');
   const [productOrigin, setProductOrigin] = useState<string | null>(null);
-  const [discard, setDiscard] = useState(false);
+  /** O que fazer se a pessoa aceitar descartar o que não foi salvo. */
+  const [discard, setDiscard] = useState<(() => void) | null>(null);
   const [data, setData] = useState<Data | null>(null),
     [loading, setLoading] = useState(true),
     [error, setError] = useState(''),
@@ -287,6 +290,8 @@ export default function Studio() {
         const d = JSON.parse(kept) as { edition?: Edition; name?: string; validity?: string };
         if (d.edition?.id && Array.isArray(d.edition.offers)) {
           setEdition(d.edition);
+          // Moldes e gôndolas são filtrados pelo cliente: acompanha o do encarte recuperado.
+          setClientState(clientOf(d.edition));
           setName(d.name ?? d.edition.name);
           setValidity(d.validity ?? d.edition.validity);
           setText(d.edition.original || '');
@@ -335,10 +340,12 @@ export default function Studio() {
   const effectiveCapacity = autoCapacity ? String(autoCapacity) : capacity;
   useEffect(() => {
     if (edition || !dirty) return;
-    localStorage.setItem(
-      'auto-encarte-draft-v1',
-      JSON.stringify({ text, name, validity, moldDay, capacity: effectiveCapacity, moldId }),
-    );
+    try {
+      localStorage.setItem(
+        'auto-encarte-draft-v1',
+        JSON.stringify({ text, name, validity, moldDay, capacity: effectiveCapacity, moldId }),
+      );
+    } catch {}
   }, [edition, dirty, text, name, validity, moldDay, effectiveCapacity, moldId]);
   // Encarte aberto com alterações não salvas: guarda neste computador para recuperar.
   useEffect(() => {
@@ -361,7 +368,8 @@ export default function Studio() {
   }, [dirty]);
   useEffect(() => {
     if (!status) return;
-    const timer = setTimeout(() => setStatus(''), 4500);
+    // Tempo para ler: mensagens longas ficam mais.
+    const timer = setTimeout(() => setStatus(''), Math.max(5000, status.length * 90));
     return () => clearTimeout(timer);
   }, [status]);
   const availableMolds = profileMolds(myMolds, moldDay, effectiveCapacity);
@@ -395,14 +403,49 @@ export default function Studio() {
   const products = useMemo(() => allProducts.filter((p) => !p.deletedAt), [allProducts]);
   const unresolved = edition?.offers.filter(pending).length || 0;
   useEffect(() => {
+    if (!recovered) return;
+    const timer = setTimeout(() => setRecovered(false), 8000);
+    return () => clearTimeout(timer);
+  }, [recovered]);
+  // Trocar de etapa tira da tela o botão clicado: sem isto o foco do teclado se perdia.
+  const place = view + '|' + (edition?.stage ?? '') + '|' + (editingMold ? 'molde' : '');
+  const placed = useRef(place);
+  useEffect(() => {
+    if (placed.current === place) return;
+    placed.current = place;
+    if (document.activeElement && document.activeElement !== document.body) return;
+    document.getElementById('conteudo')?.focus({ preventScroll: true });
+    window.scrollTo({ top: 0 });
+  }, [place]);
+  /** Esc na tela cheia: primeiro fecha o painel do produto, depois a tela. */
+  const closeTop = useRef(() => {});
+  useEffect(() => {
+    closeTop.current = () => {
+      if (adjusting !== null || validityActive) {
+        setAdjusting(null);
+        setValidityActive(false);
+      } else setFullscreen(false);
+    };
+  });
+  useEffect(() => {
     if (!fullscreen) return;
     const previous = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
+    // O resto da página sai do teclado e do leitor de tela; ao fechar, o foco volta ao botão.
+    const opener = document.activeElement as HTMLElement | null;
+    const behind = document.querySelectorAll('.studio > header, .studio > .workspace');
+    behind.forEach((el) => el.setAttribute('inert', ''));
+    document.querySelector<HTMLElement>('.fs-editor')?.focus();
     const key = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !(e.target instanceof HTMLInputElement)) setFullscreen(false);
+      // Esc de uma janela ou lista aberta por cima fecha só ela.
+      if (e.key !== 'Escape' || e.defaultPrevented || e.target instanceof HTMLInputElement) return;
+      if (document.querySelector('[role="dialog"]:not(.fs-editor), [role="alertdialog"]')) return;
+      closeTop.current();
     };
     window.addEventListener('keydown', key);
     return () => {
+      behind.forEach((el) => el.removeAttribute('inert'));
+      if (opener?.isConnected) opener.focus();
       document.body.style.overflow = previous;
       window.removeEventListener('keydown', key);
     };
@@ -426,7 +469,44 @@ export default function Studio() {
     (w: string[]) => setWarnings((old) => (old.join('|') === w.join('|') ? old : w)),
     [],
   );
+  const [history] = useState(() => createHistory<Edition>((a, b) => a.id === b.id));
+  /** O que está na tela agora, para comparar quando um salvamento termina. */
+  const latest = useRef({ edition, name, validity });
+  useEffect(() => {
+    latest.current = { edition, name, validity };
+  });
+  /**
+   * Salvou: troca a cópia da tela pela do servidor. Se a pessoa continuou editando enquanto
+   * salvava, o que ela fez fica (e continua pendente); só a versão do servidor é atualizada.
+   */
+  function keepSaved(sent: Edition, saved: Edition, sentName: string, sentValidity: string) {
+    const now = latest.current;
+    // Outro encarte foi aberto no meio do caminho: não mexe nele.
+    if (now.edition && now.edition.id !== sent.id) return;
+    const untouched =
+      !now.edition ||
+      (now.edition === sent && now.name === sentName && now.validity === sentValidity);
+    if (!untouched) {
+      setEdition((e) => (e ? { ...e, id: saved.id, version: saved.version } : e));
+      return;
+    }
+    history.sync(saved);
+    setEdition(saved);
+    setName(saved.name);
+    setValidity(saved.validity);
+    setDirty(false);
+    clearDrafts();
+  }
   const canReview = Boolean(currentMold && text.trim() && validity.trim());
+  /** Por que "Analisar catálogo" está desligado, dito na tela. */
+  const lacks = [
+    !currentMold && 'um molde',
+    !validity.trim() && 'a validade',
+    !text.trim() && 'a lista de ofertas',
+  ].filter(Boolean);
+  const missing = lacks.length
+    ? 'Falta ' + lacks.join(', ').replace(/, ([^,]*)$/, ' e $1') + '.'
+    : '';
   const review = async (value = text) => {
     if (!currentMold) throw Error('Cadastre ou escolha um molde.');
     if (!value.trim()) throw Error('Cole a lista de ofertas.');
@@ -445,6 +525,7 @@ export default function Studio() {
       version: 0,
     };
     setEdition(draft);
+    setName(draft.name);
     setEditingMold(null);
     setText(value);
     setPage(0);
@@ -452,10 +533,8 @@ export default function Studio() {
     setView('new');
     try {
       const saved = await save<Edition>('editions', draft);
-      setEdition(saved);
       setData((d) => (d ? { ...d, editions: [saved, ...d.editions] } : d));
-      setDirty(false);
-      clearDrafts();
+      keepSaved(draft, saved, draft.name, draft.validity);
       setStatus('Rascunho salvo online. Confira o catálogo.');
     } catch {
       setStatus(
@@ -665,8 +744,10 @@ export default function Studio() {
             offers: prev.offers.map((o, i) => {
               if (i !== index) return o;
               const next = { ...o, ...patch };
-              if (next.empty && (next.description.trim() || next.assets.length || next.cents))
+              if (next.empty && (next.description.trim() || next.assets.length || next.cents)) {
                 next.empty = false;
+                next.covered = undefined;
+              }
               return next;
             }),
           }
@@ -688,17 +769,19 @@ export default function Studio() {
     setEdition((e) => (e ? eachMold(e, (m) => ({ ...m, style: { ...m.style, ...patch } })) : e));
     setDirty(true);
   }
-  function moveOffer(index: number, delta: number) {
+  function moveOffer(index: number, delta: -1 | 1) {
     if (!edition) return;
-    const offers = [...edition.offers];
-    const j = index + delta;
-    if (j < 0 || j >= offers.length) return;
-    [offers[index], offers[j]] = [offers[j], offers[index]];
-    setEdition({ ...edition, offers });
+    const moved = moveInList(edition.offers, index, delta);
+    if (!moved) return;
+    setEdition({ ...edition, offers: moved.offers });
     // O painel de ajuste acompanha o produto, não a posição.
-    if (adjusting === index) setAdjusting(j);
-    else if (adjusting === j) setAdjusting(index);
+    if (adjusting !== null) {
+      const id = edition.offers[adjusting]?.id;
+      const at = moved.offers.findIndex((o) => o.id === id);
+      setAdjusting(at < 0 ? null : at);
+    }
     setDirty(true);
+    setStatus('Oferta movida para a posição ' + (moved.index + 1) + '.');
   }
   function exportNow(opts: ExportOptions) {
     if (!edition || busy || !edition.offers.length) return;
@@ -706,7 +789,10 @@ export default function Studio() {
     setExportFile(null);
     void run(async () => {
       const file =
-        (name || edition.name).replace(/[^\p{L}\p{N} _-]/gu, '').slice(0, 100) || 'encarte';
+        (name || edition.name)
+          .replace(/[./]+/g, '-')
+          .replace(/[^\p{L}\p{N} _-]/gu, '')
+          .slice(0, 100) || 'encarte';
       const result = opts.kit
         ? await (
             await import('@/lib/render')
@@ -775,35 +861,7 @@ export default function Studio() {
   function gondolaForDay(m: Mold) {
     // Gôndola vinculada no cadastro do encarte vale primeiro.
     if (m.gondolaId && gondolaMolds.some((g) => g.id === m.gondolaId)) return m.gondolaId;
-    // Nome do molde, do encarte e a validade: "12/12" ou "Padrão 12.12" puxam a gôndola 12.12.
-    const name = ' ' + normalize(m.name + ' ' + (edition?.name ?? '') + ' ' + validity) + ' ';
-    const special = [
-      // Datas fechadas (12.12) valem antes do molde usado.
-      ['12 12', 'padrao-12-12'],
-      ['outubro rosa', 'outubro-rosa'],
-      ['novembro azul', 'novembro-azul'],
-      ['natal', 'natal'],
-      ['esquenta', 'esquenta-black'],
-      ['black', 'black-friday'],
-      ['preco baixo', 'operacao-preco-baixo'],
-      ['dia p', 'dia-p'],
-      ['10 10', 'padrao-10-10'],
-      ['frango', 'super-frango'],
-      ['padaria', 'padaria'],
-      ['quarta', 'quarta-feirinha'],
-      ['carne', 'quinta-da-carne'],
-      ['fim de semana', 'fim-de-semana'],
-    ].find(([k]) => name.includes(' ' + k + ' '));
-    const byDay: Record<string, string> = {
-      'Segunda-feira': 'segunda',
-      'Terça-feira': 'terca',
-      'Quarta-feira': 'quarta-feirinha',
-      'Quinta-feira': 'quinta-da-carne',
-      'Sexta-feira': 'sexta',
-      Sábado: 'fim-de-semana',
-      Domingo: 'fim-de-semana',
-    };
-    return seedId('seed-gondola-' + (special?.[1] ?? byDay[m.day] ?? 'semanal'));
+    return seedId('seed-gondola-' + gondolaSlug({ mold: m.name, day: m.day, name, validity }));
   }
   function setGondola(patch: Partial<NonNullable<Edition['gondola']>>) {
     setEdition((e) => (e ? { ...e, gondola: { on: false, ...e.gondola, ...patch } } : e));
@@ -839,8 +897,10 @@ export default function Studio() {
         cards,
         validity,
         opts,
-        ((name || edition.name).replace(/[^\p{L}\p{N} _-]/gu, '').slice(0, 90) || 'encarte') +
-          '-gondolas',
+        ((name || edition.name)
+          .replace(/[./]+/g, '-')
+          .replace(/[^\p{L}\p{N} _-]/gu, '')
+          .slice(0, 90) || 'encarte') + '-gondolas',
         molds,
       );
       setWarnings(result.warnings);
@@ -865,7 +925,6 @@ export default function Studio() {
     );
   }
   // Desfazer/refazer: guarda os estados do encarte aberto.
-  const [history] = useState(() => createHistory<Edition>((a, b) => a.id === b.id));
   useSyncExternalStore(history.subscribe, history.snapshot, history.snapshot);
   useEffect(() => history.track(edition), [edition, history]);
   function undo(redo = false) {
@@ -879,6 +938,8 @@ export default function Studio() {
   const shortcuts = useRef<(e: KeyboardEvent) => void>(() => {});
   const onShortcut = (e: KeyboardEvent) => {
     if (!(e.ctrlKey || e.metaKey) || e.altKey || !edition || view !== 'new') return;
+    // No editor de layout os atalhos são dele (senão desfaziam o encarte por trás).
+    if (editingMold) return;
     // A tela cheia não é uma janela que bloqueia: atalhos continuam valendo nela.
     if (document.querySelector('[role="dialog"]:not(.fs-editor)')) return;
     const key = e.key.toLowerCase();
@@ -980,6 +1041,7 @@ export default function Studio() {
     setBusy(true);
     setError('');
     setStatus('');
+    setConflict(false);
     try {
       await action();
     } catch (e) {
@@ -1050,6 +1112,7 @@ export default function Studio() {
           productId: saved.id,
           confirmed: true,
           empty: false,
+          covered: undefined,
         };
         return { ...prev, offers };
       });
@@ -1434,14 +1497,11 @@ export default function Studio() {
           validity,
           ...(copy ? { id: uid(), version: 0, name: (name || edition.name) + ' — cópia' } : {}),
         });
-        setEdition(saved);
         setData((d) =>
           d ? { ...d, editions: [saved, ...d.editions.filter((e) => e.id !== saved.id)] } : d,
         );
         setRevision((v) => v + 1);
-        setDirty(false);
-        setConflict(false);
-        clearDrafts();
+        keepSaved(edition, saved, name, validity);
         setStatus('Encarte salvo online.');
       } catch (e) {
         if (e instanceof RequestError && e.status === 409) setConflict(true);
@@ -1493,7 +1553,23 @@ export default function Studio() {
     });
     setPicker(null);
   }
+  /** Volta a prévia ao começo ao trocar de encarte (página, painel aberto, gôndolas). */
+  function resetStage() {
+    setPage(0);
+    setAdjusting(null);
+    setValidityActive(false);
+    setGondolaView(false);
+    setGondolaPage(0);
+    setEditingMold(null);
+    setConflict(false);
+  }
+  /** Só troca de encarte depois de confirmar, se houver alteração não salva. */
+  function guard(action: () => void) {
+    if (dirty && (edition || text.trim())) setDiscard(() => action);
+    else action();
+  }
   function newEdition() {
+    resetStage();
     setEdition(null);
     setName('');
     setValidity('');
@@ -1501,7 +1577,6 @@ export default function Studio() {
     setCapacityTouched(false);
     setMoldDay(todayDay());
     setText('');
-    setPage(0);
     setDirty(false);
     setRecovered(false);
     clearDrafts();
@@ -1608,7 +1683,7 @@ export default function Studio() {
       <div className="preview-stage">
         {edition?.gondola?.on && gondolaMold && layoutStage && (
           <div className="stage-switch" role="group" aria-label="O que mostrar">
-            <span className="dl-group" role="radiogroup" aria-label="Prévia">
+            <span className="dl-group" role="radiogroup" aria-label="Prévia" onKeyDown={arrowNav}>
               {(
                 [
                   [false, 'Encarte'],
@@ -1620,6 +1695,7 @@ export default function Studio() {
                   type="button"
                   role="radio"
                   aria-checked={gondolaView === v}
+                  tabIndex={gondolaView === v ? 0 : -1}
                   onClick={() => {
                     setGondolaView(v);
                     setAdjusting(null);
@@ -1924,9 +2000,7 @@ export default function Studio() {
                           e
                             ? {
                                 ...e,
-                                offers: e.offers.map((x, i) =>
-                                  i === index ? { ...emptyOffer(), id: x.id } : x,
-                                ),
+                                offers: clearOffer(e.offers, index),
                               }
                             : e,
                         );
@@ -1947,6 +2021,9 @@ export default function Studio() {
 
   return (
     <div className="studio">
+      <a className="skip-link" href="#conteudo">
+        Ir para o conteúdo
+      </a>
       <header>
         <div className="brand">
           <img
@@ -1959,7 +2036,7 @@ export default function Studio() {
           </div>
         </div>
         {view === 'new' && edition && (
-          <div className="undo-bar">
+          <div className="undo-bar" role="group" aria-label="Desfazer e refazer">
             <Button
               variant="ghost"
               size="sm"
@@ -1990,10 +2067,38 @@ export default function Studio() {
         <ThemeSwitch theme={theme} onChange={setTheme} />
         <span className="account-chip">{data?.user.email || 'Conectando…'}</span>
       </header>
+      {/* Avisos fora da área de trabalho: aparecem em qualquer tela (molde, tela cheia, janelas). */}
+      <div className="toast-stack">
+        {error && (
+          <div className="notice toast-message error-toast" role="alert">
+            <p>{error}</p>
+            <div className="button-row">
+              {conflict && <Button onClick={() => saveEdition(true)}>Salvar cópia</Button>}
+              <Button variant="outline" onClick={() => void load()}>
+                Atualizar dados
+              </Button>
+              <Button variant="ghost" onClick={() => setError('')}>
+                Fechar
+              </Button>
+            </div>
+          </div>
+        )}
+        <div role="status" aria-live="polite">
+          {recovered && (
+            <div className="success toast-message">Rascunho recuperado neste computador.</div>
+          )}
+          {status && <div className="success toast-message">{status}</div>}
+        </div>
+      </div>
       <SidebarProvider className="workspace">
-        <Sidebar collapsible="none" className="app-sidebar">
+        <Sidebar
+          collapsible="none"
+          className="app-sidebar"
+          role="navigation"
+          aria-label="Menu principal"
+        >
           <SidebarContent>
-            <Button className="new" onClick={() => (dirty ? setDiscard(true) : newEdition())}>
+            <Button className="new" onClick={() => guard(newEdition)}>
               <Plus /> Novo encarte
             </Button>
             <SidebarMenu>
@@ -2009,6 +2114,7 @@ export default function Studio() {
                   <SidebarMenuItem key={String(key)}>
                     <SidebarMenuButton
                       isActive={view === key}
+                      aria-current={view === key ? 'page' : undefined}
                       onClick={() => {
                         // Moldes abre no dia escolhido para a edição.
                         if (key === 'molds' && view !== 'molds') setProfile(moldDay);
@@ -2057,7 +2163,7 @@ export default function Studio() {
             </div>
           </SidebarContent>
         </Sidebar>
-        <main>
+        <main id="conteudo" tabIndex={-1}>
           {editingMold ? (
             <MoldEditor
               initial={editingMold.mold}
@@ -2111,9 +2217,11 @@ export default function Studio() {
                 <div>
                   <h1>{title}</h1>
                 </div>
-                <span className={'save-state ' + (dirty ? 'pending' : 'saved')}>
-                  {busy ? 'Salvando…' : dirty ? 'Alterações pendentes' : 'Salvo'}
-                </span>
+                {(dirty || busy || (edition && view === 'new')) && (
+                  <span className={'save-state ' + (dirty ? 'pending' : 'saved')}>
+                    {busy ? 'Aguarde…' : dirty ? 'Alterações pendentes' : 'Salvo'}
+                  </span>
+                )}
               </div>
               {loading ? (
                 <div className="panel">
@@ -2121,54 +2229,28 @@ export default function Studio() {
                   <Skeleton className="h-60 w-full mt-5" />
                 </div>
               ) : null}
-              {error && (
-                // Fixo na tela (por cima da janela Baixar e visível com a página rolada):
-                // antes ficava só no topo e parecia que o botão não tinha feito nada.
-                <div className="notice toast-message error-toast" role="alert">
-                  <p>{error}</p>
-                  <div className="button-row">
-                    {conflict && <Button onClick={() => saveEdition(true)}>Salvar cópia</Button>}
-                    <Button variant="outline" onClick={() => void load()}>
-                      Atualizar dados
-                    </Button>
-                    <Button variant="ghost" onClick={() => setError('')}>
-                      Fechar
-                    </Button>
-                  </div>
-                </div>
-              )}
-              {recovered && (
-                <div className="success toast-message" role="status">
-                  Rascunho recuperado neste computador.
-                </div>
-              )}
               {data?.warnings?.length ? (
                 <div className="notice">
                   {data.warnings.length} registro(s) inválido(s) foram isolados.
                 </div>
               ) : null}
-              {status && (
-                <div className="success toast-message" role="status">
-                  {status}
-                </div>
-              )}
               {view === 'new' && !loading && (
                 <>
-                  <div className="steps" aria-label="Progresso da montagem">
-                    <b className={!edition ? 'current' : 'complete'}>
-                      <span>1</span> Preparar
-                    </b>
-                    <b
-                      className={
-                        edition?.stage === 'catalog' ? 'current' : edition ? 'complete' : 'muted'
-                      }
-                    >
-                      <span>2</span> Conferir catálogo
-                    </b>
-                    <b className={edition?.stage === 'layout' ? 'current' : 'muted'}>
-                      <span>3</span> Montar e exportar
-                    </b>
-                  </div>
+                  <ol className="steps" aria-label="Progresso da montagem">
+                    {['Preparar', 'Conferir catálogo', 'Montar e exportar'].map((label, i) => {
+                      const now = !edition ? 0 : edition.stage === 'catalog' ? 1 : 2;
+                      return (
+                        <li
+                          key={label}
+                          className={i === now ? 'current' : i < now ? 'complete' : 'muted'}
+                          aria-current={i === now ? 'step' : undefined}
+                        >
+                          <span aria-hidden="true">{i < now ? '✓' : i + 1}</span> {label}
+                          {i < now && <span className="sr-only">(concluída)</span>}
+                        </li>
+                      );
+                    })}
+                  </ol>
                   {edition && (
                     <div className="panel two-fields edition-bar">
                       <TextField
@@ -2254,22 +2336,24 @@ export default function Studio() {
                             <LastEdition
                               client={client}
                               day={moldDay}
-                              onCopy={(e) => {
-                                setEdition({
-                                  ...structuredClone(e),
-                                  id: uid(),
-                                  version: 0,
-                                  deletedAt: undefined,
-                                });
-                                setName(e.name);
-                                setValidity('');
-                                setText(e.original);
-                                setPage(0);
-                                setDirty(true);
-                                setStatus(
-                                  'Cópia do último encarte: troque o que mudou e informe a validade nova.',
-                                );
-                              }}
+                              onCopy={(e) =>
+                                guard(() => {
+                                  setEdition({
+                                    ...structuredClone(e),
+                                    id: uid(),
+                                    version: 0,
+                                    deletedAt: undefined,
+                                  });
+                                  setName(e.name);
+                                  setValidity('');
+                                  setText(e.original);
+                                  setPage(0);
+                                  setDirty(true);
+                                  setStatus(
+                                    'Cópia do último encarte: troque o que mudou e informe a validade nova.',
+                                  );
+                                })
+                              }
                               onChanges={setChangesFor}
                             />
                             <h2>Sua lista de ofertas</h2>
@@ -2299,7 +2383,7 @@ export default function Studio() {
                               <input
                                 type="file"
                                 accept="application/pdf,image/*"
-                                hidden
+                                className="file-hidden"
                                 disabled={Boolean(importing)}
                                 onChange={(e) => {
                                   const file = e.target.files?.[0];
@@ -2337,7 +2421,9 @@ export default function Studio() {
                               />
                               <FileUp size={16} /> Importar arte ou PDF pronto
                             </label>
-                            {importing && <p className="small art-import-status">{importing}</p>}
+                            <p className="small art-import-status" role="status">
+                              {importing}
+                            </p>
                             <div className="panel-footer">
                               {!text.trim() ? (
                                 <Button
@@ -2353,8 +2439,14 @@ export default function Studio() {
                               ) : (
                                 <span />
                               )}
+                              {missing && (
+                                <span id="falta-analisar" className="small missing-hint">
+                                  {missing}
+                                </span>
+                              )}
                               <Button
                                 disabled={!canReview}
+                                aria-describedby={missing ? 'falta-analisar' : undefined}
                                 title="Ctrl+Enter"
                                 onClick={() =>
                                   void run(async () => {
@@ -2416,7 +2508,7 @@ export default function Studio() {
                                         variant="ghost"
                                         size="icon"
                                         disabled={index === 0}
-                                        aria-label="Mover oferta para cima"
+                                        aria-label={`Mover a oferta ${index + 1} para cima`}
                                         onClick={() => moveOffer(index, -1)}
                                       >
                                         <ArrowUp />
@@ -2425,7 +2517,7 @@ export default function Studio() {
                                         variant="ghost"
                                         size="icon"
                                         disabled={index === edition.offers.length - 1}
-                                        aria-label="Mover oferta para baixo"
+                                        aria-label={`Mover a oferta ${index + 1} para baixo`}
                                         onClick={() => moveOffer(index, 1)}
                                       >
                                         <ArrowDown />
@@ -2490,6 +2582,7 @@ export default function Studio() {
                                                 className={
                                                   normalize(o.unit) === normalize(u) ? 'on' : ''
                                                 }
+                                                aria-pressed={normalize(o.unit) === normalize(u)}
                                                 title={
                                                   o.productId
                                                     ? 'Usa ' +
@@ -2521,10 +2614,12 @@ export default function Studio() {
                                         onClick={() => setAdjusting(index)}
                                       >
                                         <Settings2 /> Ajustar tamanho
+                                        <span className="sr-only"> da oferta {index + 1}</span>
                                         {o.adjust ? ' •' : ''}
                                       </Button>
                                       <Button
                                         variant={o.confirmed ? 'secondary' : 'default'}
+                                        aria-pressed={o.confirmed}
                                         disabled={!o.assets.length || o.cents === null}
                                         onClick={() =>
                                           patchOffer(index, { confirmed: !o.confirmed })
@@ -2548,12 +2643,13 @@ export default function Studio() {
                                           // Como no Canva: o espaço fica vazio e as seguintes não andam.
                                           setEdition({
                                             ...edition,
-                                            offers: edition.offers.map((x, i) =>
-                                              i === index ? { ...emptyOffer(), id: x.id } : x,
-                                            ),
+                                            offers: clearOffer(edition.offers, index),
                                           });
                                           setAdjusting(null);
                                           setDirty(true);
+                                          setStatus(
+                                            'Oferta removida. O espaço ficou vazio; use Desfazer para voltar.',
+                                          );
                                         }}
                                       >
                                         Remover oferta
@@ -2585,22 +2681,26 @@ export default function Studio() {
                             <Button
                               variant="outline"
                               onClick={() => {
-                                setEdition({
-                                  ...edition,
-                                  offers: [
-                                    ...edition.offers,
-                                    {
-                                      id: uid(),
-                                      description: '',
-                                      original: '',
-                                      cents: null,
-                                      assets: [],
-                                      unit: 'CADA',
-                                      confirmed: false,
-                                    },
-                                  ],
-                                });
+                                const added = { ...emptyOffer(), empty: undefined };
+                                const next = { ...edition, offers: [...edition.offers, added] };
+                                setEdition(next);
                                 setDirty(true);
+                                // A oferta nova entra no fim: vai até ela e já deixa o nome pronto para digitar.
+                                setPage(
+                                  Math.max(
+                                    0,
+                                    layoutPages(next.offers, next.mold, next.pageMolds).length - 1,
+                                  ),
+                                );
+                                setTimeout(
+                                  () =>
+                                    document
+                                      .querySelector<HTMLInputElement>(
+                                        '#offer-' + CSS.escape(added.id) + ' input',
+                                      )
+                                      ?.focus(),
+                                  80,
+                                );
                               }}
                             >
                               Adicionar oferta
@@ -2738,25 +2838,19 @@ export default function Studio() {
                                   { value: 'caixa', label: 'Caixa do molde (promoções)' },
                                 ]}
                               />
-                              <TextField
+                              <NumberField
                                 label="Tamanho do selo (%)"
-                                type="number"
-                                value={String(edition.mold.style.priceSize ?? 100)}
-                                onChange={(v) =>
-                                  patchStyle({
-                                    priceSize: Math.max(40, Math.min(200, Number(v) || 100)),
-                                  })
-                                }
+                                min={40}
+                                max={200}
+                                value={edition.mold.style.priceSize ?? 100}
+                                onChange={(priceSize) => patchStyle({ priceSize })}
                               />
-                              <TextField
+                              <NumberField
                                 label="Tamanho da validade (%)"
-                                type="number"
-                                value={String(edition.mold.style.validitySize ?? 100)}
-                                onChange={(v) =>
-                                  patchStyle({
-                                    validitySize: Math.max(50, Math.min(400, Number(v) || 100)),
-                                  })
-                                }
+                                min={50}
+                                max={400}
+                                value={edition.mold.style.validitySize ?? 100}
+                                onChange={(validitySize) => patchStyle({ validitySize })}
                               />
                             </div>
                           </details>
@@ -2830,6 +2924,8 @@ export default function Studio() {
                             <div
                               className="fs-editor"
                               role="dialog"
+                              aria-modal="true"
+                              tabIndex={-1}
                               aria-label="Edição em tela cheia"
                             >
                               <div className="fs-bar">
@@ -3466,47 +3562,53 @@ export default function Studio() {
                   client={client}
                   gondolaMolds={gondolaMolds}
                   revision={revision}
-                  onNew={newEdition}
-                  onOpen={(e) => {
-                    // Vindo de "Minhas gôndolas", a prévia já abre nas gôndolas.
-                    setGondolaView(view === 'gondolas');
-                    setGondolaPage(0);
-                    setEdition(structuredClone(e));
-                    setName(e.name);
-                    setValidity(e.validity);
-                    setText(e.original);
-                    setPage(0);
-                    setView('new');
-                    setDirty(false);
-                    clearDrafts();
-                  }}
+                  onNew={() => guard(newEdition)}
+                  onOpen={(e) =>
+                    guard(() => {
+                      resetStage();
+                      // Vindo de "Minhas gôndolas", a prévia já abre nas gôndolas.
+                      setGondolaView(view === 'gondolas');
+                      setEdition(structuredClone(e));
+                      setName(e.name);
+                      setValidity(e.validity);
+                      setText(e.original);
+                      setView('new');
+                      setDirty(false);
+                      setRecovered(false);
+                      clearDrafts();
+                    })
+                  }
                   onUpdate={setChangesFor}
-                  onDuplicate={(e) => {
-                    setEdition({ ...structuredClone(e), id: uid(), version: 0 });
-                    setName(e.name + ' — cópia');
-                    setValidity('');
-                    setText(e.original);
-                    setPage(0);
-                    setView('new');
-                    setDirty(true);
-                  }}
-                  onRepeat={(e) => {
-                    newEdition();
-                    setName(e.name);
-                    setPreviousValidity(e.validity);
-                    const original = data?.molds.find((m) => m.id === e.mold.id && !m.archived);
-                    if (original) {
-                      const n = original.slots.length;
-                      setMoldDay(profileDay(original));
-                      setCapacity([16, 20, 24].includes(n) ? String(n) : 'other');
-                      setCapacityTouched(true);
-                      setMoldId(original.id);
-                      setStatus('Cole a lista nova e informe a validade.');
-                    } else
-                      setStatus(
-                        'O molde original não está mais ativo: escolha outro e cole a lista.',
-                      );
-                  }}
+                  onDuplicate={(e) =>
+                    guard(() => {
+                      resetStage();
+                      setEdition({ ...structuredClone(e), id: uid(), version: 0 });
+                      setName(e.name + ' — cópia');
+                      setValidity('');
+                      setText(e.original);
+                      setView('new');
+                      setDirty(true);
+                    })
+                  }
+                  onRepeat={(e) =>
+                    guard(() => {
+                      newEdition();
+                      setName(e.name);
+                      setPreviousValidity(e.validity);
+                      const original = data?.molds.find((m) => m.id === e.mold.id && !m.archived);
+                      if (original) {
+                        const n = original.slots.length;
+                        setMoldDay(profileDay(original));
+                        setCapacity([16, 20, 24].includes(n) ? String(n) : 'other');
+                        setCapacityTouched(true);
+                        setMoldId(original.id);
+                        setStatus('Cole a lista nova e informe a validade.');
+                      } else
+                        setStatus(
+                          'O molde original não está mais ativo: escolha outro e cole a lista.',
+                        );
+                    })
+                  }
                   onChanged={(message) => {
                     setRevision((v) => v + 1);
                     setStatus(message);
@@ -3517,22 +3619,24 @@ export default function Studio() {
           )}
         </main>
       </SidebarProvider>
-      <AlertDialog open={discard} onOpenChange={setDiscard}>
+      <AlertDialog open={Boolean(discard)} onOpenChange={(open) => !open && setDiscard(null)}>
         <AlertDialogContent>
-          <AlertDialogTitle>Começar outro encarte?</AlertDialogTitle>
+          <AlertDialogTitle>Descartar as alterações deste encarte?</AlertDialogTitle>
           <AlertDialogDescription>
-            As alterações ainda não salvas serão descartadas. Você pode voltar e salvar a edição
-            primeiro.
+            {edition ? '“' + (name || edition.name) + '”' : 'A lista que você digitou'} tem
+            alterações que ainda não foram salvas. Volte e salve primeiro, ou descarte para
+            continuar.
           </AlertDialogDescription>
           <AlertDialogFooter>
             <AlertDialogCancel>Continuar editando</AlertDialogCancel>
             <AlertDialogAction
               onClick={() => {
-                setDiscard(false);
-                newEdition();
+                const next = discard;
+                setDiscard(null);
+                next?.();
               }}
             >
-              Descartar e começar
+              Descartar e continuar
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -3747,15 +3851,18 @@ export default function Studio() {
           products={products}
           onClose={() => setChangesFor(null)}
           onApply={(next, summary) => {
-            setEdition({ ...next, id: uid(), version: 0, deletedAt: undefined });
-            setName(changesFor.name + ' — atualizado');
-            setValidity(changesFor.validity);
-            setText(changesFor.original);
-            setPage(0);
-            setView('new');
-            setDirty(true);
+            const from = changesFor;
             setChangesFor(null);
-            setStatus(summary + ' Revise e salve.');
+            guard(() => {
+              resetStage();
+              setEdition({ ...next, id: uid(), version: 0, deletedAt: undefined });
+              setName(from.name + ' — atualizado');
+              setValidity(from.validity);
+              setText(from.original);
+              setView('new');
+              setDirty(true);
+              setStatus(summary + ' Revise e salve.');
+            });
           }}
         />
       )}

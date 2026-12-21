@@ -43,3 +43,17 @@ test('nova alteração apaga o refazer; outro documento zera tudo', () => {
   h.track(doc(2, 'z'), 5000);
   assert.equal(h.canUndo(), false);
 });
+
+test('salvar não vira passo: o primeiro Desfazer já volta a última mudança', () => {
+  const h = createHistory(same);
+  const a = doc(1, 'a'),
+    b = doc(1, 'b'),
+    saved = doc(1, 'b');
+  h.track(a, 0);
+  h.track(b, 1000);
+  h.sync(saved);
+  h.track(saved, 5000);
+  assert.equal(h.undo(), a);
+  h.track(a, 6000);
+  assert.equal(h.redo(), saved);
+});

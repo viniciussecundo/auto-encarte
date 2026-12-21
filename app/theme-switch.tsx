@@ -1,4 +1,5 @@
 'use client';
+import { arrowNav } from './fields';
 import { Moon, Sun, Waves } from 'lucide-react';
 
 export type Theme = 'light' | 'dark' | 'blue';
@@ -30,7 +31,9 @@ export default function ThemeSwitch({
   showLabels?: boolean;
 }) {
   const choose = (t: Theme) => {
-    window.document.documentElement.setAttribute('data-theme', t);
+    // O claro é o tema sem marcação: com data-theme="light" o menu lateral perdia o contraste.
+    if (t === 'light') window.document.documentElement.removeAttribute('data-theme');
+    else window.document.documentElement.setAttribute('data-theme', t);
     try {
       localStorage.setItem(KEY, t);
     } catch {}
@@ -40,6 +43,7 @@ export default function ThemeSwitch({
     <div
       className={'theme-switch' + (showLabels ? ' labeled' : '')}
       role="radiogroup"
+      onKeyDown={arrowNav}
       aria-label="Tema da interface"
     >
       {themes.map(([t, label, description, Icon]) => (
@@ -48,6 +52,7 @@ export default function ThemeSwitch({
           type="button"
           role="radio"
           aria-checked={theme === t}
+          tabIndex={theme === t ? 0 : -1}
           title={`Tema ${label.toLowerCase()}`}
           aria-label={`Tema ${label.toLowerCase()}`}
           className={theme === t ? 'active' : ''}

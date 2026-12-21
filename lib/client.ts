@@ -9,7 +9,13 @@ export class RequestError extends Error {
 }
 export async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, init);
-  const data = (await res.json()) as T & { error?: string };
+  // Queda do servidor ou da conexão pode devolver uma página HTML em vez de JSON.
+  const data = (await res.json().catch(() => null)) as (T & { error?: string }) | null;
+  if (!data)
+    throw new RequestError(
+      res.status,
+      'O servidor não respondeu direito (código ' + res.status + '). Tente de novo em instantes.',
+    );
   if (!res.ok) throw new RequestError(res.status, data.error || 'Não foi possível concluir.');
   return data;
 }

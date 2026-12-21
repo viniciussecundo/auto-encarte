@@ -46,3 +46,18 @@ test('grade diferente por página: 22 na primeira, 20 nas outras', () => {
   assert.equal(layoutPages([], base).length, 1);
   assert.equal(layoutPages(offers.slice(0, 20), base, [null, mold(16)]).length, 1);
 });
+
+test('número que faz parte do nome ou da medida não é cortado', () => {
+  const names = (t) => parseList(t).map((o) => o.description);
+  assert.deepEqual(names('Arroz 5kg 24,90\n3 Corações Café 500g 15,99\n51 Cachaça 965ml 12,90'), [
+    'Arroz 5kg',
+    '3 Corações Café 500g',
+    '51 Cachaça 965ml',
+  ]);
+  assert.deepEqual(names('1.5L Coca Cola 8,99'), ['1.5L Coca Cola']);
+  assert.deepEqual(names('1 Arroz 5kg 24,90\n2 3 Corações Café 15,99\n3 Óleo 6,99'), [
+    'Arroz 5kg',
+    '3 Corações Café',
+    'Óleo',
+  ]);
+});

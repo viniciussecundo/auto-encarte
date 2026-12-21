@@ -50,7 +50,7 @@ export default function OfferStyle({
   const all: OfferBadge[] = [...BADGE_PRESETS, ...badges];
   return (
     <div className="offer-style">
-      <div className="offer-style-tabs" role="tablist" aria-label="Editar oferta">
+      <div className="offer-style-tabs" role="group" aria-label="Editar oferta">
         {(
           [
             ['texto', 'Texto e preço'],
@@ -62,8 +62,7 @@ export default function OfferStyle({
           <button
             key={k}
             type="button"
-            role="tab"
-            aria-selected={open === k}
+            aria-expanded={open === k}
             className={open === k ? 'on' : ''}
             onClick={() => setOpen(open === k ? '' : k)}
           >
@@ -124,7 +123,12 @@ export default function OfferStyle({
                     onChange={(e) => color(k, e.target.value)}
                   />
                   {offer.colors?.[k] && (
-                    <button type="button" className="link" onClick={() => color(k, undefined)}>
+                    <button
+                      type="button"
+                      className="link"
+                      aria-label={'Voltar ' + label.toLowerCase() + ' para a cor padrão'}
+                      onClick={() => color(k, undefined)}
+                    >
                       padrão
                     </button>
                   )}
@@ -142,6 +146,7 @@ export default function OfferStyle({
               <Button
                 size="sm"
                 variant={!offer.highlight ? 'secondary' : 'outline'}
+                aria-pressed={!offer.highlight}
                 onClick={() => onHighlight(undefined)}
               >
                 Sem destaque
@@ -151,6 +156,7 @@ export default function OfferStyle({
                   key={label}
                   size="sm"
                   variant={offer.highlight?.label === label ? 'secondary' : 'outline'}
+                  aria-pressed={offer.highlight?.label === label}
                   onClick={() => onHighlight({ ...offer.highlight, label })}
                 >
                   {label}
@@ -193,6 +199,7 @@ export default function OfferStyle({
               <button
                 type="button"
                 className={'badge-pick' + (!offer.badge ? ' on' : '')}
+                aria-pressed={!offer.badge}
                 onClick={() => badge(undefined)}
               >
                 Sem selo
@@ -202,6 +209,7 @@ export default function OfferStyle({
                   key={i}
                   type="button"
                   className={'badge-pick' + (offer.badge?.name === b.name ? ' on' : '')}
+                  aria-pressed={offer.badge?.name === b.name}
                   style={
                     b.asset
                       ? undefined

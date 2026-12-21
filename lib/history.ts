@@ -45,6 +45,13 @@ export function createHistory<T>(same: (a: T, b: T) => boolean, gap = 600, limit
       last = value;
       emit();
     },
+    /**
+     * O documento foi salvo e voltou do servidor: troca a cópia atual sem criar um passo
+     * (senão o primeiro Desfazer depois de salvar não mudava nada) e sem apagar o Refazer.
+     */
+    sync(value: T) {
+      if (last && same(last, value)) last = value;
+    },
     undo(): T | null {
       if (!past.length || !last) return null;
       future.push(last);
