@@ -1,6 +1,7 @@
 // Moldes de gôndola: folha A4 com 2 cartazes iguais, um embaixo do outro. Medidas tiradas
 // das artes "GÔNDULAS" da Canva (página 794×1123 px) e guardadas como fração da folha.
 import type { Box, Mold } from './encarte';
+import { normalize } from './text.ts';
 
 const PW = 794,
   PH = 1123;
@@ -293,4 +294,59 @@ export function fitGondola(
     ],
     priceBg: f.priceBg,
   };
+}
+
+/** A data aparece sozinha no texto ("12.12", "só dia 12/12/2026"), e não num período. */
+function onlyDay(text: string, day: number, month: number) {
+  const m = text.match(
+    new RegExp(`(?<![\\d./-])0?${day}\\s?[./-]\\s?0?${month}(?:[./-]\\d{2,4})?(?![\\d])`),
+  );
+  if (!m) return false;
+  const before = text.slice(0, m.index),
+    after = text.slice(m.index! + m[0].length);
+  return (
+    !/\d\s*(?:a|à|ao|até|ate|e|-|–)\s*(?:dia\s*)?$/i.test(before) &&
+    !/^\s*(?:a|à|ao|até|ate|e|-|–)\s*(?:dia\s*)?\d/i.test(after)
+  );
+}
+/**
+ * Modelo de gôndola do encarte, quando ninguém escolheu: a campanha no nome do molde ou do
+ * encarte, as datas fechadas (10.10, 12.12) e, por fim, o dia da semana do molde.
+ */
+export function gondolaSlug(e: { mold: string; day: string; name: string; validity: string }) {
+  // "Encarte 12/12/2026" é só o nome automático com a data em que foi criado.
+  const name = /^encarte \d{1,2}\/\d{1,2}\/\d{4}$/i.test(e.name.trim()) ? '' : e.name;
+  const special = (d: number, m: number) =>
+    onlyDay(e.mold, d, m) || onlyDay(name, d, m) || onlyDay(e.validity, d, m);
+  if (special(12, 12)) return 'padrao-12-12';
+  const text = ' ' + normalize(e.mold + ' ' + name) + ' ';
+  const has = (k: string) => text.includes(' ' + k + ' ');
+  const first = [
+    ['outubro rosa', 'outubro-rosa'],
+    ['novembro azul', 'novembro-azul'],
+    ['natal', 'natal'],
+    ['esquenta', 'esquenta-black'],
+    ['black', 'black-friday'],
+    ['preco baixo', 'operacao-preco-baixo'],
+    ['dia p', 'dia-p'],
+  ].find(([k]) => has(k));
+  if (first) return first[1];
+  if (special(10, 10)) return 'padrao-10-10';
+  const later = [
+    ['frango', 'super-frango'],
+    ['padaria', 'padaria'],
+    ['quarta', 'quarta-feirinha'],
+    ['carne', 'quinta-da-carne'],
+    ['fim de semana', 'fim-de-semana'],
+  ].find(([k]) => has(k));
+  const byDay: Record<string, string> = {
+    'Segunda-feira': 'segunda',
+    'Terça-feira': 'terca',
+    'Quarta-feira': 'quarta-feirinha',
+    'Quinta-feira': 'quinta-da-carne',
+    'Sexta-feira': 'sexta',
+    Sábado: 'fim-de-semana',
+    Domingo: 'fim-de-semana',
+  };
+  return later?.[1] ?? byDay[e.day] ?? 'semanal';
 }

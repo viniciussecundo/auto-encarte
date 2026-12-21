@@ -5,7 +5,7 @@ import { FEED_CAMPAIGNS } from '@/lib/feed';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Choice, TextField } from './fields';
+import { arrowNav, Choice, NumberField, TextField } from './fields';
 import CanvasPreview, { type Selection } from './canvas-preview';
 import { ElementBar, QuickBar } from './editor-bars';
 import {
@@ -712,7 +712,12 @@ export default function MoldEditor({
               Aplicar grade
             </Button>
           </details>
-          <div className="editor-tabs" role="tablist" aria-label="Etapas do molde">
+          <div
+            className="editor-tabs"
+            role="tablist"
+            aria-label="Etapas do molde"
+            onKeyDown={arrowNav}
+          >
             {(
               [
                 ['slots', '1. Espaços'],
@@ -727,6 +732,7 @@ export default function MoldEditor({
                 type="button"
                 role="tab"
                 aria-selected={tab === key}
+                tabIndex={tab === key ? 0 : -1}
                 onClick={() => setTab(key)}
               >
                 {label}
@@ -948,27 +954,25 @@ export default function MoldEditor({
               {size?.preset === 'custom' && (
                 <div className="two-fields">
                   {(['width', 'height'] as const).map((k) => (
-                    <label key={k} className="field">
-                      <span>{k === 'width' ? 'Largura (px)' : 'Altura (px)'}</span>
-                      <Input
-                        type="number"
-                        min={1}
-                        max={ARTBOARD_MAX}
-                        value={size[k]}
-                        onChange={(e) =>
-                          setSize({
-                            ...size,
-                            [k]: Math.min(ARTBOARD_MAX, Math.max(1, Number(e.target.value) || 1)),
-                          })
-                        }
-                      />
-                    </label>
+                    <NumberField
+                      key={k}
+                      label={k === 'width' ? 'Largura (px)' : 'Altura (px)'}
+                      min={1}
+                      max={ARTBOARD_MAX}
+                      value={size[k]}
+                      onChange={(v) => setSize({ ...size, [k]: Math.round(v) })}
+                    />
                   ))}
                 </div>
               )}
               {size && (
                 <>
-                  <div className="dl-group" role="radiogroup" aria-label="Como encaixar a arte">
+                  <div
+                    className="dl-group"
+                    role="radiogroup"
+                    onKeyDown={arrowNav}
+                    aria-label="Como encaixar a arte"
+                  >
                     {(
                       [
                         ['ajustar', 'Ajustar', 'Arte inteira, com faixas'],
@@ -980,6 +984,7 @@ export default function MoldEditor({
                         type="button"
                         role="radio"
                         aria-checked={size.mode === v}
+                        tabIndex={size.mode === v ? 0 : -1}
                         onClick={() => setSize({ ...size, mode: v })}
                       >
                         <strong>{label}</strong>
@@ -1410,11 +1415,12 @@ export default function MoldEditor({
                   }
                 />
               </label>
-              <TextField
+              <NumberField
                 label="Tamanho da descrição (base de 1.000 px)"
-                value={String(m.style.size)}
-                type="number"
-                onChange={(v) => setM({ ...m, style: { ...m.style, size: Number(v) } })}
+                min={1}
+                max={200}
+                value={m.style.size}
+                onChange={(size) => setM({ ...m, style: { ...m.style, size } })}
               />
               <Choice
                 label="Estilo do selo de preço"
@@ -1434,30 +1440,19 @@ export default function MoldEditor({
                   { value: 'grande', label: 'Grande (número em destaque)' },
                 ]}
               />
-              <TextField
+              <NumberField
                 label="Tamanho do selo de preço (%)"
-                value={String(m.style.priceSize ?? 100)}
-                type="number"
-                onChange={(v) =>
-                  setM({
-                    ...m,
-                    style: { ...m.style, priceSize: Math.max(40, Math.min(200, Number(v) || 100)) },
-                  })
-                }
+                min={40}
+                max={200}
+                value={m.style.priceSize ?? 100}
+                onChange={(priceSize) => setM({ ...m, style: { ...m.style, priceSize } })}
               />
-              <TextField
+              <NumberField
                 label="Tamanho da validade (%)"
-                value={String(m.style.validitySize ?? 100)}
-                type="number"
-                onChange={(v) =>
-                  setM({
-                    ...m,
-                    style: {
-                      ...m.style,
-                      validitySize: Math.max(50, Math.min(400, Number(v) || 100)),
-                    },
-                  })
-                }
+                min={50}
+                max={400}
+                value={m.style.validitySize ?? 100}
+                onChange={(validitySize) => setM({ ...m, style: { ...m.style, validitySize } })}
               />
               <TextField
                 label="Texto da validade (use {data} para a data da edição)"

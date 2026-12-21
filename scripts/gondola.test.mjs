@@ -53,3 +53,35 @@ test('salgados vão para a gôndola Festival de Salgados, folhas sem misturar mo
     ],
   );
 });
+
+test('gôndola automática: 12.12 só no encarte do dia, nunca por acaso', async () => {
+  const { gondolaSlug } = await import('../lib/gondola-molds.ts');
+  const slug = (x) =>
+    gondolaSlug({ mold: 'Fim de Semana', day: 'Sábado', name: '', validity: '', ...x });
+  assert.equal(slug({ mold: 'Padrão 12.12' }), 'padrao-12-12');
+  assert.equal(slug({ name: 'Ofertas 12/12' }), 'padrao-12-12');
+  assert.equal(slug({ validity: '12/12/2026' }), 'padrao-12-12');
+  assert.equal(slug({ validity: 'SÓ DIA 12/12' }), 'padrao-12-12');
+  assert.equal(slug({ mold: 'Dia P (16)', validity: '12/12' }), 'padrao-12-12');
+  for (const validity of [
+    '10 a 12/12',
+    '10/12 a 12/12',
+    '12/12 a 14/12',
+    '11 e 12/12/2026',
+    '12 a 12/12',
+  ])
+    assert.equal(slug({ validity }), 'fim-de-semana', validity);
+  assert.equal(slug({ name: 'Encarte 12/12/2026' }), 'fim-de-semana');
+  assert.equal(slug({ name: 'Encarte 10/10/2026' }), 'fim-de-semana');
+  assert.equal(slug({ validity: '8 a 10/10' }), 'fim-de-semana');
+  assert.equal(slug({ mold: 'Padrão 10.10 (10)', day: 'Dias especiais' }), 'padrao-10-10');
+  assert.equal(slug({ mold: 'Dia P (16)', day: 'Dias especiais' }), 'dia-p');
+  assert.equal(slug({ mold: 'X', day: 'Terça-feira' }), 'terca');
+  assert.equal(slug({ mold: 'X', day: 'Sem dia fixo' }), 'semanal');
+});
+
+test('espaço que era coberto e foi preenchido também vira cartaz', async () => {
+  const { gondolaOffers } = await import('../lib/encarte.ts');
+  const filled = { ...offer, covered: true, empty: false };
+  assert.equal(gondolaOffers([filled, { ...offer, covered: true, empty: true }]).length, 1);
+});

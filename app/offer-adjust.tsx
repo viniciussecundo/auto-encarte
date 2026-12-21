@@ -1,6 +1,7 @@
 'use client';
 import type { ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
+import { arrowNav } from './fields';
 import { Input } from '@/components/ui/input';
 import {
   ADJUST_MAX,
@@ -89,13 +90,19 @@ export default function OfferAdjustPanel({
         ))}
         <div className="offer-adjust-row">
           <span>Cópias</span>
-          <div className="offer-adjust-copies" role="radiogroup" aria-label="Cópias da foto">
+          <div
+            className="offer-adjust-copies"
+            role="radiogroup"
+            onKeyDown={arrowNav}
+            aria-label="Cópias da foto"
+          >
             {Array.from({ length: COPIES_MAX }, (_, i) => i + 1).map((n) => (
               <Button
                 key={n}
                 size="sm"
                 role="radio"
                 aria-checked={size.copies === n}
+                tabIndex={size.copies === n ? 0 : -1}
                 variant={size.copies === n ? 'secondary' : 'outline'}
                 onClick={() => set('copies', n)}
               >

@@ -3,9 +3,8 @@ import { STALE_MESSAGE } from '@/lib/stale';
 import { useEffect, useState } from 'react';
 import { Download } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/dialog';
-import { Choice } from './fields';
+import { arrowNav, Choice, NumberField } from './fields';
 import {
   ARTBOARD_MAX,
   ARTBOARD_PRESETS,
@@ -191,26 +190,24 @@ export default function DownloadPanel({
         {preset === 'custom' && (
           <div className="two-fields">
             {(['width', 'height'] as const).map((k) => (
-              <label key={k} className="field">
-                <span>{k === 'width' ? 'Largura (px)' : 'Altura (px)'}</span>
-                <Input
-                  type="number"
-                  min={1}
-                  max={ARTBOARD_MAX}
-                  value={custom[k]}
-                  onChange={(e) =>
-                    setCustom((c) => ({
-                      ...c,
-                      [k]: Math.min(ARTBOARD_MAX, Math.max(1, Number(e.target.value) || 1)),
-                    }))
-                  }
-                />
-              </label>
+              <NumberField
+                key={k}
+                label={k === 'width' ? 'Largura (px)' : 'Altura (px)'}
+                min={1}
+                max={ARTBOARD_MAX}
+                value={custom[k]}
+                onChange={(v) => setCustom((c) => ({ ...c, [k]: Math.round(v) }))}
+              />
             ))}
           </div>
         )}
         {ratioChanged && !feed && (
-          <div className="dl-group" role="radiogroup" aria-label="Como encaixar a arte">
+          <div
+            className="dl-group"
+            role="radiogroup"
+            onKeyDown={arrowNav}
+            aria-label="Como encaixar a arte"
+          >
             {(
               [
                 ['ajustar', 'Ajustar', 'Arte inteira, com faixas'],
@@ -222,6 +219,7 @@ export default function DownloadPanel({
                 type="button"
                 role="radio"
                 aria-checked={mode === v}
+                tabIndex={mode === v ? 0 : -1}
                 onClick={() => setMode(v)}
               >
                 <strong>{label}</strong>
@@ -259,7 +257,7 @@ export default function DownloadPanel({
           {format === 'png' ? (
             <p className="small">PNG sai sempre sem perda; use o Tamanho para mais nitidez.</p>
           ) : format === 'jpg' ? (
-            <div className="dl-group" role="radiogroup" aria-label="Qualidade">
+            <div className="dl-group" role="radiogroup" onKeyDown={arrowNav} aria-label="Qualidade">
               {(
                 [
                   ['compressao', 'Compressão'],
@@ -272,6 +270,7 @@ export default function DownloadPanel({
                   type="button"
                   role="radio"
                   aria-checked={quality === v}
+                  tabIndex={quality === v ? 0 : -1}
                   onClick={() => setQuality(v)}
                 >
                   {label}
@@ -279,7 +278,12 @@ export default function DownloadPanel({
               ))}
             </div>
           ) : (
-            <div className="dl-group" role="radiogroup" aria-label="Uso do PDF">
+            <div
+              className="dl-group"
+              role="radiogroup"
+              onKeyDown={arrowNav}
+              aria-label="Uso do PDF"
+            >
               {(
                 [
                   ['digital', 'Digital', 'Leve, para enviar'],
@@ -291,6 +295,7 @@ export default function DownloadPanel({
                   type="button"
                   role="radio"
                   aria-checked={pdfMode === v}
+                  tabIndex={pdfMode === v ? 0 : -1}
                   onClick={() => setPdfMode(v)}
                 >
                   <strong>{label}</strong>
@@ -304,7 +309,7 @@ export default function DownloadPanel({
         {pageCount > 1 && (
           <div className="field">
             <span>Selecionar páginas</span>
-            <div className="dl-group" role="radiogroup" aria-label="Páginas">
+            <div className="dl-group" role="radiogroup" onKeyDown={arrowNav} aria-label="Páginas">
               {(
                 [
                   ['tudo', 'Tudo'],
@@ -317,6 +322,7 @@ export default function DownloadPanel({
                   type="button"
                   role="radio"
                   aria-checked={pages === v}
+                  tabIndex={pages === v ? 0 : -1}
                   onClick={() => setPages(v)}
                 >
                   {label}
