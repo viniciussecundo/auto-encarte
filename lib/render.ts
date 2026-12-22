@@ -84,8 +84,15 @@ export function loadImage(id: string) {
       id,
       new Promise((resolve, reject) => {
         const im = new Image();
+        let retried = false;
         im.onload = () => resolve(im);
         im.onerror = () => {
+          // Rede do celular oscilou: tenta mais uma vez antes de desistir.
+          if (!retried) {
+            retried = true;
+            setTimeout(() => (im.src = '/api/assets/' + encodeURIComponent(id) + '?r=1'), 700);
+            return;
+          }
           cache.delete(id);
           reject(
             Error('Não foi possível carregar a imagem. Reabra a prévia ou confira a biblioteca.'),
@@ -313,9 +320,10 @@ export async function compose(
   // Arquivo final: camadas em 1×. Na tela o Konva multiplica pela densidade do aparelho
   // (3× no iPhone) e uma folha A4 passava do limite de canvas do celular — o PDF não saía.
   const screenRatio = K.pixelRatio;
-  // Prévia: a camada nasce no tamanho da folha e só depois encolhe para a tela; sem limite,
-  // uma A4 × densidade do celular passa de 16 Mpx (o iPhone deixa a prévia em branco).
-  K.pixelRatio = print ? 1 : Math.min(screenRatio, Math.sqrt(MAX_CANVAS_PX / (f.W * f.H)));
+  // Prévia: a camada nasce no tamanho da folha e só depois encolhe para a tela, quando recebe a
+  // densidade do aparelho. Nascer já com ela gastava até 16 Mpx por camada, e o iPhone deixa a
+  // prévia em branco quando falta memória para canvas.
+  K.pixelRatio = print ? 1 : Math.min(1, Math.sqrt(MAX_CANVAS_PX / (f.W * f.H)));
   let stage: InstanceType<typeof K.Stage>, layer: InstanceType<typeof K.Layer>;
   try {
     stage = new K.Stage({ container, width: f.W, height: f.H });
@@ -586,7 +594,15 @@ export async function compose(
       layer.add(group);
       let bounds: Box | null = null;
       for (let j = 0; j < photos.length; j++) {
-        const img = await loadImage(photos[j].id);
+        // Na prévia, uma foto que não carrega não pode sumir com a folha inteira.
+        const img = await loadImage(photos[j].id).catch((e) => {
+          if (print) throw e;
+          return null;
+        });
+        if (!img) {
+          warnings.push(`Oferta ${i + 1}: a foto não carregou.`);
+          continue;
+        }
         const crop = trimmed(img);
         // Cópias da mesma foto se sobrepõem um pouco, como na arte da Canva, para crescer mais.
         const step = size.copies > 1 ? 0.6 : 1;
