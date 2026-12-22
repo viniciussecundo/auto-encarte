@@ -3,6 +3,7 @@ import { queryKind } from '@/lib/records';
 import {
   DEFAULT_CLIENT,
   gondolaOffers,
+  gondolaView,
   normalize,
   layoutPages,
   pending,
@@ -52,6 +53,11 @@ export async function GET(request: Request) {
             moldId: e.gondola.moldId ?? null,
             background: e.gondola.mold?.background ?? null,
             cards: gondolaOffers(e.offers).length,
+            // Primeira folha, para a miniatura mostrar os cartazes de verdade.
+            mold: e.gondola.mold ?? null,
+            sample: gondolaOffers(e.offers).slice(0, 2).map(gondolaView),
+            linked: e.mold.gondolaId ?? null,
+            validityText: e.mold.style.validityText ?? null,
           }
         : null,
     }));

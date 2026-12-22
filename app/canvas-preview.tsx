@@ -73,6 +73,8 @@ export default function CanvasPreview({
   const host = useRef<HTMLDivElement>(null),
     wrapper = useRef<HTMLDivElement>(null);
   const [error, setError] = useState('');
+  /** Já apareceu alguma cena: antes disso, avisa que está carregando em vez de ficar em branco. */
+  const [ready, setReady] = useState(false);
   const callbacks = useRef({
     onSelect,
     onChange,
@@ -942,6 +944,7 @@ export default function CanvasPreview({
         el.style.display = '';
         shown.current?.();
         setError('');
+        setReady(true);
         shown.current = () => {
           observer.disconnect();
           stage.destroy();
@@ -977,6 +980,11 @@ export default function CanvasPreview({
         <div role="alert" className="notice">
           {error}
         </div>
+      )}
+      {!ready && !error && (
+        <p className="canvas-loading" role="status">
+          Carregando a prévia…
+        </p>
       )}
       <div ref={host} />
     </div>

@@ -208,6 +208,8 @@ export default function Studio() {
     [downloadOpen, setDownloadOpen] = useState(false),
     [gondolaOpen, setGondolaOpen] = useState(false),
     [gondolaView, setGondolaView] = useState(false),
+    /** Celular: a montagem mostra a lista ou a prévia, uma de cada vez. */
+    [pane, setPane] = useState<'lista' | 'previa'>('lista'),
     [gondolaPage, setGondolaPage] = useState(0),
     [editingMold, setEditingMold] = useState<{
       mold: Mold;
@@ -464,6 +466,15 @@ export default function Studio() {
     });
     return () => cancelAnimationFrame(frame);
   }, [adjusting, fullscreen, page]);
+  // Celular: ao trocar de aba, a tela sobe até o começo do que foi aberto.
+  const shownPane = useRef(pane);
+  useEffect(() => {
+    if (shownPane.current === pane) return;
+    shownPane.current = pane;
+    if (fullscreen || !window.matchMedia('(max-width: 1050px)').matches) return;
+    const target = pane === 'previa' ? '.mold-preview .preview-stage' : '.pane-switch + .work-grid';
+    document.querySelector(target)?.scrollIntoView({ block: 'start' });
+  }, [pane, fullscreen]);
   // Só troca quando os avisos mudam, para não redesenhar a tela à toa.
   const onWarnings = useCallback(
     (w: string[]) => setWarnings((old) => (old.join('|') === w.join('|') ? old : w)),
@@ -859,9 +870,12 @@ export default function Studio() {
     edition ? { ...m, style: { ...m.style, validityText: edition.mold.style.validityText } } : m;
   /** Sem modelo escolhido, a gôndola segue o dia (ou a campanha) do encarte. */
   function gondolaForDay(m: Mold) {
+    return gondolaFor({ mold: m.name, day: m.day, name, validity, linked: m.gondolaId });
+  }
+  function gondolaFor(e: Parameters<typeof gondolaSlug>[0] & { linked?: string | null }) {
     // Gôndola vinculada no cadastro do encarte vale primeiro.
-    if (m.gondolaId && gondolaMolds.some((g) => g.id === m.gondolaId)) return m.gondolaId;
-    return seedId('seed-gondola-' + gondolaSlug({ mold: m.name, day: m.day, name, validity }));
+    if (e.linked && gondolaMolds.some((g) => g.id === e.linked)) return e.linked;
+    return seedId('seed-gondola-' + gondolaSlug(e));
   }
   function setGondola(patch: Partial<NonNullable<Edition['gondola']>>) {
     setEdition((e) => (e ? { ...e, gondola: { on: false, ...e.gondola, ...patch } } : e));
@@ -1560,6 +1574,7 @@ export default function Studio() {
     setValidityActive(false);
     setGondolaView(false);
     setGondolaPage(0);
+    setPane('lista');
     setEditingMold(null);
     setConflict(false);
   }
@@ -2297,646 +2312,463 @@ export default function Studio() {
                       />
                     </>
                   ) : (
-                    <div className={'work-grid' + (edition ? ' layout-grid' : '')}>
-                      <section className="panel">
-                        {!edition && (
-                          <div className="two-fields">
-                            <TextField
-                              label="Nome da edição"
-                              value={name}
-                              onChange={(v) => {
-                                setName(v);
-                                setDirty(true);
-                              }}
-                            />
-                            <TextField
-                              label="Validade das ofertas"
-                              value={validity}
-                              placeholder={
-                                previousValidity
-                                  ? 'Anterior: ' + previousValidity
-                                  : 'Ex.: 10 a 12/09'
-                              }
-                              error={
-                                validity.trim()
-                                  ? undefined
-                                  : previousValidity
-                                    ? 'Informe a nova validade deste encarte.'
-                                    : 'Obrigatória: sai impressa no encarte.'
-                              }
-                              onChange={(v) => {
-                                setValidity(v);
-                                setDirty(true);
-                              }}
-                            />
-                          </div>
-                        )}
-                        {!edition ? (
-                          <>
-                            <LastEdition
-                              client={client}
-                              day={moldDay}
-                              onCopy={(e) =>
-                                guard(() => {
-                                  setEdition({
-                                    ...structuredClone(e),
-                                    id: uid(),
-                                    version: 0,
-                                    deletedAt: undefined,
-                                  });
-                                  setName(e.name);
-                                  setValidity('');
-                                  setText(e.original);
-                                  setPage(0);
+                    <>
+                      {edition && (
+                        <div
+                          className="dl-group pane-switch"
+                          role="radiogroup"
+                          aria-label="O que ver"
+                          onKeyDown={arrowNav}
+                        >
+                          {(
+                            [
+                              ['lista', 'Lista de ofertas'],
+                              ['previa', edition.gondola?.on ? 'Prévia e gôndolas' : 'Prévia'],
+                            ] as const
+                          ).map(([v, label]) => (
+                            <button
+                              key={v}
+                              type="button"
+                              role="radio"
+                              aria-checked={pane === v}
+                              tabIndex={pane === v ? 0 : -1}
+                              onClick={() => setPane(v)}
+                            >
+                              {label}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                      <div className={'work-grid' + (edition ? ' layout-grid pane-' + pane : '')}>
+                        <section className="panel">
+                          {!edition && (
+                            <div className="two-fields">
+                              <TextField
+                                label="Nome da edição"
+                                value={name}
+                                onChange={(v) => {
+                                  setName(v);
                                   setDirty(true);
-                                  setStatus(
-                                    'Cópia do último encarte: troque o que mudou e informe a validade nova.',
-                                  );
-                                })
-                              }
-                              onChanges={setChangesFor}
-                            />
-                            <h2>Sua lista de ofertas</h2>
-                            <p>Cole a mensagem recebida no WhatsApp.</p>
-                            <Textarea
-                              aria-label="Lista de ofertas"
-                              className="offer-input"
-                              value={text}
-                              onChange={(e) => {
-                                setText(e.target.value);
-                                setDirty(true);
-                                setRecovered(false);
-                              }}
-                              onKeyDown={(e) => {
-                                if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && canReview) {
-                                  e.preventDefault();
-                                  void run(async () => {
-                                    await review();
-                                  });
-                                }
-                              }}
-                              placeholder={
-                                'Arroz Tio José 5kg — R$ 15,95\nFeijão preto Tio Lano kg — R$ 4,99'
-                              }
-                            />
-                            <label className="art-import">
-                              <input
-                                type="file"
-                                accept="application/pdf,image/*"
-                                className="file-hidden"
-                                disabled={Boolean(importing)}
-                                onChange={(e) => {
-                                  const file = e.target.files?.[0];
-                                  e.target.value = '';
-                                  if (!file) return;
-                                  void (async () => {
-                                    try {
-                                      const { importArt } = await import('@/lib/art-import');
-                                      const { lines, validity: found } = await importArt(
-                                        file,
-                                        setImporting,
-                                      );
-                                      if (found && !validity.trim()) setValidity(found);
-                                      if (!lines.length)
-                                        throw Error(
-                                          'Não encontrei produtos nesse arquivo. Tente o PDF exportado do encarte.',
-                                        );
-                                      setText(
-                                        (t) => (t.trim() ? t.trim() + '\n' : '') + lines.join('\n'),
-                                      );
-                                      setDirty(true);
-                                      setRecovered(false);
-                                      setImporting(
-                                        `${lines.length} produtos importados${found ? ` · validade ${found}` : ''}. Confira nomes e preços e clique em Analisar catálogo.`,
-                                      );
-                                    } catch (err) {
-                                      setImporting(
-                                        err instanceof Error
-                                          ? err.message
-                                          : 'Não foi possível importar.',
-                                      );
-                                    }
-                                  })();
                                 }}
                               />
-                              <FileUp size={16} /> Importar arte ou PDF pronto
-                            </label>
-                            <p className="small art-import-status" role="status">
-                              {importing}
-                            </p>
-                            <div className="panel-footer">
-                              {!text.trim() ? (
-                                <Button
-                                  variant="ghost"
-                                  onClick={() => {
-                                    setText(sample);
+                              <TextField
+                                label="Validade das ofertas"
+                                value={validity}
+                                placeholder={
+                                  previousValidity
+                                    ? 'Anterior: ' + previousValidity
+                                    : 'Ex.: 10 a 12/09'
+                                }
+                                error={
+                                  validity.trim()
+                                    ? undefined
+                                    : previousValidity
+                                      ? 'Informe a nova validade deste encarte.'
+                                      : 'Obrigatória: sai impressa no encarte.'
+                                }
+                                onChange={(v) => {
+                                  setValidity(v);
+                                  setDirty(true);
+                                }}
+                              />
+                            </div>
+                          )}
+                          {!edition ? (
+                            <>
+                              <LastEdition
+                                client={client}
+                                day={moldDay}
+                                onCopy={(e) =>
+                                  guard(() => {
+                                    setEdition({
+                                      ...structuredClone(e),
+                                      id: uid(),
+                                      version: 0,
+                                      deletedAt: undefined,
+                                    });
+                                    setName(e.name);
+                                    setValidity('');
+                                    setText(e.original);
+                                    setPage(0);
                                     setDirty(true);
-                                    setRecovered(false);
-                                  }}
-                                >
-                                  Usar lista de exemplo
-                                </Button>
-                              ) : (
-                                <span />
-                              )}
-                              {missing && (
-                                <span id="falta-analisar" className="small missing-hint">
-                                  {missing}
-                                </span>
-                              )}
-                              <Button
-                                disabled={!canReview}
-                                aria-describedby={missing ? 'falta-analisar' : undefined}
-                                title="Ctrl+Enter"
-                                onClick={() =>
-                                  void run(async () => {
-                                    await review();
+                                    setStatus(
+                                      'Cópia do último encarte: troque o que mudou e informe a validade nova.',
+                                    );
                                   })
                                 }
-                              >
-                                Analisar catálogo <ArrowRight />
-                              </Button>
-                            </div>
-                          </>
-                        ) : (
-                          <>
-                            <Button
-                              variant="outline"
-                              onClick={() => {
-                                setEdition({ ...edition, stage: 'catalog' });
-                                setDirty(true);
-                              }}
-                            >
-                              Voltar à conferência do catálogo
-                            </Button>
-                            <div className="review-summary">
-                              <strong>{edition.offers.length} ofertas</strong>
-                              <span className={unresolved ? 'warning-text' : 'ok-text'}>
-                                {unresolved ? unresolved + ' para conferir' : 'Todas conferidas'}
-                              </span>
-                            </div>
-                            <details>
-                              <summary>Lista original recebida</summary>
-                              <pre className="original">{edition.original}</pre>
-                            </details>
-                            <div className="offer-list">
-                              {currentOffers.map((o, local) => {
-                                const index = pageStart + local;
-                                // Espaço tomado pelo destaque anterior não aparece na lista.
-                                if (o.covered && edition.offers[index - 1]?.highlight) return null;
-                                return (
-                                  <article
-                                    key={o.id}
-                                    id={'offer-' + o.id}
-                                    data-offer-index={index}
-                                    className={
-                                      'offer-card ' +
-                                      (pending(o) ? 'pending ' : '') +
-                                      (adjusting === index ? 'selected' : '')
-                                    }
-                                  >
-                                    <div className="offer-head">
-                                      <span className="number">{index + 1}</span>
-                                      <span className="small">
-                                        {o.empty
-                                          ? 'Espaço vazio'
-                                          : pending(o)
-                                            ? 'Conferir oferta'
-                                            : 'Conferida'}
-                                      </span>
-                                      <Button
-                                        variant="ghost"
-                                        size="icon"
-                                        disabled={index === 0}
-                                        aria-label={`Mover a oferta ${index + 1} para cima`}
-                                        onClick={() => moveOffer(index, -1)}
-                                      >
-                                        <ArrowUp />
-                                      </Button>
-                                      <Button
-                                        variant="ghost"
-                                        size="icon"
-                                        disabled={index === edition.offers.length - 1}
-                                        aria-label={`Mover a oferta ${index + 1} para baixo`}
-                                        onClick={() => moveOffer(index, 1)}
-                                      >
-                                        <ArrowDown />
-                                      </Button>
-                                    </div>
-                                    <Input
-                                      aria-label={'Descrição da oferta ' + (index + 1)}
-                                      value={o.description}
-                                      onChange={(e) =>
-                                        patchOffer(index, {
-                                          description: e.target.value,
-                                          confirmed: false,
-                                        })
+                                onChanges={setChangesFor}
+                              />
+                              <h2>Sua lista de ofertas</h2>
+                              <p>Cole a mensagem recebida no WhatsApp.</p>
+                              <Textarea
+                                aria-label="Lista de ofertas"
+                                className="offer-input"
+                                value={text}
+                                onChange={(e) => {
+                                  setText(e.target.value);
+                                  setDirty(true);
+                                  setRecovered(false);
+                                }}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && canReview) {
+                                    e.preventDefault();
+                                    void run(async () => {
+                                      await review();
+                                    });
+                                  }
+                                }}
+                                placeholder={
+                                  'Arroz Tio José 5kg — R$ 15,95\nFeijão preto Tio Lano kg — R$ 4,99'
+                                }
+                              />
+                              <label className="art-import">
+                                <input
+                                  type="file"
+                                  accept="application/pdf,image/*"
+                                  className="file-hidden"
+                                  disabled={Boolean(importing)}
+                                  onChange={(e) => {
+                                    const file = e.target.files?.[0];
+                                    e.target.value = '';
+                                    if (!file) return;
+                                    void (async () => {
+                                      try {
+                                        const { importArt } = await import('@/lib/art-import');
+                                        const { lines, validity: found } = await importArt(
+                                          file,
+                                          setImporting,
+                                        );
+                                        if (found && !validity.trim()) setValidity(found);
+                                        if (!lines.length)
+                                          throw Error(
+                                            'Não encontrei produtos nesse arquivo. Tente o PDF exportado do encarte.',
+                                          );
+                                        setText(
+                                          (t) =>
+                                            (t.trim() ? t.trim() + '\n' : '') + lines.join('\n'),
+                                        );
+                                        setDirty(true);
+                                        setRecovered(false);
+                                        setImporting(
+                                          `${lines.length} produtos importados${found ? ` · validade ${found}` : ''}. Confira nomes e preços e clique em Analisar catálogo.`,
+                                        );
+                                      } catch (err) {
+                                        setImporting(
+                                          err instanceof Error
+                                            ? err.message
+                                            : 'Não foi possível importar.',
+                                        );
                                       }
-                                    />
-                                    <div className="offer-body">
-                                      <div className="offer-images">
-                                        {o.assets.length ? (
-                                          o.assets.map((a) => (
-                                            <img
-                                              key={a.id}
-                                              src={'/api/assets/' + a.id}
-                                              alt={a.name}
-                                            />
-                                          ))
-                                        ) : (
-                                          <span>Imagem pendente</span>
-                                        )}
+                                    })();
+                                  }}
+                                />
+                                <FileUp size={16} /> Importar arte ou PDF pronto
+                              </label>
+                              <p className="small art-import-status" role="status">
+                                {importing}
+                              </p>
+                              <div className="panel-footer">
+                                {!text.trim() ? (
+                                  <Button
+                                    variant="ghost"
+                                    onClick={() => {
+                                      setText(sample);
+                                      setDirty(true);
+                                      setRecovered(false);
+                                    }}
+                                  >
+                                    Usar lista de exemplo
+                                  </Button>
+                                ) : (
+                                  <span />
+                                )}
+                                {missing && (
+                                  <span id="falta-analisar" className="small missing-hint">
+                                    {missing}
+                                  </span>
+                                )}
+                                <Button
+                                  disabled={!canReview}
+                                  aria-describedby={missing ? 'falta-analisar' : undefined}
+                                  title="Ctrl+Enter"
+                                  onClick={() =>
+                                    void run(async () => {
+                                      await review();
+                                    })
+                                  }
+                                >
+                                  Analisar catálogo <ArrowRight />
+                                </Button>
+                              </div>
+                            </>
+                          ) : (
+                            <>
+                              <Button
+                                variant="outline"
+                                onClick={() => {
+                                  setEdition({ ...edition, stage: 'catalog' });
+                                  setDirty(true);
+                                }}
+                              >
+                                Voltar à conferência do catálogo
+                              </Button>
+                              <div className="review-summary">
+                                <strong>{edition.offers.length} ofertas</strong>
+                                <span className={unresolved ? 'warning-text' : 'ok-text'}>
+                                  {unresolved ? unresolved + ' para conferir' : 'Todas conferidas'}
+                                </span>
+                              </div>
+                              <details>
+                                <summary>Lista original recebida</summary>
+                                <pre className="original">{edition.original}</pre>
+                              </details>
+                              <div className="offer-list">
+                                {currentOffers.map((o, local) => {
+                                  const index = pageStart + local;
+                                  // Espaço tomado pelo destaque anterior não aparece na lista.
+                                  if (o.covered && edition.offers[index - 1]?.highlight)
+                                    return null;
+                                  return (
+                                    <article
+                                      key={o.id}
+                                      id={'offer-' + o.id}
+                                      data-offer-index={index}
+                                      className={
+                                        'offer-card ' +
+                                        (pending(o) ? 'pending ' : '') +
+                                        (adjusting === index ? 'selected' : '')
+                                      }
+                                    >
+                                      <div className="offer-head">
+                                        <span className="number">{index + 1}</span>
+                                        <span className="small">
+                                          {o.empty
+                                            ? 'Espaço vazio'
+                                            : pending(o)
+                                              ? 'Conferir oferta'
+                                              : 'Conferida'}
+                                        </span>
+                                        <Button
+                                          variant="ghost"
+                                          size="icon"
+                                          disabled={index === 0}
+                                          aria-label={`Mover a oferta ${index + 1} para cima`}
+                                          onClick={() => moveOffer(index, -1)}
+                                        >
+                                          <ArrowUp />
+                                        </Button>
+                                        <Button
+                                          variant="ghost"
+                                          size="icon"
+                                          disabled={index === edition.offers.length - 1}
+                                          aria-label={`Mover a oferta ${index + 1} para baixo`}
+                                          onClick={() => moveOffer(index, 1)}
+                                        >
+                                          <ArrowDown />
+                                        </Button>
                                       </div>
-                                      <div className="price-fields">
-                                        <label className="field">
-                                          <span>Preço R$</span>
-                                          <PriceInput
-                                            key={o.id + 'price'}
-                                            label={'Preço da oferta ' + (index + 1)}
-                                            cents={o.cents}
-                                            parse={parseTypedPrice}
-                                            format={price}
-                                            onChange={(cents) => patchOffer(index, { cents })}
-                                          />
-                                        </label>
-                                        <TextField
-                                          label="Símbolo"
-                                          value={o.currency ?? 'R$'}
-                                          onChange={(currency) => patchOffer(index, { currency })}
-                                        />
-                                        <div className="unit-field">
+                                      <Input
+                                        aria-label={'Descrição da oferta ' + (index + 1)}
+                                        value={o.description}
+                                        onChange={(e) =>
+                                          patchOffer(index, {
+                                            description: e.target.value,
+                                            confirmed: false,
+                                          })
+                                        }
+                                      />
+                                      <div className="offer-body">
+                                        <div className="offer-images">
+                                          {o.assets.length ? (
+                                            o.assets.map((a) => (
+                                              <img
+                                                key={a.id}
+                                                src={'/api/assets/' + a.id}
+                                                alt={a.name}
+                                              />
+                                            ))
+                                          ) : (
+                                            <span>Imagem pendente</span>
+                                          )}
+                                        </div>
+                                        <div className="price-fields">
+                                          <label className="field">
+                                            <span>Preço R$</span>
+                                            <PriceInput
+                                              key={o.id + 'price'}
+                                              label={'Preço da oferta ' + (index + 1)}
+                                              cents={o.cents}
+                                              parse={parseTypedPrice}
+                                              format={price}
+                                              onChange={(cents) => patchOffer(index, { cents })}
+                                            />
+                                          </label>
                                           <TextField
-                                            label="Unidade"
-                                            value={o.unit}
-                                            onChange={(unit) => patchOffer(index, { unit })}
+                                            label="Símbolo"
+                                            value={o.currency ?? 'R$'}
+                                            onChange={(currency) => patchOffer(index, { currency })}
                                           />
-                                          <div
-                                            className="unit-quick"
-                                            role="group"
-                                            aria-label="Unidade rápida"
-                                          >
-                                            {(['KG', 'CADA'] as const).map((u) => (
-                                              <button
-                                                key={u}
-                                                type="button"
-                                                className={
-                                                  normalize(o.unit) === normalize(u) ? 'on' : ''
-                                                }
-                                                aria-pressed={normalize(o.unit) === normalize(u)}
-                                                title={
-                                                  o.productId
-                                                    ? 'Usa ' +
-                                                      u +
-                                                      ' e lembra no cadastro do produto'
-                                                    : 'Usa ' + u
-                                                }
-                                                onClick={() => void setOfferUnit(index, u)}
-                                              >
-                                                {u}
-                                              </button>
-                                            ))}
+                                          <div className="unit-field">
+                                            <TextField
+                                              label="Unidade"
+                                              value={o.unit}
+                                              onChange={(unit) => patchOffer(index, { unit })}
+                                            />
+                                            <div
+                                              className="unit-quick"
+                                              role="group"
+                                              aria-label="Unidade rápida"
+                                            >
+                                              {(['KG', 'CADA'] as const).map((u) => (
+                                                <button
+                                                  key={u}
+                                                  type="button"
+                                                  className={
+                                                    normalize(o.unit) === normalize(u) ? 'on' : ''
+                                                  }
+                                                  aria-pressed={normalize(o.unit) === normalize(u)}
+                                                  title={
+                                                    o.productId
+                                                      ? 'Usa ' +
+                                                        u +
+                                                        ' e lembra no cadastro do produto'
+                                                      : 'Usa ' + u
+                                                  }
+                                                  onClick={() => void setOfferUnit(index, u)}
+                                                >
+                                                  {u}
+                                                </button>
+                                              ))}
+                                            </div>
                                           </div>
                                         </div>
                                       </div>
-                                    </div>
-                                    <div className="button-row">
-                                      <Button
-                                        variant="outline"
-                                        onClick={() => {
-                                          setPicker(index);
-                                          setQuery('');
-                                        }}
-                                      >
-                                        <Images /> Escolher imagens
-                                      </Button>
-                                      <Button
-                                        variant={adjusting === index ? 'secondary' : 'outline'}
-                                        onClick={() => setAdjusting(index)}
-                                      >
-                                        <Settings2 /> Ajustar tamanho
-                                        <span className="sr-only"> da oferta {index + 1}</span>
-                                        {o.adjust ? ' •' : ''}
-                                      </Button>
-                                      <Button
-                                        variant={o.confirmed ? 'secondary' : 'default'}
-                                        aria-pressed={o.confirmed}
-                                        disabled={!o.assets.length || o.cents === null}
-                                        onClick={() =>
-                                          patchOffer(index, { confirmed: !o.confirmed })
-                                        }
-                                      >
-                                        <Check />
-                                        {o.confirmed ? 'Conferida' : 'Conferir'}
-                                      </Button>
-                                      {o.confirmed && o.productId && (
+                                      <div className="button-row">
+                                        <Button
+                                          variant="outline"
+                                          onClick={() => {
+                                            setPicker(index);
+                                            setQuery('');
+                                          }}
+                                        >
+                                          <Images /> Escolher imagens
+                                        </Button>
+                                        <Button
+                                          variant={adjusting === index ? 'secondary' : 'outline'}
+                                          onClick={() => {
+                                            setAdjusting(index);
+                                            setPane('previa');
+                                            // Nas gôndolas, vai até a folha que tem este produto.
+                                            const at = gondolaSheetList.findIndex((g) =>
+                                              g.indexes.includes(index),
+                                            );
+                                            if (gondolaView && at >= 0) setGondolaPage(at);
+                                          }}
+                                        >
+                                          <Settings2 /> Ajustar tamanho
+                                          <span className="sr-only"> da oferta {index + 1}</span>
+                                          {o.adjust ? ' •' : ''}
+                                        </Button>
+                                        <Button
+                                          variant={o.confirmed ? 'secondary' : 'default'}
+                                          aria-pressed={o.confirmed}
+                                          disabled={!o.assets.length || o.cents === null}
+                                          onClick={() =>
+                                            patchOffer(index, { confirmed: !o.confirmed })
+                                          }
+                                        >
+                                          <Check />
+                                          {o.confirmed ? 'Conferida' : 'Conferir'}
+                                        </Button>
+                                        {o.confirmed && o.productId && (
+                                          <Button
+                                            variant="ghost"
+                                            disabled={busy}
+                                            onClick={() => remember(index)}
+                                          >
+                                            Lembrar associação
+                                          </Button>
+                                        )}
                                         <Button
                                           variant="ghost"
-                                          disabled={busy}
-                                          onClick={() => remember(index)}
+                                          onClick={() => {
+                                            // Como no Canva: o espaço fica vazio e as seguintes não andam.
+                                            setEdition({
+                                              ...edition,
+                                              offers: clearOffer(edition.offers, index),
+                                            });
+                                            setAdjusting(null);
+                                            setDirty(true);
+                                            setStatus(
+                                              'Oferta removida. O espaço ficou vazio; use Desfazer para voltar.',
+                                            );
+                                          }}
                                         >
-                                          Lembrar associação
+                                          Remover oferta
                                         </Button>
-                                      )}
-                                      <Button
-                                        variant="ghost"
-                                        onClick={() => {
-                                          // Como no Canva: o espaço fica vazio e as seguintes não andam.
-                                          setEdition({
-                                            ...edition,
-                                            offers: clearOffer(edition.offers, index),
-                                          });
-                                          setAdjusting(null);
-                                          setDirty(true);
-                                          setStatus(
-                                            'Oferta removida. O espaço ficou vazio; use Desfazer para voltar.',
-                                          );
-                                        }}
-                                      >
-                                        Remover oferta
-                                      </Button>
-                                    </div>
-                                  </article>
-                                );
-                              })}
-                            </div>
-                            <div className="button-row">
-                              <Button
-                                variant="outline"
-                                disabled={page === 0}
-                                onClick={() => setPage(page - 1)}
-                              >
-                                Anterior
-                              </Button>
-                              <span>
-                                Página {page + 1} de {chunks.length}
-                              </span>
-                              <Button
-                                variant="outline"
-                                disabled={page >= chunks.length - 1}
-                                onClick={() => setPage(page + 1)}
-                              >
-                                Próxima
-                              </Button>
-                            </div>
-                            <Button
-                              variant="outline"
-                              onClick={() => {
-                                const added = { ...emptyOffer(), empty: undefined };
-                                const next = { ...edition, offers: [...edition.offers, added] };
-                                setEdition(next);
-                                setDirty(true);
-                                // A oferta nova entra no fim: vai até ela e já deixa o nome pronto para digitar.
-                                setPage(
-                                  Math.max(
-                                    0,
-                                    layoutPages(next.offers, next.mold, next.pageMolds).length - 1,
-                                  ),
-                                );
-                                setTimeout(
-                                  () =>
-                                    document
-                                      .querySelector<HTMLInputElement>(
-                                        '#offer-' + CSS.escape(added.id) + ' input',
-                                      )
-                                      ?.focus(),
-                                  80,
-                                );
-                              }}
-                            >
-                              Adicionar oferta
-                            </Button>
-                          </>
-                        )}
-                      </section>
-                      <section className="panel mold-preview sticky-preview">
-                        <div className="preview-title">
-                          <h2>{edition ? 'Prévia da página' : 'Molde da edição'}</h2>
-                          <div className="preview-actions">
-                            {pageMold && (
-                              <span className="tag">{pageMold.slots.length} espaços</span>
-                            )}
-                            {edition && (
-                              <span
-                                className="zoom-bar"
-                                role="group"
-                                aria-label="Desfazer e refazer"
-                              >
+                                      </div>
+                                    </article>
+                                  );
+                                })}
+                              </div>
+                              <div className="button-row">
                                 <Button
-                                  size="sm"
                                   variant="outline"
-                                  title="Desfazer (Ctrl+Z)"
-                                  disabled={!history.canUndo()}
-                                  onClick={() => undo()}
+                                  disabled={page === 0}
+                                  onClick={() => setPage(page - 1)}
                                 >
-                                  <Undo2 /> Desfazer
+                                  Anterior
                                 </Button>
-                                <Button
-                                  size="sm"
-                                  variant="outline"
-                                  title="Refazer (Ctrl+Shift+Z)"
-                                  disabled={!history.canRedo()}
-                                  onClick={() => undo(true)}
-                                >
-                                  <Redo2 /> Refazer
-                                </Button>
-                              </span>
-                            )}
-                            {edition && (
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                aria-label="Editar em tela cheia"
-                                onClick={() => {
-                                  setFsZoom(1);
-                                  setFullscreen(true);
-                                }}
-                              >
-                                <Maximize2 /> Tela cheia
-                              </Button>
-                            )}
-                            {edition && (
-                              <span className="zoom-bar" role="group" aria-label="Zoom da prévia">
-                                <Button
-                                  size="sm"
-                                  variant="outline"
-                                  aria-label="Diminuir zoom"
-                                  disabled={zoom <= 1}
-                                  onClick={() =>
-                                    setZoom((z) => Math.max(1, Math.round((z - 0.25) * 100) / 100))
-                                  }
-                                >
-                                  −
-                                </Button>
-                                <button
-                                  type="button"
-                                  className="zoom-value"
-                                  aria-label="Voltar ao zoom ajustado"
-                                  onClick={() => setZoom(1)}
-                                >
-                                  {Math.round(zoom * 100)}%
-                                </button>
-                                <Button
-                                  size="sm"
-                                  variant="outline"
-                                  aria-label="Aumentar zoom"
-                                  disabled={zoom >= 3}
-                                  onClick={() =>
-                                    setZoom((z) => Math.min(3, Math.round((z + 0.25) * 100) / 100))
-                                  }
-                                >
-                                  +
-                                </Button>
-                              </span>
-                            )}
-                            {edition && (
-                              <Button
-                                size="sm"
-                                onClick={() => {
-                                  setAdjusting(null);
-                                  if (showGondola && sheetMold)
-                                    setEditingMold({
-                                      mold: sheetMold,
-                                      edition: true,
-                                      gondola: true,
-                                    });
-                                  else if (ownGrid)
-                                    setEditingMold({
-                                      mold: pageMold,
-                                      edition: true,
-                                      page: pageIndex,
-                                    });
-                                  else setEditingMold({ mold: edition.mold, edition: true });
-                                }}
-                              >
-                                <Settings2 /> Editar layout
-                              </Button>
-                            )}
-                          </div>
-                        </div>
-                        {layoutStage && !panelOffer && !validityActive && (
-                          <p className="small hint">
-                            Clique num produto, ou na validade, para editar. Clique duas vezes no
-                            selo para mexer em R$, número, centavos e unidade. Ctrl + roda do mouse
-                            dá zoom.
-                          </p>
-                        )}
-                        {edition && (
-                          <details className="preview-style-box">
-                            <summary>Estilo do selo e da validade</summary>
-                            <div className="preview-style">
-                              <Choice
-                                label="Estilo do selo de preço"
-                                value={priceStyleOf(edition.mold.style)}
-                                onChange={(v) =>
-                                  patchStyle({
-                                    priceStyle: v === 'grande' || v === 'caixa' ? v : 'compacto',
-                                  })
-                                }
-                                options={[
-                                  { value: 'grande', label: 'Grande (número em destaque)' },
-                                  { value: 'compacto', label: 'Compacto (Fim de Semana)' },
-                                  { value: 'caixa', label: 'Caixa do molde (promoções)' },
-                                ]}
-                              />
-                              <NumberField
-                                label="Tamanho do selo (%)"
-                                min={40}
-                                max={200}
-                                value={edition.mold.style.priceSize ?? 100}
-                                onChange={(priceSize) => patchStyle({ priceSize })}
-                              />
-                              <NumberField
-                                label="Tamanho da validade (%)"
-                                min={50}
-                                max={400}
-                                value={edition.mold.style.validitySize ?? 100}
-                                onChange={(validitySize) => patchStyle({ validitySize })}
-                              />
-                            </div>
-                          </details>
-                        )}
-                        {clients.length > 0 && (
-                          <div className="edition-client">
-                            <Choice
-                              label="Cliente"
-                              value={edition ? clientOf(edition) : client}
-                              onChange={(v) => {
-                                const apply = (id: string) => {
-                                  setClient(id);
-                                  setMoldId('');
-                                  // Encarte aberto passa para o cliente escolhido.
-                                  if (edition) {
-                                    setEdition((e) => (e ? { ...e, client: id } : e));
-                                    setDirty(true);
-                                  }
-                                };
-                                if (v === NEW_CLIENT) newClientThen(apply);
-                                else apply(v);
-                              }}
-                              options={clientOptions(clients)}
-                            />
-                          </div>
-                        )}
-                        {!edition && (
-                          <MoldSelection
-                            molds={myMolds}
-                            day={moldDay}
-                            capacity={effectiveCapacity}
-                            auto={Boolean(autoCapacity)}
-                            value={selectedMold?.id || ''}
-                            onDay={(d) => {
-                              setMoldDay(d);
-                              setMoldId('');
-                            }}
-                            onCapacity={(c) => {
-                              setCapacity(c);
-                              setCapacityTouched(true);
-                              setMoldId('');
-                            }}
-                            onSelect={setMoldId}
-                            onAdd={() => {
-                              if (isSpecialDay(moldDay))
-                                return void installPromos(moldDay === GONDOLA_DAY);
-                              setProfile(moldDay);
-                              setView('molds');
-                            }}
-                            offerCount={listCount}
-                          />
-                        )}{' '}
-                        {currentMold ? (
-                          fullscreen ? (
-                            <div className="empty-state">
-                              Editando em tela cheia.
-                              <Button onClick={() => setFullscreen(false)}>Voltar</Button>
-                            </div>
-                          ) : (
-                            renderStage(zoom, setZoom)
-                          )
-                        ) : (
-                          <div className="empty-state">
-                            Cadastre um molde para começar.
-                            <Button onClick={() => setView('molds')}>Ir para Moldes</Button>
-                          </div>
-                        )}
-                        {fullscreen &&
-                          edition &&
-                          createPortal(
-                            <div
-                              className="fs-editor"
-                              role="dialog"
-                              aria-modal="true"
-                              tabIndex={-1}
-                              aria-label="Edição em tela cheia"
-                            >
-                              <div className="fs-bar">
-                                <Button size="sm" onClick={() => setFullscreen(false)}>
-                                  <X /> Fechar
-                                </Button>
-                                <span className="fs-title">
-                                  {edition.name || 'Encarte'}
-                                  {showGondola ? ' — Gôndolas' : ''}
-                                  {dirty ? ' •' : ''}
+                                <span>
+                                  Página {page + 1} de {chunks.length}
                                 </span>
+                                <Button
+                                  variant="outline"
+                                  disabled={page >= chunks.length - 1}
+                                  onClick={() => setPage(page + 1)}
+                                >
+                                  Próxima
+                                </Button>
+                              </div>
+                              <Button
+                                variant="outline"
+                                onClick={() => {
+                                  const added = { ...emptyOffer(), empty: undefined };
+                                  const next = { ...edition, offers: [...edition.offers, added] };
+                                  setEdition(next);
+                                  setDirty(true);
+                                  // A oferta nova entra no fim: vai até ela e já deixa o nome pronto para digitar.
+                                  setPage(
+                                    Math.max(
+                                      0,
+                                      layoutPages(next.offers, next.mold, next.pageMolds).length -
+                                        1,
+                                    ),
+                                  );
+                                  setTimeout(
+                                    () =>
+                                      document
+                                        .querySelector<HTMLInputElement>(
+                                          '#offer-' + CSS.escape(added.id) + ' input',
+                                        )
+                                        ?.focus(),
+                                    80,
+                                  );
+                                }}
+                              >
+                                Adicionar oferta
+                              </Button>
+                            </>
+                          )}
+                        </section>
+                        <section className="panel mold-preview sticky-preview">
+                          <div className="preview-title">
+                            <h2>{edition ? 'Prévia da página' : 'Molde da edição'}</h2>
+                            <div className="preview-actions">
+                              {pageMold && (
+                                <span className="tag">{pageMold.slots.length} espaços</span>
+                              )}
+                              {edition && (
                                 <span
                                   className="zoom-bar"
                                   role="group"
@@ -2961,46 +2793,30 @@ export default function Studio() {
                                     <Redo2 /> Refazer
                                   </Button>
                                 </span>
-                                {chunks.length > 1 && (
-                                  <span className="zoom-bar" role="group" aria-label="Página">
-                                    <Button
-                                      size="sm"
-                                      variant="outline"
-                                      aria-label="Página anterior"
-                                      disabled={page === 0}
-                                      onClick={() => {
-                                        setAdjusting(null);
-                                        setPage(page - 1);
-                                      }}
-                                    >
-                                      ‹
-                                    </Button>
-                                    <span className="zoom-value">
-                                      {page + 1}/{chunks.length}
-                                    </span>
-                                    <Button
-                                      size="sm"
-                                      variant="outline"
-                                      aria-label="Próxima página"
-                                      disabled={page >= chunks.length - 1}
-                                      onClick={() => {
-                                        setAdjusting(null);
-                                        setPage(page + 1);
-                                      }}
-                                    >
-                                      ›
-                                    </Button>
-                                  </span>
-                                )}
-                                <span className="zoom-bar" role="group" aria-label="Zoom">
+                              )}
+                              {edition && (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  aria-label="Editar em tela cheia"
+                                  onClick={() => {
+                                    setFsZoom(1);
+                                    setFullscreen(true);
+                                  }}
+                                >
+                                  <Maximize2 /> Tela cheia
+                                </Button>
+                              )}
+                              {edition && (
+                                <span className="zoom-bar" role="group" aria-label="Zoom da prévia">
                                   <Button
                                     size="sm"
                                     variant="outline"
                                     aria-label="Diminuir zoom"
-                                    disabled={fsZoom <= 0.5}
+                                    disabled={zoom <= 1}
                                     onClick={() =>
-                                      setFsZoom((z) =>
-                                        Math.max(0.5, Math.round((z - 0.25) * 100) / 100),
+                                      setZoom((z) =>
+                                        Math.max(1, Math.round((z - 0.25) * 100) / 100),
                                       )
                                     }
                                   >
@@ -3010,17 +2826,17 @@ export default function Studio() {
                                     type="button"
                                     className="zoom-value"
                                     aria-label="Voltar ao zoom ajustado"
-                                    onClick={() => setFsZoom(1)}
+                                    onClick={() => setZoom(1)}
                                   >
-                                    {Math.round(fsZoom * 100)}%
+                                    {Math.round(zoom * 100)}%
                                   </button>
                                   <Button
                                     size="sm"
                                     variant="outline"
                                     aria-label="Aumentar zoom"
-                                    disabled={fsZoom >= 3}
+                                    disabled={zoom >= 3}
                                     onClick={() =>
-                                      setFsZoom((z) =>
+                                      setZoom((z) =>
                                         Math.min(3, Math.round((z + 0.25) * 100) / 100),
                                       )
                                     }
@@ -3028,281 +2844,525 @@ export default function Studio() {
                                     +
                                   </Button>
                                 </span>
+                              )}
+                              {edition && (
                                 <Button
                                   size="sm"
-                                  variant="outline"
-                                  disabled={busy}
-                                  title="Baixar só a folha que está na tela (dá para trocar para todas)"
                                   onClick={() => {
-                                    setOnlyCurrent(true);
-                                    if (showGondola) setGondolaOpen(true);
-                                    else setDownloadOpen(true);
+                                    setAdjusting(null);
+                                    if (showGondola && sheetMold)
+                                      setEditingMold({
+                                        mold: sheetMold,
+                                        edition: true,
+                                        gondola: true,
+                                      });
+                                    else if (ownGrid)
+                                      setEditingMold({
+                                        mold: pageMold,
+                                        edition: true,
+                                        page: pageIndex,
+                                      });
+                                    else setEditingMold({ mold: edition.mold, edition: true });
                                   }}
                                 >
-                                  <Download />{' '}
-                                  {showGondola ? 'Baixar esta folha' : 'Baixar esta página'}
+                                  <Settings2 /> Editar layout
                                 </Button>
-                                <Button size="sm" disabled={busy} onClick={() => saveEdition()}>
-                                  <Save /> Salvar
-                                </Button>
-                              </div>
-                              <div className="fs-body">
-                                <div className="fs-stage">
-                                  {renderStage(fsZoom, setFsZoom, 0.5)}
-                                </div>
-                              </div>
-                            </div>,
-                            document.body,
-                          )}
-                        {warnings.length > 0 && (
-                          <details className="notice">
-                            <summary>{warnings.length} observações de impressão</summary>
-                            {warnings.slice(0, 8).map((w) => (
-                              <p key={w}>{w}</p>
-                            ))}
-                          </details>
-                        )}
-                        {edition && (
-                          <>
-                            {unresolved > 0 && (
-                              <div className="export-pending">
-                                <p>
-                                  {unresolved === 1
-                                    ? '1 oferta incompleta'
-                                    : unresolved + ' ofertas incompletas'}
-                                  : o que faltar (foto, nome ou preço) sai em branco.
-                                </p>
-                                <Button variant="outline" size="sm" onClick={showPending}>
-                                  Ver pendentes
-                                </Button>
-                              </div>
-                            )}
-                            <div className="export-bar">
-                              <Button
-                                disabled={busy || !edition.offers.length}
-                                title="Ctrl+E"
-                                onClick={() => setDownloadOpen(true)}
-                              >
-                                <Download /> Baixar
-                              </Button>
+                              )}
                             </div>
-                            <p className="small">
-                              Escolha formato, tamanho, qualidade e páginas na hora de baixar.
+                          </div>
+                          {layoutStage && !panelOffer && !validityActive && (
+                            <p className="small hint">
+                              Clique num produto, ou na validade, para editar. Clique duas vezes no
+                              selo para mexer em R$, número, centavos e unidade. Ctrl + roda do
+                              mouse dá zoom.
                             </p>
-                            <div className="gondola-box">
-                              <label className="dl-switch">
-                                <input
-                                  type="checkbox"
-                                  checked={Boolean(edition.gondola?.on)}
-                                  onChange={(e) =>
-                                    setGondola({
-                                      on: e.target.checked,
-                                      // Guarda o modelo escolhido (pelo dia) para a lista de gôndolas.
-                                      moldId:
-                                        edition.gondola?.moldId ??
-                                        (gondolaMolds.find(
-                                          (m) => m.id === gondolaForDay(edition.mold),
-                                        )?.id ||
-                                          gondolaMolds[0]?.id),
+                          )}
+                          {edition && (
+                            <details className="preview-style-box">
+                              <summary>Estilo do selo e da validade</summary>
+                              <div className="preview-style">
+                                <Choice
+                                  label="Estilo do selo de preço"
+                                  value={priceStyleOf(edition.mold.style)}
+                                  onChange={(v) =>
+                                    patchStyle({
+                                      priceStyle: v === 'grande' || v === 'caixa' ? v : 'compacto',
                                     })
                                   }
-                                />
-                                Gerar gôndolas deste encarte (2 por folha A4)
-                              </label>
-                              {edition.gondola?.on &&
-                                (gondolaMold ? (
-                                  <>
-                                    {gondolaMolds.length > 1 && (
-                                      <Choice
-                                        label="Modelo da gôndola"
-                                        value={gondolaMold.id}
-                                        onChange={(v) => setGondola({ moldId: v, mold: undefined })}
-                                        options={gondolaMolds.map((m) => ({
-                                          value: m.id,
-                                          label: m.name,
-                                        }))}
-                                      />
-                                    )}
-                                    <p className="small">
-                                      {gondolaList.length === 1
-                                        ? '1 cartaz'
-                                        : gondolaList.length + ' cartazes'}{' '}
-                                      ·{' '}
-                                      {gondolaSheetList.length === 1
-                                        ? '1 folha'
-                                        : gondolaSheetList.length + ' folhas'}
-                                      . Mesmos produtos, preços e ajustes do encarte.
-                                    </p>
-                                    <Button
-                                      disabled={!gondolaList.length}
-                                      title="Abre as gôndolas em tela cheia para editar"
-                                      onClick={() => {
-                                        setGondolaView(true);
-                                        setGondolaPage(0);
-                                        setAdjusting(null);
-                                        setValidityActive(false);
-                                        setFsZoom(1);
-                                        setFullscreen(true);
-                                      }}
-                                    >
-                                      <Maximize2 /> Editar gôndolas
-                                    </Button>
-                                    <Button
-                                      variant="outline"
-                                      disabled={busy || !gondolaList.length}
-                                      onClick={() => setGondolaOpen(true)}
-                                    >
-                                      <Download /> Baixar gôndolas
-                                    </Button>
-                                    {missingGondolas.length > 0 && (
-                                      <Button
-                                        variant="outline"
-                                        size="sm"
-                                        disabled={busy}
-                                        onClick={() => void installPromos(true)}
-                                      >
-                                        {missingGondolas.length === 1
-                                          ? 'Instalar ' + missingGondolas[0]
-                                          : `Instalar ${missingGondolas.length} modelos de gôndola novos`}
-                                      </Button>
-                                    )}
-                                    {gondolaOpen && (
-                                      <DownloadPanel
-                                        mold={gondolaMold}
-                                        pageCount={gondolaSheetList.length}
-                                        currentPage={sheetAt}
-                                        onlyCurrent={onlyCurrent}
-                                        print
-                                        busy={busy}
-                                        result={exportFile}
-                                        error={error}
-                                        onExport={exportGondolas}
-                                        onClose={() => {
-                                          setGondolaOpen(false);
-                                          setOnlyCurrent(false);
-                                        }}
-                                      />
-                                    )}
-                                  </>
-                                ) : (
-                                  <Button
-                                    variant="outline"
-                                    disabled={busy}
-                                    onClick={() => void installPromos(true)}
-                                  >
-                                    Instalar moldes de gôndola
-                                  </Button>
-                                ))}
-                            </div>
-                            {edition && !showGondola && layoutStage && (
-                              <div className="page-grid">
-                                <Choice
-                                  label={`Grade da página ${pageIndex + 1}`}
-                                  value={edition.pageMolds?.[pageIndex]?.id ?? ''}
-                                  onChange={(v) => {
-                                    const chosen = myMolds.find((m) => m.id === v);
-                                    setEdition((e) => {
-                                      if (!e) return e;
-                                      const list = [...(e.pageMolds ?? [])];
-                                      list[pageIndex] = chosen
-                                        ? {
-                                            ...structuredClone(chosen),
-                                            // Mesma validade e textos do encarte.
-                                            style: {
-                                              ...chosen.style,
-                                              validityText: e.mold.style.validityText,
-                                            },
-                                          }
-                                        : null;
-                                      while (list.length && !list[list.length - 1]) list.pop();
-                                      return { ...e, pageMolds: list.length ? list : undefined };
-                                    });
-                                    setAdjusting(null);
-                                    setDirty(true);
-                                  }}
                                   options={[
-                                    {
-                                      value: '',
-                                      label: `Igual ao encarte · ${edition.mold.name} (${edition.mold.slots.length} espaços)`,
-                                    },
-                                    ...myMolds
-                                      .filter((m) => !m.archived && m.day !== GONDOLA_DAY)
-                                      .map((m) => ({
-                                        value: m.id,
-                                        label: `${m.name} · ${m.slots.length} espaços`,
-                                      })),
+                                    { value: 'grande', label: 'Grande (número em destaque)' },
+                                    { value: 'compacto', label: 'Compacto (Fim de Semana)' },
+                                    { value: 'caixa', label: 'Caixa do molde (promoções)' },
                                   ]}
                                 />
-                                <p className="small">
-                                  Ex.: página 1 com 16 produtos + salgados e página 2 com 20. As
-                                  ofertas seguem na ordem da lista; as gôndolas continuam um só
-                                  conjunto.
-                                </p>
+                                <NumberField
+                                  label="Tamanho do selo (%)"
+                                  min={40}
+                                  max={200}
+                                  value={edition.mold.style.priceSize ?? 100}
+                                  onChange={(priceSize) => patchStyle({ priceSize })}
+                                />
+                                <NumberField
+                                  label="Tamanho da validade (%)"
+                                  min={50}
+                                  max={400}
+                                  value={edition.mold.style.validitySize ?? 100}
+                                  onChange={(validitySize) => patchStyle({ validitySize })}
+                                />
                               </div>
+                            </details>
+                          )}
+                          {clients.length > 0 && (
+                            <div className="edition-client">
+                              <Choice
+                                label="Cliente"
+                                value={edition ? clientOf(edition) : client}
+                                onChange={(v) => {
+                                  const apply = (id: string) => {
+                                    setClient(id);
+                                    setMoldId('');
+                                    // Encarte aberto passa para o cliente escolhido.
+                                    if (edition) {
+                                      setEdition((e) => (e ? { ...e, client: id } : e));
+                                      setDirty(true);
+                                    }
+                                  };
+                                  if (v === NEW_CLIENT) newClientThen(apply);
+                                  else apply(v);
+                                }}
+                                options={clientOptions(clients)}
+                              />
+                            </div>
+                          )}
+                          {!edition && (
+                            <MoldSelection
+                              molds={myMolds}
+                              day={moldDay}
+                              capacity={effectiveCapacity}
+                              auto={Boolean(autoCapacity)}
+                              value={selectedMold?.id || ''}
+                              onDay={(d) => {
+                                setMoldDay(d);
+                                setMoldId('');
+                              }}
+                              onCapacity={(c) => {
+                                setCapacity(c);
+                                setCapacityTouched(true);
+                                setMoldId('');
+                              }}
+                              onSelect={setMoldId}
+                              onAdd={() => {
+                                if (isSpecialDay(moldDay))
+                                  return void installPromos(moldDay === GONDOLA_DAY);
+                                setProfile(moldDay);
+                                setView('molds');
+                              }}
+                              offerCount={listCount}
+                            />
+                          )}{' '}
+                          {currentMold ? (
+                            fullscreen ? (
+                              <div className="empty-state">
+                                Editando em tela cheia.
+                                <Button onClick={() => setFullscreen(false)}>Voltar</Button>
+                              </div>
+                            ) : (
+                              renderStage(zoom, setZoom)
+                            )
+                          ) : (
+                            <div className="empty-state">
+                              Cadastre um molde para começar.
+                              <Button onClick={() => setView('molds')}>Ir para Moldes</Button>
+                            </div>
+                          )}
+                          {fullscreen &&
+                            edition &&
+                            createPortal(
+                              <div
+                                className="fs-editor"
+                                role="dialog"
+                                aria-modal="true"
+                                tabIndex={-1}
+                                aria-label="Edição em tela cheia"
+                              >
+                                <div className="fs-bar">
+                                  <Button size="sm" onClick={() => setFullscreen(false)}>
+                                    <X /> Fechar
+                                  </Button>
+                                  <span className="fs-title">
+                                    {edition.name || 'Encarte'}
+                                    {showGondola ? ' — Gôndolas' : ''}
+                                    {dirty ? ' •' : ''}
+                                  </span>
+                                  <span
+                                    className="zoom-bar"
+                                    role="group"
+                                    aria-label="Desfazer e refazer"
+                                  >
+                                    <Button
+                                      size="sm"
+                                      variant="outline"
+                                      title="Desfazer (Ctrl+Z)"
+                                      disabled={!history.canUndo()}
+                                      onClick={() => undo()}
+                                    >
+                                      <Undo2 /> Desfazer
+                                    </Button>
+                                    <Button
+                                      size="sm"
+                                      variant="outline"
+                                      title="Refazer (Ctrl+Shift+Z)"
+                                      disabled={!history.canRedo()}
+                                      onClick={() => undo(true)}
+                                    >
+                                      <Redo2 /> Refazer
+                                    </Button>
+                                  </span>
+                                  {chunks.length > 1 && (
+                                    <span className="zoom-bar" role="group" aria-label="Página">
+                                      <Button
+                                        size="sm"
+                                        variant="outline"
+                                        aria-label="Página anterior"
+                                        disabled={page === 0}
+                                        onClick={() => {
+                                          setAdjusting(null);
+                                          setPage(page - 1);
+                                        }}
+                                      >
+                                        ‹
+                                      </Button>
+                                      <span className="zoom-value">
+                                        {page + 1}/{chunks.length}
+                                      </span>
+                                      <Button
+                                        size="sm"
+                                        variant="outline"
+                                        aria-label="Próxima página"
+                                        disabled={page >= chunks.length - 1}
+                                        onClick={() => {
+                                          setAdjusting(null);
+                                          setPage(page + 1);
+                                        }}
+                                      >
+                                        ›
+                                      </Button>
+                                    </span>
+                                  )}
+                                  <span className="zoom-bar" role="group" aria-label="Zoom">
+                                    <Button
+                                      size="sm"
+                                      variant="outline"
+                                      aria-label="Diminuir zoom"
+                                      disabled={fsZoom <= 0.5}
+                                      onClick={() =>
+                                        setFsZoom((z) =>
+                                          Math.max(0.5, Math.round((z - 0.25) * 100) / 100),
+                                        )
+                                      }
+                                    >
+                                      −
+                                    </Button>
+                                    <button
+                                      type="button"
+                                      className="zoom-value"
+                                      aria-label="Voltar ao zoom ajustado"
+                                      onClick={() => setFsZoom(1)}
+                                    >
+                                      {Math.round(fsZoom * 100)}%
+                                    </button>
+                                    <Button
+                                      size="sm"
+                                      variant="outline"
+                                      aria-label="Aumentar zoom"
+                                      disabled={fsZoom >= 3}
+                                      onClick={() =>
+                                        setFsZoom((z) =>
+                                          Math.min(3, Math.round((z + 0.25) * 100) / 100),
+                                        )
+                                      }
+                                    >
+                                      +
+                                    </Button>
+                                  </span>
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    disabled={busy}
+                                    title="Baixar só a folha que está na tela (dá para trocar para todas)"
+                                    onClick={() => {
+                                      setOnlyCurrent(true);
+                                      if (showGondola) setGondolaOpen(true);
+                                      else setDownloadOpen(true);
+                                    }}
+                                  >
+                                    <Download />{' '}
+                                    {showGondola ? 'Baixar esta folha' : 'Baixar esta página'}
+                                  </Button>
+                                  <Button size="sm" disabled={busy} onClick={() => saveEdition()}>
+                                    <Save /> Salvar
+                                  </Button>
+                                </div>
+                                <div className="fs-body">
+                                  <div className="fs-stage">
+                                    {renderStage(fsZoom, setFsZoom, 0.5)}
+                                  </div>
+                                </div>
+                              </div>,
+                              document.body,
                             )}
-                            {downloadOpen && (
-                              <DownloadPanel
-                                mold={edition.mold}
-                                pageCount={chunks.length}
-                                currentPage={page}
-                                onlyCurrent={onlyCurrent}
+                          {warnings.length > 0 && (
+                            <details className="notice">
+                              <summary>{warnings.length} observações de impressão</summary>
+                              {warnings.slice(0, 8).map((w) => (
+                                <p key={w}>{w}</p>
+                              ))}
+                            </details>
+                          )}
+                          {edition && (
+                            <>
+                              {unresolved > 0 && (
+                                <div className="export-pending">
+                                  <p>
+                                    {unresolved === 1
+                                      ? '1 oferta incompleta'
+                                      : unresolved + ' ofertas incompletas'}
+                                    : o que faltar (foto, nome ou preço) sai em branco.
+                                  </p>
+                                  <Button variant="outline" size="sm" onClick={showPending}>
+                                    Ver pendentes
+                                  </Button>
+                                </div>
+                              )}
+                              <div className="export-bar">
+                                <Button
+                                  disabled={busy || !edition.offers.length}
+                                  title="Ctrl+E"
+                                  onClick={() => setDownloadOpen(true)}
+                                >
+                                  <Download /> Baixar
+                                </Button>
+                              </div>
+                              <p className="small">
+                                Escolha formato, tamanho, qualidade e páginas na hora de baixar.
+                              </p>
+                              <div className="gondola-box">
+                                <label className="dl-switch">
+                                  <input
+                                    type="checkbox"
+                                    checked={Boolean(edition.gondola?.on)}
+                                    onChange={(e) =>
+                                      setGondola({
+                                        on: e.target.checked,
+                                        // Guarda o modelo escolhido (pelo dia) para a lista de gôndolas.
+                                        moldId:
+                                          edition.gondola?.moldId ??
+                                          (gondolaMolds.find(
+                                            (m) => m.id === gondolaForDay(edition.mold),
+                                          )?.id ||
+                                            gondolaMolds[0]?.id),
+                                      })
+                                    }
+                                  />
+                                  Gerar gôndolas deste encarte (2 por folha A4)
+                                </label>
+                                {edition.gondola?.on &&
+                                  (gondolaMold ? (
+                                    <>
+                                      {gondolaMolds.length > 1 && (
+                                        <Choice
+                                          label="Modelo da gôndola"
+                                          value={gondolaMold.id}
+                                          onChange={(v) =>
+                                            setGondola({ moldId: v, mold: undefined })
+                                          }
+                                          options={gondolaMolds.map((m) => ({
+                                            value: m.id,
+                                            label: m.name,
+                                          }))}
+                                        />
+                                      )}
+                                      <p className="small">
+                                        {gondolaList.length === 1
+                                          ? '1 cartaz'
+                                          : gondolaList.length + ' cartazes'}{' '}
+                                        ·{' '}
+                                        {gondolaSheetList.length === 1
+                                          ? '1 folha'
+                                          : gondolaSheetList.length + ' folhas'}
+                                        . Mesmos produtos, preços e ajustes do encarte.
+                                      </p>
+                                      <Button
+                                        disabled={!gondolaList.length}
+                                        title="Abre as gôndolas em tela cheia para editar"
+                                        onClick={() => {
+                                          setGondolaView(true);
+                                          setGondolaPage(0);
+                                          setAdjusting(null);
+                                          setValidityActive(false);
+                                          setFsZoom(1);
+                                          setFullscreen(true);
+                                        }}
+                                      >
+                                        <Maximize2 /> Editar gôndolas
+                                      </Button>
+                                      <Button
+                                        variant="outline"
+                                        disabled={busy || !gondolaList.length}
+                                        onClick={() => setGondolaOpen(true)}
+                                      >
+                                        <Download /> Baixar gôndolas
+                                      </Button>
+                                      {missingGondolas.length > 0 && (
+                                        <Button
+                                          variant="outline"
+                                          size="sm"
+                                          disabled={busy}
+                                          onClick={() => void installPromos(true)}
+                                        >
+                                          {missingGondolas.length === 1
+                                            ? 'Instalar ' + missingGondolas[0]
+                                            : `Instalar ${missingGondolas.length} modelos de gôndola novos`}
+                                        </Button>
+                                      )}
+                                      {gondolaOpen && (
+                                        <DownloadPanel
+                                          mold={gondolaMold}
+                                          pageCount={gondolaSheetList.length}
+                                          currentPage={sheetAt}
+                                          onlyCurrent={onlyCurrent}
+                                          print
+                                          busy={busy}
+                                          result={exportFile}
+                                          error={error}
+                                          onExport={exportGondolas}
+                                          onClose={() => {
+                                            setGondolaOpen(false);
+                                            setOnlyCurrent(false);
+                                          }}
+                                        />
+                                      )}
+                                    </>
+                                  ) : (
+                                    <Button
+                                      variant="outline"
+                                      disabled={busy}
+                                      onClick={() => void installPromos(true)}
+                                    >
+                                      Instalar moldes de gôndola
+                                    </Button>
+                                  ))}
+                              </div>
+                              {edition && !showGondola && layoutStage && (
+                                <div className="page-grid">
+                                  <Choice
+                                    label={`Grade da página ${pageIndex + 1}`}
+                                    value={edition.pageMolds?.[pageIndex]?.id ?? ''}
+                                    onChange={(v) => {
+                                      const chosen = myMolds.find((m) => m.id === v);
+                                      setEdition((e) => {
+                                        if (!e) return e;
+                                        const list = [...(e.pageMolds ?? [])];
+                                        list[pageIndex] = chosen
+                                          ? {
+                                              ...structuredClone(chosen),
+                                              // Mesma validade e textos do encarte.
+                                              style: {
+                                                ...chosen.style,
+                                                validityText: e.mold.style.validityText,
+                                              },
+                                            }
+                                          : null;
+                                        while (list.length && !list[list.length - 1]) list.pop();
+                                        return { ...e, pageMolds: list.length ? list : undefined };
+                                      });
+                                      setAdjusting(null);
+                                      setDirty(true);
+                                    }}
+                                    options={[
+                                      {
+                                        value: '',
+                                        label: `Igual ao encarte · ${edition.mold.name} (${edition.mold.slots.length} espaços)`,
+                                      },
+                                      ...myMolds
+                                        .filter((m) => !m.archived && m.day !== GONDOLA_DAY)
+                                        .map((m) => ({
+                                          value: m.id,
+                                          label: `${m.name} · ${m.slots.length} espaços`,
+                                        })),
+                                    ]}
+                                  />
+                                  <p className="small">
+                                    Ex.: página 1 com 16 produtos + salgados e página 2 com 20. As
+                                    ofertas seguem na ordem da lista; as gôndolas continuam um só
+                                    conjunto.
+                                  </p>
+                                </div>
+                              )}
+                              {downloadOpen && (
+                                <DownloadPanel
+                                  mold={edition.mold}
+                                  pageCount={chunks.length}
+                                  currentPage={page}
+                                  onlyCurrent={onlyCurrent}
+                                  busy={busy}
+                                  result={exportFile}
+                                  error={error}
+                                  onExport={exportNow}
+                                  onClose={() => {
+                                    setDownloadOpen(false);
+                                    setOnlyCurrent(false);
+                                  }}
+                                />
+                              )}
+                              <div className="button-row">
+                                <Button
+                                  variant="outline"
+                                  onClick={() => saveEdition()}
+                                  disabled={busy}
+                                >
+                                  <Save /> Salvar encarte
+                                </Button>
+                                <span className="small shortcut-hint">
+                                  <kbd>Ctrl</kbd>+<kbd>S</kbd> salva · <kbd>Ctrl</kbd>+<kbd>E</kbd>{' '}
+                                  exporta
+                                </span>
+                              </div>
+                              <ApprovalPanel
+                                edition={edition}
+                                name={name}
+                                validity={validity}
+                                client={client}
+                                existing={
+                                  (data?.approvals ?? [])
+                                    .filter((a) => a.editionId === edition.id)
+                                    .sort((a, b) =>
+                                      (b.updatedAt ?? '').localeCompare(a.updatedAt ?? ''),
+                                    )[0]
+                                }
                                 busy={busy}
-                                result={exportFile}
-                                error={error}
-                                onExport={exportNow}
-                                onClose={() => {
-                                  setDownloadOpen(false);
-                                  setOnlyCurrent(false);
+                                run={run}
+                                onSaved={(a) => {
+                                  setData((d) =>
+                                    d ? { ...d, approvals: [a, ...(d.approvals ?? [])] } : d,
+                                  );
+                                  setStatus(
+                                    'Link de aprovação pronto: copie ou envie pelo WhatsApp.',
+                                  );
                                 }}
                               />
-                            )}
-                            <div className="button-row">
-                              <Button
-                                variant="outline"
-                                onClick={() => saveEdition()}
-                                disabled={busy}
-                              >
-                                <Save /> Salvar encarte
-                              </Button>
-                              <span className="small shortcut-hint">
-                                <kbd>Ctrl</kbd>+<kbd>S</kbd> salva · <kbd>Ctrl</kbd>+<kbd>E</kbd>{' '}
-                                exporta
-                              </span>
-                            </div>
-                            <ApprovalPanel
-                              edition={edition}
-                              name={name}
-                              validity={validity}
-                              client={client}
-                              existing={
-                                (data?.approvals ?? [])
-                                  .filter((a) => a.editionId === edition.id)
-                                  .sort((a, b) =>
-                                    (b.updatedAt ?? '').localeCompare(a.updatedAt ?? ''),
-                                  )[0]
-                              }
-                              busy={busy}
-                              run={run}
-                              onSaved={(a) => {
-                                setData((d) =>
-                                  d ? { ...d, approvals: [a, ...(d.approvals ?? [])] } : d,
-                                );
-                                setStatus(
-                                  'Link de aprovação pronto: copie ou envie pelo WhatsApp.',
-                                );
-                              }}
-                            />
-                            <CanvaPanel
-                              edition={edition}
-                              dirty={dirty}
-                              busy={busy}
-                              run={run}
-                              onStatus={setStatus}
-                            />
-                          </>
-                        )}
-                      </section>
-                    </div>
+                              <CanvaPanel
+                                edition={edition}
+                                dirty={dirty}
+                                busy={busy}
+                                run={run}
+                                onStatus={setStatus}
+                              />
+                            </>
+                          )}
+                        </section>
+                      </div>
+                    </>
                   )}
                 </>
               )}
@@ -3561,14 +3621,20 @@ export default function Studio() {
                   gondolas={view === 'gondolas'}
                   client={client}
                   gondolaMolds={gondolaMolds}
+                  gondolaFor={gondolaFor}
                   revision={revision}
                   onNew={() => guard(newEdition)}
                   onOpen={(e) =>
                     guard(() => {
                       resetStage();
-                      // Vindo de "Minhas gôndolas", a prévia já abre nas gôndolas.
-                      setGondolaView(view === 'gondolas');
-                      setEdition(structuredClone(e));
+                      // Vindo de "Minhas gôndolas", abre direto os cartazes em tela cheia.
+                      const cards = view === 'gondolas' && gondolaOffers(e.offers).length > 0;
+                      setGondolaView(cards);
+                      setPane(cards ? 'previa' : 'lista');
+                      setFsZoom(1);
+                      setFullscreen(cards && Boolean(e.gondola?.mold || gondolaMolds.length));
+                      // As gôndolas só existem na montagem, mesmo se o encarte parou na conferência.
+                      setEdition({ ...structuredClone(e), ...(cards ? { stage: 'layout' } : {}) });
                       setName(e.name);
                       setValidity(e.validity);
                       setText(e.original);

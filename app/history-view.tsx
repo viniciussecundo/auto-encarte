@@ -20,7 +20,8 @@ import {
   AlertDialogAction,
 } from '@/components/ui/alert-dialog';
 import { changeRecord, deleteRecord, request } from '@/lib/client';
-import type { Asset, Edition } from '@/lib/encarte';
+import type { Asset, Edition, Mold, Offer } from '@/lib/encarte';
+import GondolaThumb from './gondola-thumb';
 
 type Summary = {
   id: string;
@@ -31,6 +32,7 @@ type Summary = {
   deletedAt?: string;
   version: number;
   moldName: string;
+  moldDay: string;
   moldBackground: Asset;
   offers: number;
   pageCount: number;
@@ -40,6 +42,10 @@ type Summary = {
     moldId: string | null;
     background: Asset | null;
     cards: number;
+    mold: Mold | null;
+    sample: Offer[];
+    linked: string | null;
+    validityText: string | null;
   } | null;
 };
 type Result = { items: Summary[]; total: number; nextCursor: string | null; warnings: string[] };
@@ -49,6 +55,7 @@ export default function HistoryView({
   gondolas = false,
   client,
   gondolaMolds = [],
+  gondolaFor,
   revision,
   onOpen,
   onRepeat,
@@ -61,7 +68,15 @@ export default function HistoryView({
   gondolas?: boolean;
   /** Só os encartes deste cliente. */
   client?: string;
-  gondolaMolds?: { id: string; name: string; background: Asset }[];
+  gondolaMolds?: Mold[];
+  /** Id do modelo automático (sem escolha no encarte), pela mesma regra da montagem. */
+  gondolaFor?: (e: {
+    mold: string;
+    day: string;
+    name: string;
+    validity: string;
+    linked?: string | null;
+  }) => string;
   revision: number;
   onOpen: (e: Edition) => void;
   onDuplicate: (e: Edition) => void;
@@ -109,9 +124,24 @@ export default function HistoryView({
   }, [q, filter, cursor, revision, gondolas, client]);
   /** Modelo da gôndola do encarte: o ajustado nele ou o da biblioteca. */
   function gondolaOf(e: Summary) {
-    const lib = gondolaMolds.find((m) => m.id === e.gondola?.moldId) || gondolaMolds[0];
+    const auto = gondolaFor?.({
+      mold: e.moldName,
+      day: e.moldDay,
+      name: e.name,
+      validity: e.validity,
+      linked: e.gondola?.linked,
+    });
+    const lib =
+      e.gondola?.mold ||
+      gondolaMolds.find((m) => m.id === e.gondola?.moldId) ||
+      gondolaMolds.find((m) => m.id === auto) ||
+      gondolaMolds[0];
     return {
       name: e.gondola?.moldName ?? lib?.name ?? 'Gôndola',
+      mold: lib && {
+        ...lib,
+        style: { ...lib.style, validityText: e.gondola?.validityText ?? undefined },
+      },
       background: e.gondola?.background ?? lib?.background ?? e.moldBackground,
     };
   }
@@ -243,11 +273,16 @@ export default function HistoryView({
         <div className="card-grid history-grid">
           {result.items.map((e) => (
             <article className="panel history-card" key={e.id}>
-              <img
-                loading="lazy"
-                src={'/api/assets/' + (gondolas ? gondolaOf(e).background : e.moldBackground).id}
-                alt=""
-              />
+              {gondolas ? (
+                <GondolaThumb
+                  mold={gondolaOf(e).mold}
+                  offers={e.gondola?.sample ?? []}
+                  validity={e.validity}
+                  fallback={'/api/assets/' + gondolaOf(e).background.id}
+                />
+              ) : (
+                <img loading="lazy" src={'/api/assets/' + e.moldBackground.id} alt="" />
+              )}
               <div className="card-content">
                 <div className="card-heading">
                   <div>
