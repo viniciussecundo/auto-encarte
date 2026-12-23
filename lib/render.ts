@@ -461,6 +461,11 @@ export async function compose(
         t.fontSize() > size * (line ? 0.4 : 0.65)
       )
         t.fontSize(t.fontSize() - 1);
+      // Descrição muito comprida: segue diminuindo e avisa, em vez de impedir o arquivo inteiro.
+      if (!line && t.height() > b.h + 0.5) {
+        while (t.height() > b.h && t.fontSize() > size * 0.35) t.fontSize(t.fontSize() - 0.5);
+        if (t.height() <= b.h) warnings.push('Letra diminuída para caber: ' + text.slice(0, 50));
+      }
       if (t.height() > b.h + 0.5) warnings.push('Texto não cabe: ' + text.slice(0, 50));
       t.height(b.h);
       if (!line) t.ellipsis(true);
@@ -596,7 +601,12 @@ export async function compose(
       for (let j = 0; j < photos.length; j++) {
         // Na prévia, uma foto que não carrega não pode sumir com a folha inteira.
         const img = await loadImage(photos[j].id).catch((e) => {
-          if (print) throw e;
+          if (print)
+            throw Error(
+              `A foto de "${o.description.slice(0, 50) || 'oferta ' + (i + 1)}" não carregou. ` +
+                'Tente de novo; se continuar, troque a foto dessa oferta.',
+              { cause: e },
+            );
           return null;
         });
         if (!img) {
@@ -833,6 +843,14 @@ export async function compose(
     throw e;
   }
 }
+/**
+ * Devolve na hora a memória de uma imagem já usada. O iPhone tem um teto para a soma de todas
+ * (uma A4 em 300 DPI usa uns 35 MB) e, sem isto, um arquivo com muitas folhas falhava no meio.
+ */
+export function release(c: HTMLCanvasElement) {
+  c.width = 0;
+  c.height = 0;
+}
 export async function exportEdition(
   m: Mold,
   offers: Offer[],
@@ -906,11 +924,13 @@ export async function exportEdition(
               'Encurte a descrição, diminua o texto dessa oferta ou ajuste o molde.',
           );
         // Desenha direto na resolução final (texto e fotos de origem), sem ampliar imagem.
-        const data = scene.stage.toDataURL({
-          pixelRatio: plan.ratio,
-          mimeType: plan.mime,
-          quality: plan.quality,
-        });
+        const sheet = scene.stage.toCanvas({ pixelRatio: plan.ratio });
+        const data = sheet.toDataURL(plan.mime, plan.quality);
+        release(sheet);
+        if (data.length < 100)
+          throw Error(
+            `O aparelho ficou sem memória na página ${i + 1}. Baixe menos páginas por vez ou escolha um tamanho menor.`,
+          );
         if (format === 'pdf' && plan.page) {
           const page = plan.page;
           if (separate) doc = newDoc(page);
@@ -1088,8 +1108,10 @@ async function exportFeed(
           url: c.toDataURL(mime, jpg ? 0.95 : undefined),
           filename: `${name}-feed-${i + 1}-${n + 1}.${jpg ? 'jpg' : 'png'}`,
         });
+        release(c);
         if (opts.previewFirst) break;
       }
+      release(src);
     } finally {
       scene?.stage.destroy();
       host.remove();

@@ -5,12 +5,13 @@ import type { Mold, Offer } from '@/lib/encarte';
 /** Uma miniatura por vez: desenhar a lista inteira junto pesa no celular. */
 let queue: Promise<unknown> = Promise.resolve();
 async function draw(mold: Mold, offers: Offer[], validity: string) {
-  const { compose } = await import('@/lib/render');
+  const { compose, release } = await import('@/lib/render');
   const scene = await compose(document.createElement('div'), mold, offers, validity);
   try {
-    return scene.stage
-      .toCanvas({ pixelRatio: 360 / scene.stage.width() })
-      .toDataURL('image/jpeg', 0.85);
+    const c = scene.stage.toCanvas({ pixelRatio: 360 / scene.stage.width() });
+    const url = c.toDataURL('image/jpeg', 0.85);
+    release(c);
+    return url;
   } finally {
     scene.stage.destroy();
   }

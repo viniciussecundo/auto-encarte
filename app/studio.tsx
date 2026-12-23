@@ -533,6 +533,9 @@ export default function Studio() {
       offers,
       stage: 'catalog',
       client,
+      // As gôndolas saem junto com o encarte; quem não quer, desliga na montagem. Sem gravar o
+      // modelo, ele acompanha o dia, a campanha e a validade até alguém escolher outro.
+      ...(myMolds.some((m) => m.day === GONDOLA_DAY && !m.archived) && { gondola: { on: true } }),
       version: 0,
     };
     setEdition(draft);
@@ -2084,7 +2087,8 @@ export default function Studio() {
       </header>
       {/* Avisos fora da área de trabalho: aparecem em qualquer tela (molde, tela cheia, janelas). */}
       <div className="toast-stack">
-        {error && (
+        {/* No painel de baixar o erro já aparece dentro dele; aqui cobriria o botão. */}
+        {error && !gondolaOpen && !downloadOpen && (
           <div className="notice toast-message error-toast" role="alert">
             <p>{error}</p>
             <div className="button-row">
@@ -2308,6 +2312,10 @@ export default function Studio() {
                           setEdition({ ...edition, stage: 'layout' });
                           setDirty(true);
                           setPage(0);
+                          if (gondolaMold && gondolaList.length)
+                            setStatus(
+                              `Encarte montado e gôndolas prontas: ${gondolaList.length} cartaz(es) em ${gondolaSheetList.length} folha(s).`,
+                            );
                         }}
                       />
                     </>
@@ -3151,18 +3159,7 @@ export default function Studio() {
                                   <input
                                     type="checkbox"
                                     checked={Boolean(edition.gondola?.on)}
-                                    onChange={(e) =>
-                                      setGondola({
-                                        on: e.target.checked,
-                                        // Guarda o modelo escolhido (pelo dia) para a lista de gôndolas.
-                                        moldId:
-                                          edition.gondola?.moldId ??
-                                          (gondolaMolds.find(
-                                            (m) => m.id === gondolaForDay(edition.mold),
-                                          )?.id ||
-                                            gondolaMolds[0]?.id),
-                                      })
-                                    }
+                                    onChange={(e) => setGondola({ on: e.target.checked })}
                                   />
                                   Gerar gôndolas deste encarte (2 por folha A4)
                                 </label>
@@ -3239,6 +3236,7 @@ export default function Studio() {
                                           onClose={() => {
                                             setGondolaOpen(false);
                                             setOnlyCurrent(false);
+                                            setError('');
                                           }}
                                         />
                                       )}
@@ -3312,6 +3310,7 @@ export default function Studio() {
                                   onClose={() => {
                                     setDownloadOpen(false);
                                     setOnlyCurrent(false);
+                                    setError('');
                                   }}
                                 />
                               )}
