@@ -1,7 +1,7 @@
 'use client';
 import { STALE_MESSAGE } from '@/lib/stale';
 import { useEffect, useState } from 'react';
-import { Download } from 'lucide-react';
+import { Download, Share2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { arrowNav, Choice, NumberField } from './fields';
@@ -10,6 +10,7 @@ import {
   ARTBOARD_PRESETS,
   estimateBytes,
   exportPlan,
+  MOBILE,
   type Artboard,
   type ArtboardPreset,
   type ExportOptions,
@@ -26,6 +27,15 @@ const formatInfo = {
 type Pages = 'tudo' | 'esta' | 'selecao';
 type Remembered = Pick<ExportOptions, 'format' | 'quality' | 'pdf' | 'scale' | 'separate'>;
 
+const lightKey = 'auto-encarte:modo-leve';
+/** O navegador deste celular já fechou a página gerando: começa no modo leve. */
+function wasLight() {
+  try {
+    return MOBILE && localStorage.getItem(lightKey) === '1';
+  } catch {
+    return false;
+  }
+}
 function remembered(): Remembered | null {
   try {
     const v = JSON.parse(localStorage.getItem(memoryKey) || 'null');
@@ -77,6 +87,7 @@ export default function DownloadPanel({
   const [scale, setScale] = useState(start?.scale ?? 1);
   // Páginas separadas vale só para este download: lembrada, fazia o "Tudo" sair picado.
   const [separate, setSeparate] = useState(false);
+  const [light, setLight] = useState(wasLight);
   const [remember, setRemember] = useState(Boolean(start));
   // Tamanho da arte: começa no do molde e só vale para este download.
   const moldPreset: ArtboardPreset = mold.artboard?.preset ?? 'original';
@@ -119,6 +130,7 @@ export default function DownloadPanel({
     pdf: pdfMode,
     pages: pageList,
     separate,
+    ...(light && { light }),
   };
   const plan = exportPlan(mold, opts);
   // O arquivo pronto só vale para as escolhas com que foi gerado.
@@ -126,6 +138,29 @@ export default function DownloadPanel({
   const [madeWith, setMadeWith] = useState<string | null>(null);
   const KIT = JSON.stringify({ kit: true });
   const fresh = result?.url && (madeWith === key || madeWith === KIT);
+  /** Celular: menu do próprio aparelho (WhatsApp, Salvar em Arquivos, Imprimir). */
+  const [shared, setShared] = useState<{ url: string; file: File } | null>(null);
+  const [shareError, setShareError] = useState(false);
+  const url = result?.url,
+    filename = result?.filename;
+  useEffect(() => {
+    if (!url || !filename || !MOBILE || !navigator.canShare) return;
+    let off = false;
+    // O arquivo já fica em mãos: o iPhone só abre o menu na mesma hora do toque.
+    void fetch(url)
+      .then((r) => r.blob())
+      .then((b) => {
+        const file = new File([b], filename, { type: b.type });
+        if (off || !navigator.canShare({ files: [file] })) return;
+        setShareError(false);
+        setShared({ url, file });
+      })
+      .catch(() => {});
+    return () => {
+      off = true;
+    };
+  }, [url, filename]);
+  const share = shared && shared.url === url ? shared.file : null;
   const count = pageList ? pageList.length : pageCount;
   const sizeLabel = feed ? '1080 × 1350' : `${plan.width} × ${plan.height}`;
   const ratioChanged =
@@ -378,7 +413,22 @@ export default function DownloadPanel({
           Lembrar estas escolhas neste computador
         </label>
 
-        {plan.capped && (
+        {MOBILE && (
+          <label className="dl-switch">
+            <input
+              type="checkbox"
+              checked={light}
+              onChange={(e) => {
+                setLight(e.target.checked);
+                try {
+                  localStorage.setItem(lightKey, e.target.checked ? '1' : '0');
+                } catch {}
+              }}
+            />
+            Modo leve (use se o celular fechar a página ao gerar)
+          </label>
+        )}
+        {plan.capped && !light && (
           <p className="notice small">
             Reduzido para {plan.width} × {plan.height} px: é o máximo que o navegador consegue
             gerar.
@@ -395,54 +445,78 @@ export default function DownloadPanel({
           </details>
         ) : null}
 
-        {fresh ? (
-          <div className="export-ready" role="status" aria-live="polite">
-            <strong>Seu arquivo está pronto</strong>
-            <div className="button-row">
-              <a
-                className="backup-download export-download"
-                href={result.url}
-                download={result.filename}
-              >
-                <Download size={16} /> Baixar arquivo agora
-              </a>
-              <a
-                className="backup-download export-download export-open"
-                href={result.url}
-                target="_blank"
-                rel="noreferrer"
-              >
-                Abrir para salvar
-              </a>
+        <div className="dl-actions">
+          {fresh ? (
+            <div className="export-ready" role="status" aria-live="polite">
+              <strong>Seu arquivo está pronto</strong>
+              <div className="button-row">
+                {share && (
+                  <Button
+                    onClick={() => {
+                      setShareError(false);
+                      navigator.share({ files: [share] }).catch((e: unknown) => {
+                        // Fechar o menu sem escolher não é erro.
+                        if (!(e instanceof DOMException && e.name === 'AbortError'))
+                          setShareError(true);
+                      });
+                    }}
+                  >
+                    <Share2 /> Salvar ou compartilhar
+                  </Button>
+                )}
+                <a
+                  className="backup-download export-download"
+                  href={result.url}
+                  download={result.filename}
+                >
+                  <Download size={16} /> Baixar arquivo agora
+                </a>
+                <a
+                  className="backup-download export-download export-open"
+                  href={result.url}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Abrir para salvar
+                </a>
+              </div>
+              {shareError && (
+                <p className="small">
+                  O celular não abriu o menu. Toque em “Baixar arquivo agora” ou “Abrir para
+                  salvar”.
+                </p>
+              )}
             </div>
-          </div>
-        ) : null}
-        {error && (madeWith === key || madeWith === KIT) && !busy && !fresh ? (
-          <p className="notice" role="alert">
-            {error === STALE_MESSAGE ? error : 'Não foi possível gerar o arquivo: ' + error}
-            {error === STALE_MESSAGE && (
-              <Button variant="outline" onClick={() => location.reload()}>
-                Recarregar agora
-              </Button>
-            )}
-          </p>
-        ) : null}
-        <Button
-          className="dl-go"
-          disabled={busy || (pages === 'selecao' && !selected.length)}
-          onClick={() => {
-            setMadeWith(key);
-            onExport(opts);
-          }}
-        >
-          {busy ? (
-            'Gerando…'
-          ) : (
-            <>
-              <Download /> Baixar · {sizeLabel} px · ~{mb(estimateBytes(plan) * count)}
-            </>
+          ) : null}
+          {error && (madeWith === key || madeWith === KIT) && !busy && !fresh ? (
+            <p className="notice" role="alert">
+              {error === STALE_MESSAGE ? error : 'Não foi possível gerar o arquivo: ' + error}
+              {error === STALE_MESSAGE && (
+                <Button variant="outline" onClick={() => location.reload()}>
+                  Recarregar agora
+                </Button>
+              )}
+            </p>
+          ) : null}
+          {(!fresh || madeWith === KIT) && (
+            <Button
+              className="dl-go"
+              disabled={busy || (pages === 'selecao' && !selected.length)}
+              onClick={() => {
+                setMadeWith(key);
+                onExport(opts);
+              }}
+            >
+              {busy ? (
+                'Gerando…'
+              ) : (
+                <>
+                  <Download /> Baixar · {sizeLabel} px · ~{mb(estimateBytes(plan) * count)}
+                </>
+              )}
+            </Button>
           )}
-        </Button>
+        </div>
         {!print && (
           <Button
             variant="outline"

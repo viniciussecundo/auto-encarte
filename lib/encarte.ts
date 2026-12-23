@@ -1122,15 +1122,21 @@ export type ExportOptions = {
   feed?: boolean;
   /** Só o primeiro post (prévia no editor). */
   previewFirst?: boolean;
+  /** Menos memória (celular que já fechou a página ao gerar): cerca de 200 DPI numa A4. */
+  light?: boolean;
 };
 export const JPG_QUALITY = { compressao: 0.8, alta: 0.95, maxima: 1 } as const;
 /** Limite seguro de canvas nos navegadores (iPhone incluso). */
 export const CANVAS_MAX_SIDE = 16384;
 export const CANVAS_MAX_AREA = 60_000_000;
 /** Celular: canvas acima de ~16 milhões de pixels falha (iPhone) e a memória é curta. */
-const MOBILE =
-  typeof navigator !== 'undefined' && /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
+export const MOBILE =
+  typeof navigator !== 'undefined' &&
+  (/iPhone|iPad|iPod|Android/i.test(navigator.userAgent) ||
+    // O iPad se apresenta como Mac, mas é o único "Mac" com tela de toque.
+    (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1));
 const MOBILE_MAX_AREA = 16_000_000;
+const LIGHT_MAX_AREA = 4_000_000;
 const MM_PER_INCH = 25.4;
 /**
  * Resolução e página de cada exportação. A arte é desenhada direto nessa resolução
@@ -1180,7 +1186,9 @@ export function exportPlan(m: Pick<Mold, 'background' | 'artboard'>, opts: Expor
   const limit = Math.min(
     CANVAS_MAX_SIDE / f.W,
     CANVAS_MAX_SIDE / f.H,
-    Math.sqrt((MOBILE ? MOBILE_MAX_AREA : CANVAS_MAX_AREA) / (f.W * f.H)),
+    Math.sqrt(
+      (opts.light ? LIGHT_MAX_AREA : MOBILE ? MOBILE_MAX_AREA : CANVAS_MAX_AREA) / (f.W * f.H),
+    ),
   );
   const capped = ratio > limit;
   if (capped) ratio = limit;

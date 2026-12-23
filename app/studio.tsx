@@ -285,6 +285,20 @@ export default function Studio() {
       active = false;
     };
   }, []);
+  // O celular fechou a página no meio de uma geração: explica e passa para o modo leve.
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem('auto-encarte:gerando');
+      if (!raw) return;
+      localStorage.removeItem('auto-encarte:gerando');
+      localStorage.setItem('auto-encarte:modo-leve', '1');
+      const c = JSON.parse(raw) as { page: number; total: number };
+      setError(
+        `A página fechou enquanto gerava a folha ${c.page} de ${c.total}, provavelmente por falta de memória do celular. ` +
+          'O modo leve foi ligado: abra o encarte e tente gerar de novo.',
+      );
+    } catch {}
+  }, []);
   useEffect(() => {
     try {
       const kept = localStorage.getItem(EDITION_DRAFT);
@@ -2106,7 +2120,9 @@ export default function Studio() {
           {recovered && (
             <div className="success toast-message">Rascunho recuperado neste computador.</div>
           )}
-          {status && <div className="success toast-message">{status}</div>}
+          {status && !gondolaOpen && !downloadOpen && (
+            <div className="success toast-message">{status}</div>
+          )}
         </div>
       </div>
       <SidebarProvider className="workspace">
@@ -2590,6 +2606,8 @@ export default function Studio() {
                                           {o.assets.length ? (
                                             o.assets.map((a) => (
                                               <img
+                                                loading="lazy"
+                                                decoding="async"
                                                 key={a.id}
                                                 src={'/api/assets/' + a.id}
                                                 alt={a.name}
@@ -3738,7 +3756,7 @@ export default function Studio() {
             <div className="asset-row">
               {edition.offers[picker].assets.map((a) => (
                 <div key={a.id}>
-                  <img src={'/api/assets/' + a.id} alt={a.name} />
+                  <img loading="lazy" decoding="async" src={'/api/assets/' + a.id} alt={a.name} />
                   <Button
                     variant="ghost"
                     onClick={() =>
@@ -3845,7 +3863,12 @@ export default function Studio() {
                     onSelect={() => pick(p)}
                     className="candidate"
                   >
-                    <img src={'/api/assets/' + p.assets[0]?.id} alt="" />
+                    <img
+                      loading="lazy"
+                      decoding="async"
+                      src={'/api/assets/' + p.assets[0]?.id}
+                      alt=""
+                    />
                     <span>
                       {p.name}
                       {p.assets.some((a) => a.name.startsWith('v2-')) && (

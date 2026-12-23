@@ -85,3 +85,14 @@ test('espaço que era coberto e foi preenchido também vira cartaz', async () =>
   const filled = { ...offer, covered: true, empty: false };
   assert.equal(gondolaOffers([filled, { ...offer, covered: true, empty: true }]).length, 1);
 });
+
+test('nada de lookbehind: iPhone com iOS anterior ao 16.4 derruba a tela', async () => {
+  const { readdirSync, readFileSync } = await import('node:fs');
+  for (const dir of ['app', 'lib', 'components'])
+    for (const f of readdirSync(dir, { recursive: true }))
+      if (/\.tsx?$/.test(f)) {
+        // Comentários podem citar o recurso; o código não pode usar.
+        const code = readFileSync(dir + '/' + f, 'utf8').replace(/^\s*(\/\/|\*|\/\*).*$/gm, '');
+        assert.ok(!/\(\?<[!=]/.test(code), dir + '/' + f);
+      }
+});

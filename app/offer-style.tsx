@@ -234,7 +234,12 @@ export default function OfferStyle({
                   title={b.name}
                 >
                   {b.asset ? (
-                    <img src={'/api/assets/' + b.asset.id} alt={b.name} />
+                    <img
+                      loading="lazy"
+                      decoding="async"
+                      src={'/api/assets/' + b.asset.id}
+                      alt={b.name}
+                    />
                   ) : (
                     (b.text || b.name).replace('\n', ' ')
                   )}

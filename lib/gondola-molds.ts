@@ -298,11 +298,12 @@ export function fitGondola(
 
 /** A data aparece sozinha no texto ("12.12", "só dia 12/12/2026"), e não num período. */
 function onlyDay(text: string, day: number, month: number) {
+  // Sem "lookbehind" (?<!…): iPhone com iOS anterior ao 16.4 não aceita e a tela inteira caía.
   const m = text.match(
-    new RegExp(`(?<![\\d./-])0?${day}\\s?[./-]\\s?0?${month}(?:[./-]\\d{2,4})?(?![\\d])`),
+    new RegExp(`(^|[^\\d./-])0?${day}\\s?[./-]\\s?0?${month}(?:[./-]\\d{2,4})?(?![\\d])`),
   );
   if (!m) return false;
-  const before = text.slice(0, m.index),
+  const before = text.slice(0, m.index! + m[1].length),
     after = text.slice(m.index! + m[0].length);
   return (
     !/\d\s*(?:a|à|ao|até|ate|e|-|–)\s*(?:dia\s*)?$/i.test(before) &&
