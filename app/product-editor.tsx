@@ -103,7 +103,7 @@ export default function ProductEditor({
           <div className="asset-row">
             {p.assets.map((a, i) => (
               <div key={a.id}>
-                <img src={'/api/assets/' + a.id} alt={a.name} />
+                <img loading="lazy" decoding="async" src={'/api/assets/' + a.id} alt={a.name} />
                 <Button
                   variant="ghost"
                   onClick={() => setP({ ...p, assets: p.assets.filter((_, j) => j !== i) })}

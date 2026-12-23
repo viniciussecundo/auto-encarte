@@ -19,6 +19,7 @@ import {
   exportPlan,
   frame as artFrame,
   hiddenShare,
+  MOBILE,
 } from './encarte';
 import { FEED_H, FEED_W, feedCampaign, feedChunks, feedRows } from './feed';
 export type ExportDownload = {
@@ -70,38 +71,97 @@ export function edgeColor(img: HTMLImageElement) {
   return '#' + hex(top.r) + hex(top.g) + hex(top.b);
 }
 /** Limite de imagens guardadas; as menos usadas saem primeiro (o navegador recarrega do cache HTTP). */
-const CACHE_LIMIT = 150;
-export function loadImage(id: string) {
-  const hit = cache.get(id);
+const CACHE_LIMIT = MOBILE ? 60 : 150;
+function fetchImage(id: string) {
+  return new Promise<HTMLImageElement>((resolve, reject) => {
+    const im = new Image();
+    let retried = false;
+    im.onload = () => resolve(im);
+    im.onerror = () => {
+      // Rede do celular oscilou: tenta mais uma vez antes de desistir.
+      if (!retried) {
+        retried = true;
+        setTimeout(() => (im.src = '/api/assets/' + encodeURIComponent(id) + '?r=1'), 700);
+        return;
+      }
+      reject(Error('Não foi possível carregar a imagem. Reabra a prévia ou confira a biblioteca.'));
+    };
+    im.src = '/api/assets/' + encodeURIComponent(id);
+  });
+}
+function cached(key: string, load: () => Promise<HTMLImageElement>) {
+  const hit = cache.get(key);
   if (hit) {
-    cache.delete(id);
-    cache.set(id, hit);
+    cache.delete(key);
+    cache.set(key, hit);
     return hit;
   }
   while (cache.size >= CACHE_LIMIT) cache.delete(cache.keys().next().value!);
-  if (!cache.has(id))
-    cache.set(
-      id,
-      new Promise((resolve, reject) => {
-        const im = new Image();
-        let retried = false;
-        im.onload = () => resolve(im);
-        im.onerror = () => {
-          // Rede do celular oscilou: tenta mais uma vez antes de desistir.
-          if (!retried) {
-            retried = true;
-            setTimeout(() => (im.src = '/api/assets/' + encodeURIComponent(id) + '?r=1'), 700);
-            return;
-          }
-          cache.delete(id);
-          reject(
-            Error('Não foi possível carregar a imagem. Reabra a prévia ou confira a biblioteca.'),
-          );
-        };
-        im.src = '/api/assets/' + encodeURIComponent(id);
-      }),
+  const img = load();
+  cache.set(key, img);
+  img.catch(() => cache.delete(key));
+  return img;
+}
+export function loadImage(id: string) {
+  return cached(id, () => fetchImage(id));
+}
+/** Lado maior das fotos no celular: sobra para 300 DPI no cartaz de gôndola. */
+const PHONE_PHOTO = 1600;
+/**
+ * Foto de produto. No celular ela é recortada e reduzida ao carregar: uma foto de câmera ocupa
+ * uns 48 MB aberta, e uma dúzia delas fazia o navegador do aparelho fechar a página.
+ */
+function loadPhoto(id: string) {
+  if (!MOBILE) return loadImage(id);
+  return cached('foto:' + id, async () => {
+    const im = await fetchImage(id);
+    const small = await shrink(im).catch(() => im);
+    // Solta a original já, sem esperar a limpeza do navegador.
+    if (small !== im) {
+      im.onload = im.onerror = null;
+      im.removeAttribute('src');
+    }
+    return small;
+  });
+}
+async function shrink(im: HTMLImageElement) {
+  if (Math.max(im.naturalWidth, im.naturalHeight) <= PHONE_PHOTO) return im;
+  const b = trimmed(im);
+  const k = Math.min(1, PHONE_PHOTO / Math.max(b.width, b.height));
+  const c = document.createElement('canvas');
+  c.width = Math.max(1, Math.round(b.width * k));
+  c.height = Math.max(1, Math.round(b.height * k));
+  const probe = document.createElement('canvas');
+  try {
+    const g = c.getContext('2d')!;
+    g.imageSmoothingQuality = 'high';
+    g.drawImage(im, b.x, b.y, b.width, b.height, 0, 0, c.width, c.height);
+    // Fundo transparente precisa continuar PNG; o resto vai em JPG, bem mais leve.
+    probe.width = probe.height = 64;
+    const pg = probe.getContext('2d')!;
+    pg.drawImage(c, 0, 0, 64, 64);
+    const d = pg.getImageData(0, 0, 64, 64).data;
+    let clear = false;
+    for (let i = 3; i < d.length && !clear; i += 4) clear = d[i] < 250;
+    const blob = await new Promise<Blob | null>((ok) =>
+      c.toBlob(ok, clear ? 'image/png' : 'image/jpeg', 0.92),
     );
-  return cache.get(id)!;
+    if (!blob) return im;
+    const url = URL.createObjectURL(blob);
+    try {
+      return await new Promise<HTMLImageElement>((ok, no) => {
+        const out = new Image();
+        out.onload = () => ok(out);
+        out.onerror = no;
+        out.src = url;
+      });
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  } finally {
+    release(c);
+    release(probe);
+  }
 }
 /** Fontes servidas pelo próprio site (public/fonts), carregadas antes de desenhar no canvas. */
 const FONT_FILES: Record<string, string> = {
@@ -317,13 +377,14 @@ export async function compose(
     : ((artboard ?? m.artboard)?.band ??
       m.style.bandColor ??
       edgeColor(await loadImage(m.background.id)));
-  // Arquivo final: camadas em 1×. Na tela o Konva multiplica pela densidade do aparelho
-  // (3× no iPhone) e uma folha A4 passava do limite de canvas do celular — o PDF não saía.
+  // Arquivo final: a imagem de saída é desenhada à parte (toCanvas), na resolução pedida; as
+  // camadas daqui nem são usadas. Em tamanho cheio, só gastavam uns 100 MB por folha A4, e o
+  // navegador do celular fechava a página.
   const screenRatio = K.pixelRatio;
   // Prévia: a camada nasce no tamanho da folha e só depois encolhe para a tela, quando recebe a
   // densidade do aparelho. Nascer já com ela gastava até 16 Mpx por camada, e o iPhone deixa a
   // prévia em branco quando falta memória para canvas.
-  K.pixelRatio = print ? 1 : Math.min(1, Math.sqrt(MAX_CANVAS_PX / (f.W * f.H)));
+  K.pixelRatio = print ? 0.05 : Math.min(1, Math.sqrt(MAX_CANVAS_PX / (f.W * f.H)));
   let stage: InstanceType<typeof K.Stage>, layer: InstanceType<typeof K.Layer>;
   try {
     stage = new K.Stage({ container, width: f.W, height: f.H });
@@ -334,6 +395,7 @@ export async function compose(
     }
     layer = new K.Layer({ x: f.ox, y: f.oy, scaleX: f.s, scaleY: f.s });
     stage.add(layer);
+    if (print) for (const l of stage.getLayers()) l.getHitCanvas().setSize(1, 1);
   } finally {
     K.pixelRatio = screenRatio;
   }
@@ -600,7 +662,7 @@ export async function compose(
       let bounds: Box | null = null;
       for (let j = 0; j < photos.length; j++) {
         // Na prévia, uma foto que não carrega não pode sumir com a folha inteira.
-        const img = await loadImage(photos[j].id).catch((e) => {
+        const img = await loadPhoto(photos[j].id).catch((e) => {
           if (print)
             throw Error(
               `A foto de "${o.description.slice(0, 50) || 'oferta ' + (i + 1)}" não carregou. ` +
@@ -826,7 +888,7 @@ export async function compose(
             '% pelo tamanho da arte. Ajuste no editor ou use o modo Ajustar.',
         );
     }
-    layer.draw();
+    if (!print) layer.draw();
     return {
       stage,
       layer,
@@ -842,6 +904,15 @@ export async function compose(
     stage.destroy();
     throw e;
   }
+}
+const CRASH = 'auto-encarte:gerando';
+/** Anota a folha em andamento. Se a página for fechada no meio, a anotação sobra e conta isso. */
+function crashMark(page?: number, total?: number) {
+  if (!MOBILE) return;
+  try {
+    if (page) localStorage.setItem(CRASH, JSON.stringify({ page, total, at: Date.now() }));
+    else localStorage.removeItem(CRASH);
+  } catch {}
 }
 /**
  * Devolve na hora a memória de uma imagem já usada. O iPhone tem um teto para a soma de todas
@@ -903,10 +974,14 @@ export async function exportEdition(
   const warnings: string[] = [];
   if (plan.capped)
     warnings.push(
-      `Tamanho reduzido para ${plan.width} × ${plan.height} px: é o máximo que o navegador consegue gerar.`,
+      `Tamanho reduzido para ${plan.width} × ${plan.height} px: ` +
+        (opts.light ? 'modo leve.' : 'é o máximo que o navegador consegue gerar.'),
     );
   try {
     for (const [n, i] of chosen.entries()) {
+      crashMark(n + 1, chosen.length);
+      // Pausa entre as folhas: o celular aproveita para devolver a memória da anterior.
+      if (MOBILE && n) await new Promise((r) => setTimeout(r, 40));
       const host = document.createElement('div');
       host.style.cssText = 'position:fixed;left:-20000px;top:0';
       document.body.appendChild(host);
@@ -986,8 +1061,8 @@ export async function exportEdition(
       width: plan.width,
       height: plan.height,
     };
-  } catch (e) {
-    throw e;
+  } finally {
+    crashMark();
   }
 }
 

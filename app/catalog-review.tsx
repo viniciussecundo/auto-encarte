@@ -179,7 +179,13 @@ export default function CatalogReview({
                 <>
                   <div className="asset-row">
                     {o.assets.map((a) => (
-                      <img key={a.id} src={'/api/assets/' + a.id} alt={a.name} />
+                      <img
+                        loading="lazy"
+                        decoding="async"
+                        key={a.id}
+                        src={'/api/assets/' + a.id}
+                        alt={a.name}
+                      />
                     ))}
                   </div>
                   <p className="small">{selected?.name || 'Imagens confirmadas nesta edição'}</p>
@@ -202,7 +208,13 @@ export default function CatalogReview({
                     <div className="catalog-candidate" key={p.id}>
                       <div className="asset-row">
                         {p.assets.map((a) => (
-                          <img key={a.id} src={'/api/assets/' + a.id} alt={a.name} />
+                          <img
+                            loading="lazy"
+                            decoding="async"
+                            key={a.id}
+                            src={'/api/assets/' + a.id}
+                            alt={a.name}
+                          />
                         ))}
                       </div>
                       <div>
