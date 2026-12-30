@@ -1,5 +1,6 @@
 'use client';
 import { Button } from '@/components/ui/button';
+import { APP_VERSION } from '@/lib/version';
 
 /** Falha inesperada na tela: mostra o motivo, para dar para mandar um print, e deixa voltar. */
 export default function ErrorPage({ error, reset }: { error: Error; reset: () => void }) {
@@ -16,7 +17,7 @@ export default function ErrorPage({ error, reset }: { error: Error; reset: () =>
       <p className="small">
         Se repetir, mande um print desta tela:
         <br />
-        <code>{(error.message || String(error)).slice(0, 300)}</code>
+        {APP_VERSION}: <code>{(error.message || String(error)).slice(0, 300)}</code>
       </p>
     </main>
   );

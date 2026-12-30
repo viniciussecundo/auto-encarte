@@ -28,12 +28,14 @@ type Pages = 'tudo' | 'esta' | 'selecao';
 type Remembered = Pick<ExportOptions, 'format' | 'quality' | 'pdf' | 'scale' | 'separate'>;
 
 const lightKey = 'auto-encarte:modo-leve';
-/** O navegador deste celular já fechou a página gerando: começa no modo leve. */
-function wasLight() {
+/** Celular: gôndolas já começam no modo leve; o resto, só depois de uma falha por memória. */
+function startLight(print?: boolean) {
+  if (!MOBILE) return false;
   try {
-    return MOBILE && localStorage.getItem(lightKey) === '1';
+    const saved = localStorage.getItem(lightKey);
+    return saved ? saved === '1' : Boolean(print);
   } catch {
-    return false;
+    return Boolean(print);
   }
 }
 function remembered(): Remembered | null {
@@ -65,7 +67,7 @@ export default function DownloadPanel({
   currentPage: number;
   /** Abre já em "Esta página" (ex.: botão Baixar da tela cheia). */
   onlyCurrent?: boolean;
-  /** Gôndolas: abre sempre em PDF (todas as folhas num arquivo só), sem herdar o PNG do encarte. */
+  /** Gôndolas: abre sempre em PDF, sem herdar o PNG do encarte (ZIP no computador). */
   print?: boolean;
   busy: boolean;
   result: ExportDownload | null;
@@ -85,9 +87,10 @@ export default function DownloadPanel({
     start?.pdf ?? 'digital',
   );
   const [scale, setScale] = useState(start?.scale ?? 1);
-  // Páginas separadas vale só para este download: lembrada, fazia o "Tudo" sair picado.
-  const [separate, setSeparate] = useState(false);
-  const [light, setLight] = useState(wasLight);
+  // Gôndolas: no computador, um ZIP com um PDF por folha; no celular, um PDF só. No encarte vale
+  // só para este download: lembrada, fazia o "Tudo" sair picado.
+  const [separate, setSeparate] = useState(Boolean(print) && !MOBILE);
+  const [light, setLight] = useState(() => startLight(print));
   const [remember, setRemember] = useState(Boolean(start));
   // Tamanho da arte: começa no do molde e só vale para este download.
   const moldPreset: ArtboardPreset = mold.artboard?.preset ?? 'original';
@@ -425,7 +428,7 @@ export default function DownloadPanel({
                 } catch {}
               }}
             />
-            Modo leve (use se o celular fechar a página ao gerar)
+            Modo leve (recomendado no celular: 200 DPI, gasta menos memória)
           </label>
         )}
         {plan.capped && !light && (
@@ -511,7 +514,9 @@ export default function DownloadPanel({
                 'Gerando…'
               ) : (
                 <>
-                  <Download /> Baixar · {sizeLabel} px · ~{mb(estimateBytes(plan) * count)}
+                  <Download /> Baixar{' '}
+                  {print && opts.format === 'pdf' ? (separate && count > 1 ? 'ZIP' : 'PDF') : ''} ·{' '}
+                  {sizeLabel} px · ~{mb(estimateBytes(plan) * count)}
                 </>
               )}
             </Button>

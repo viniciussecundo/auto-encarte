@@ -138,7 +138,8 @@ import { importedMold } from '@/lib/import';
 import { createHistory } from '@/lib/history';
 import { PROMO_MOLDS } from '@/lib/promo-molds';
 import { GONDOLA_MOLDS, fitGondola, gondolaLayout, gondolaSlug } from '@/lib/gondola-molds';
-import { saleUnit } from '@/lib/encarte';
+import { MOBILE, saleUnit } from '@/lib/encarte';
+import { APP_VERSION } from '@/lib/version';
 type Data = {
   products: Product[];
   molds: Mold[];
@@ -295,7 +296,7 @@ export default function Studio() {
       const c = JSON.parse(raw) as { page: number; total: number };
       setError(
         `A página fechou enquanto gerava a folha ${c.page} de ${c.total}, provavelmente por falta de memória do celular. ` +
-          'O modo leve foi ligado: abra o encarte e tente gerar de novo.',
+          'O modo leve foi ligado: abra o encarte e tente de novo. Se repetir, escolha “Seleção” e baixe menos folhas por vez.',
       );
     } catch {}
   }, []);
@@ -1778,97 +1779,107 @@ export default function Studio() {
             {showGondola && <small>Ajustes feitos aqui também valem no encarte.</small>}
           </div>
         )}
-        <CanvasPreview
-          mold={stageMold}
-          offers={stageOffers}
-          validity={validity}
-          onWarnings={onWarnings}
-          activeOffer={stageActive}
-          onOfferSelect={
-            layoutStage
-              ? (local) => {
-                  setValidityActive(false);
-                  // Bloco vazio no fim da lista: abre o espaço para receber foto ou produto.
-                  if (
-                    !showGondola &&
-                    local !== null &&
-                    edition &&
-                    pageStart + local >= edition.offers.length
-                  ) {
-                    const index = pageStart + local;
-                    setEdition((prev) => {
-                      if (!prev) return prev;
-                      const offers = [...prev.offers];
-                      while (offers.length <= index) offers.push(emptyOffer());
-                      return { ...prev, offers };
-                    });
-                    setDirty(true);
-                  }
-                  setAdjusting((now) =>
-                    local === null || now === toIndex(local) ? null : toIndex(local),
-                  );
-                }
-              : undefined
-          }
-          onHoverSlot={(local) => {
-            hoveredSlot.current = local === null ? null : toIndex(local);
-          }}
-          zoom={z}
-          minZoom={min}
-          onZoom={setZ}
-          validityActive={validityActive && layoutStage}
-          onValiditySelect={
-            layoutStage
-              ? (on) => {
-                  setValidityActive(on);
-                  if (on) setAdjusting(null);
-                }
-              : undefined
-          }
-          onValidityChange={(v) => {
-            if (showGondola && sheetMold) {
-              // A faixa de cada cartaz anda junto com a do primeiro.
-              const old = sheetMold.validity;
-              const dx = v.x - old.x,
-                dy = v.y - old.y;
-              setGondolaMold({
-                ...sheetMold,
-                validity: { x: v.x, y: v.y, w: v.w, h: v.h },
-                extraValidity: sheetMold.extraValidity?.map((b) => ({
-                  ...b,
-                  x: b.x + dx,
-                  y: b.y + dy,
-                  w: v.w,
-                  h: v.h,
-                })),
-                style: { ...sheetMold.style, validitySize: Math.round(v.size) },
-              });
-              return;
-            }
-            const moved = (m: Mold): Mold => ({
-              ...m,
-              validity: { x: v.x, y: v.y, w: v.w, h: v.h },
-              style: { ...m.style, validitySize: Math.round(v.size) },
-            });
-            // Página com grade própria: a validade muda só nela.
-            setEdition((e) =>
-              !e
-                ? e
-                : ownGrid && e.pageMolds?.[pageIndex]
-                  ? {
-                      ...e,
-                      pageMolds: Object.assign([...e.pageMolds], {
-                        [pageIndex]: moved(e.pageMolds[pageIndex]!),
-                      }),
+        {MOBILE && (gondolaOpen || downloadOpen) ? (
+          // Celular: com a janela de baixar aberta, a prévia devolve a memória para a geração.
+          <div
+            aria-hidden="true"
+            style={{
+              aspectRatio: `${stageMold.background.width} / ${stageMold.background.height}`,
+            }}
+          />
+        ) : (
+          <CanvasPreview
+            mold={stageMold}
+            offers={stageOffers}
+            validity={validity}
+            onWarnings={onWarnings}
+            activeOffer={stageActive}
+            onOfferSelect={
+              layoutStage
+                ? (local) => {
+                    setValidityActive(false);
+                    // Bloco vazio no fim da lista: abre o espaço para receber foto ou produto.
+                    if (
+                      !showGondola &&
+                      local !== null &&
+                      edition &&
+                      pageStart + local >= edition.offers.length
+                    ) {
+                      const index = pageStart + local;
+                      setEdition((prev) => {
+                        if (!prev) return prev;
+                        const offers = [...prev.offers];
+                        while (offers.length <= index) offers.push(emptyOffer());
+                        return { ...prev, offers };
+                      });
+                      setDirty(true);
                     }
-                  : { ...e, mold: moved(e.mold) },
-            );
-            setDirty(true);
-          }}
-          onAdjust={(local, patch) =>
-            setAdjust(toIndex(local), cleanAdjust(fullAdjust({ adjust: patch })))
-          }
-        />
+                    setAdjusting((now) =>
+                      local === null || now === toIndex(local) ? null : toIndex(local),
+                    );
+                  }
+                : undefined
+            }
+            onHoverSlot={(local) => {
+              hoveredSlot.current = local === null ? null : toIndex(local);
+            }}
+            zoom={z}
+            minZoom={min}
+            onZoom={setZ}
+            validityActive={validityActive && layoutStage}
+            onValiditySelect={
+              layoutStage
+                ? (on) => {
+                    setValidityActive(on);
+                    if (on) setAdjusting(null);
+                  }
+                : undefined
+            }
+            onValidityChange={(v) => {
+              if (showGondola && sheetMold) {
+                // A faixa de cada cartaz anda junto com a do primeiro.
+                const old = sheetMold.validity;
+                const dx = v.x - old.x,
+                  dy = v.y - old.y;
+                setGondolaMold({
+                  ...sheetMold,
+                  validity: { x: v.x, y: v.y, w: v.w, h: v.h },
+                  extraValidity: sheetMold.extraValidity?.map((b) => ({
+                    ...b,
+                    x: b.x + dx,
+                    y: b.y + dy,
+                    w: v.w,
+                    h: v.h,
+                  })),
+                  style: { ...sheetMold.style, validitySize: Math.round(v.size) },
+                });
+                return;
+              }
+              const moved = (m: Mold): Mold => ({
+                ...m,
+                validity: { x: v.x, y: v.y, w: v.w, h: v.h },
+                style: { ...m.style, validitySize: Math.round(v.size) },
+              });
+              // Página com grade própria: a validade muda só nela.
+              setEdition((e) =>
+                !e
+                  ? e
+                  : ownGrid && e.pageMolds?.[pageIndex]
+                    ? {
+                        ...e,
+                        pageMolds: Object.assign([...e.pageMolds], {
+                          [pageIndex]: moved(e.pageMolds[pageIndex]!),
+                        }),
+                      }
+                    : { ...e, mold: moved(e.mold) },
+              );
+              setDirty(true);
+            }}
+            onAdjust={(local, patch) =>
+              setAdjust(toIndex(local), cleanAdjust(fullAdjust({ adjust: patch })))
+            }
+          />
+        )}
         {layoutStage && validityActive && edition && (
           <div
             className={
@@ -2070,7 +2081,7 @@ export default function Studio() {
           />
           <div>
             <strong>Auto Encarte</strong>
-            <span>por Turbine Tech</span>
+            <span>por Turbine Tech · {APP_VERSION}</span>
           </div>
         </div>
         {view === 'new' && edition && (
@@ -3706,6 +3717,7 @@ export default function Studio() {
               )}
             </>
           )}
+          <p className="app-version">Auto Encarte {APP_VERSION}</p>
         </main>
       </SidebarProvider>
       <AlertDialog open={Boolean(discard)} onOpenChange={(open) => !open && setDiscard(null)}>
