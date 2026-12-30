@@ -21,6 +21,8 @@ import {
   hiddenShare,
   MOBILE,
 } from './encarte';
+import { exifTurned } from './image-size';
+import { jpegPdf, type PdfPage } from './pdf';
 import { FEED_H, FEED_W, feedCampaign, feedChunks, feedRows } from './feed';
 export type ExportDownload = {
   warnings: string[];
@@ -102,11 +104,15 @@ function cached(key: string, load: () => Promise<HTMLImageElement>) {
   img.catch(() => cache.delete(key));
   return img;
 }
+/** Entre uma folha e outra, no celular: as fotos já desenhadas não ficam acumulando. */
+function dropPhotos() {
+  for (const key of cache.keys()) if (key.startsWith('foto:')) cache.delete(key);
+}
 export function loadImage(id: string) {
   return cached(id, () => fetchImage(id));
 }
-/** Lado maior das fotos no celular: sobra para 300 DPI no cartaz de gôndola. */
-const PHONE_PHOTO = 1600;
+/** Lado maior das fotos no celular: cobre a área da foto num cartaz de gôndola. */
+const PHONE_PHOTO = 1200;
 /**
  * Foto de produto. No celular ela é recortada e reduzida ao carregar: uma foto de câmera ocupa
  * uns 48 MB aberta, e uma dúzia delas fazia o navegador do aparelho fechar a página.
@@ -114,6 +120,8 @@ const PHONE_PHOTO = 1600;
 function loadPhoto(id: string) {
   if (!MOBILE) return loadImage(id);
   return cached('foto:' + id, async () => {
+    const light = await lightPhoto(id).catch(() => null);
+    if (light) return light;
     const im = await fetchImage(id);
     const small = await shrink(im).catch(() => im);
     // Solta a original já, sem esperar a limpeza do navegador.
@@ -124,45 +132,78 @@ function loadPhoto(id: string) {
     return small;
   });
 }
-async function shrink(im: HTMLImageElement) {
-  if (Math.max(im.naturalWidth, im.naturalHeight) <= PHONE_PHOTO) return im;
+/**
+ * Abre a foto grande num bitmap que se fecha na hora. Com <img>, o Safari segura os 48 MB de
+ * cada foto por mais um tempo, e numa geração de várias folhas isso somava centenas de MB.
+ */
+async function lightPhoto(id: string) {
+  if (typeof createImageBitmap !== 'function') return null;
+  const res = await fetch('/api/assets/' + encodeURIComponent(id));
+  if (!res.ok) return null;
+  const file = await res.blob();
+  // Foto girada pela câmera: nem todo Safari endireita o bitmap; segue pelo caminho do <img>.
+  if (exifTurned(new Uint8Array(await file.slice(0, 131072).arrayBuffer()))) return null;
+  const bitmap = await createImageBitmap(file);
+  let blob: Blob | null = file;
+  try {
+    if (Math.max(bitmap.width, bitmap.height) > PHONE_PHOTO) blob = await cropped(bitmap);
+  } finally {
+    bitmap.close();
+  }
+  return blob && (await blobImage(blob));
+}
+/** Só a área útil da foto (sem a borda vazia), no tamanho que o celular precisa. */
+async function cropped(im: HTMLImageElement | ImageBitmap) {
   const b = trimmed(im);
   const k = Math.min(1, PHONE_PHOTO / Math.max(b.width, b.height));
   const c = document.createElement('canvas');
-  c.width = Math.max(1, Math.round(b.width * k));
-  c.height = Math.max(1, Math.round(b.height * k));
-  const probe = document.createElement('canvas');
   try {
+    c.width = Math.max(1, Math.round(b.width * k));
+    c.height = Math.max(1, Math.round(b.height * k));
     const g = c.getContext('2d')!;
     g.imageSmoothingQuality = 'high';
     g.drawImage(im, b.x, b.y, b.width, b.height, 0, 0, c.width, c.height);
-    // Fundo transparente precisa continuar PNG; o resto vai em JPG, bem mais leve.
+    return await smallFile(c);
+  } finally {
+    release(c);
+  }
+}
+/** Foto já reduzida: PNG se tem transparência, senão JPG, bem mais leve. */
+async function smallFile(c: HTMLCanvasElement) {
+  const probe = document.createElement('canvas');
+  try {
     probe.width = probe.height = 64;
     const pg = probe.getContext('2d')!;
     pg.drawImage(c, 0, 0, 64, 64);
     const d = pg.getImageData(0, 0, 64, 64).data;
     let clear = false;
     for (let i = 3; i < d.length && !clear; i += 4) clear = d[i] < 250;
-    const blob = await new Promise<Blob | null>((ok) =>
+    return await new Promise<Blob | null>((ok) =>
       c.toBlob(ok, clear ? 'image/png' : 'image/jpeg', 0.92),
     );
-    if (!blob) return im;
-    const url = URL.createObjectURL(blob);
-    try {
-      return await new Promise<HTMLImageElement>((ok, no) => {
-        const out = new Image();
-        out.onload = () => ok(out);
-        out.onerror = no;
-        out.src = url;
-      });
-    } finally {
-      URL.revokeObjectURL(url);
-    }
   } finally {
-    release(c);
     release(probe);
   }
 }
+async function blobImage(blob: Blob) {
+  const url = URL.createObjectURL(blob);
+  try {
+    return await new Promise<HTMLImageElement>((ok, no) => {
+      const out = new Image();
+      out.onload = () => ok(out);
+      out.onerror = no;
+      out.src = url;
+    });
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+async function shrink(im: HTMLImageElement) {
+  if (Math.max(im.naturalWidth, im.naturalHeight) <= PHONE_PHOTO) return im;
+  const blob = await cropped(im);
+  return blob ? await blobImage(blob) : im;
+}
+
 /** Fontes servidas pelo próprio site (public/fonts), carregadas antes de desenhar no canvas. */
 const FONT_FILES: Record<string, string> = {
   Poppins: '/fonts/poppins-latin-700-normal.woff2',
@@ -203,10 +244,10 @@ function loadFont(name: string) {
 }
 /** Área útil da foto: ignora bordas brancas ou transparentes para o produto ocupar o espaço. */
 const trims = new WeakMap<
-  HTMLImageElement,
+  HTMLImageElement | ImageBitmap,
   { x: number; y: number; width: number; height: number }
 >();
-function trimmed(img: HTMLImageElement) {
+function trimmed(img: HTMLImageElement | ImageBitmap) {
   const cached = trims.get(img);
   if (cached) return cached;
   const full = { x: 0, y: 0, width: img.width, height: img.height };
@@ -215,12 +256,11 @@ function trimmed(img: HTMLImageElement) {
     const scale = Math.min(1, 400 / Math.max(img.width, img.height));
     const w = Math.max(1, Math.round(img.width * scale)),
       h = Math.max(1, Math.round(img.height * scale));
-    const ctx = Object.assign(document.createElement('canvas'), { width: w, height: h }).getContext(
-      '2d',
-      { willReadFrequently: true },
-    )!;
+    const small = Object.assign(document.createElement('canvas'), { width: w, height: h });
+    const ctx = small.getContext('2d', { willReadFrequently: true })!;
     ctx.drawImage(img, 0, 0, w, h);
     const d = ctx.getImageData(0, 0, w, h).data;
+    release(small);
     let x0 = w,
       y0 = h,
       x1 = -1,
@@ -384,7 +424,7 @@ export async function compose(
   // Prévia: a camada nasce no tamanho da folha e só depois encolhe para a tela, quando recebe a
   // densidade do aparelho. Nascer já com ela gastava até 16 Mpx por camada, e o iPhone deixa a
   // prévia em branco quando falta memória para canvas.
-  K.pixelRatio = print ? 0.05 : Math.min(1, Math.sqrt(MAX_CANVAS_PX / (f.W * f.H)));
+  K.pixelRatio = print ? 0.05 : Math.min(MOBILE ? 0.25 : 1, Math.sqrt(MAX_CANVAS_PX / (f.W * f.H)));
   let stage: InstanceType<typeof K.Stage>, layer: InstanceType<typeof K.Layer>;
   try {
     stage = new K.Stage({ container, width: f.W, height: f.H });
@@ -395,7 +435,8 @@ export async function compose(
     }
     layer = new K.Layer({ x: f.ox, y: f.oy, scaleX: f.s, scaleY: f.s });
     stage.add(layer);
-    if (print) for (const l of stage.getLayers()) l.getHitCanvas().setSize(1, 1);
+    // Prévia no celular: a área de toque volta ao tamanho certo quando a folha encolhe para a tela.
+    if (print || MOBILE) for (const l of stage.getLayers()) l.getHitCanvas().setSize(1, 1);
   } finally {
     K.pixelRatio = screenRatio;
   }
@@ -960,9 +1001,12 @@ export async function exportEdition(
   // showSaveFilePicker pode ser bloqueado dentro do iframe do Site, mesmo quando
   // o botão original foi clicado; nesse caso o aplicativo acabava mostrando só
   // uma mensagem sem uma ação de download que funcionasse nesse contexto.
-  const { jsPDF } = await import('jspdf');
+  // Folhas em JPG: PDF próprio, montado sem carregar tudo na memória.
+  const sheets: PdfPage[] = [];
+  const slim = format === 'pdf' && plan.mime === 'image/jpeg';
+  const jsPDF = format === 'pdf' && !slim ? (await import('jspdf')).jsPDF : null;
   const newDoc = (page = plan.page) =>
-    page
+    page && jsPDF
       ? new jsPDF({
           unit: 'mm',
           format: [page.w, page.h],
@@ -1000,12 +1044,28 @@ export async function exportEdition(
           );
         // Desenha direto na resolução final (texto e fotos de origem), sem ampliar imagem.
         const sheet = scene.stage.toCanvas({ pixelRatio: plan.ratio });
-        const data = sheet.toDataURL(plan.mime, plan.quality);
-        release(sheet);
-        if (data.length < 100)
-          throw Error(
+        const noMemory = () =>
+          Error(
             `O aparelho ficou sem memória na página ${i + 1}. Baixe menos páginas por vez ou escolha um tamanho menor.`,
           );
+        if (slim && plan.page) {
+          const jpeg = await new Promise<Blob | null>((ok) =>
+            sheet.toBlob(ok, 'image/jpeg', plan.quality),
+          );
+          const made = { width: sheet.width, height: sheet.height, page: plan.page };
+          release(sheet);
+          if (!jpeg || jpeg.size < 100) throw noMemory();
+          if (separate)
+            outputs.push({
+              bytes: new Uint8Array(await jpegPdf([{ jpeg, ...made }]).arrayBuffer()),
+              filename: name + '-' + (i + 1) + '.pdf',
+            });
+          else sheets.push({ jpeg, ...made });
+          continue;
+        }
+        const data = sheet.toDataURL(plan.mime, plan.quality);
+        release(sheet);
+        if (data.length < 100) throw noMemory();
         if (format === 'pdf' && plan.page) {
           const page = plan.page;
           if (separate) doc = newDoc(page);
@@ -1030,12 +1090,13 @@ export async function exportEdition(
       } finally {
         scene?.stage.destroy();
         host.remove();
+        if (MOBILE) dropPhotos();
       }
     }
     let filename = suggestedName;
     let blob: Blob;
     if (format === 'pdf' && !separate) {
-      blob = doc!.output('blob');
+      blob = slim ? jpegPdf(sheets) : doc!.output('blob');
     } else if (outputs.length > 1) {
       const { zip, dataUrlBytes } = await import('./zip');
       const archive = zip(

@@ -23,3 +23,25 @@ export function imageSize(bytes: Uint8Array): { width: number; height: number } 
   }
   return null;
 }
+
+/** JPG gravado de lado ou de cabeça para baixo, com a rotação só anotada no EXIF. */
+export function exifTurned(b: Uint8Array): boolean {
+  if (b[0] !== 0xff || b[1] !== 0xd8) return false;
+  for (let p = 2; p + 4 < b.length && b[p] === 0xff && b[p + 1] !== 0xda; ) {
+    const size = (b[p + 2] << 8) | b[p + 3];
+    const t = p + 10; // depois de FFE1, tamanho e "Exif\0\0"
+    if (b[p + 1] === 0xe1 && b[p + 4] === 0x45 && b[p + 5] === 0x78 && t + 8 < b.length) {
+      const view = new DataView(b.buffer, b.byteOffset + t, b.length - t);
+      const little = view.getUint16(0) === 0x4949;
+      const at = view.getUint32(4, little);
+      if (at + 2 > view.byteLength) return false;
+      for (let i = 0; i < view.getUint16(at, little); i++) {
+        const e = at + 2 + i * 12;
+        if (e + 12 > view.byteLength) return false;
+        if (view.getUint16(e, little) === 0x0112) return view.getUint16(e + 8, little) > 1;
+      }
+    }
+    p += 2 + size;
+  }
+  return false;
+}

@@ -1,6 +1,10 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
 import { compose, absolute, MAX_CANVAS_PX } from '@/lib/render';
+import { MOBILE } from '@/lib/encarte';
+
+/** Cada camada da prévia: no iPhone todas somadas têm um teto, e com zoom ele estourava. */
+const LAYER_PX = MOBILE ? 5_000_000 : MAX_CANVAS_PX;
 import {
   fullAdjust,
   PART_KEYS,
@@ -282,7 +286,7 @@ export default function CanvasPreview({
           // Nitidez da tela (densidade do aparelho) sem passar do limite de canvas do celular.
           const px = Math.min(
             window.devicePixelRatio || 1,
-            Math.sqrt(MAX_CANVAS_PX / (width * f.H * ratio)),
+            Math.sqrt(LAYER_PX / (width * f.H * ratio)),
           );
           for (const l of stage.getLayers()) l.getCanvas().setPixelRatio(px);
           stage.draw();

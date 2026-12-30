@@ -3582,3 +3582,29 @@ button[aria-pressed='true'][data-variant='secondary'] {
     letter-spacing: -0.02em;
   }
 }
+
+.app-version {
+  margin: 32px 0 0;
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+  text-align: center;
+}
+/* Barra de rolagem sempre à vista: sem ela, não dava para notar que a lista continuava. */
+.offer-input,
+.changes-dialog > .changes-body,
+.changes-result .imp-list {
+  scrollbar-gutter: stable;
+}
+.offer-input::-webkit-scrollbar,
+.changes-dialog > .changes-body::-webkit-scrollbar,
+.changes-result .imp-list::-webkit-scrollbar {
+  width: 12px;
+}
+.offer-input::-webkit-scrollbar-thumb,
+.changes-dialog > .changes-body::-webkit-scrollbar-thumb,
+.changes-result .imp-list::-webkit-scrollbar-thumb {
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background: var(--muted-foreground);
+  background-clip: padding-box;
+}
