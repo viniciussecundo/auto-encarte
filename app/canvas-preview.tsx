@@ -301,6 +301,10 @@ export default function CanvasPreview({
         stage.on('mousedown touchstart', (e) => {
           panMoved.current = false;
           const t = e.target;
+          // No toque, o Konva segura a rolagem da página em qualquer área da arte. Só o que
+          // se arrasta (peça selecionada, alças) segura; no resto o dedo rola a página.
+          if (t !== stage && !t.draggable() && !t.findAncestor('Transformer') && !t.attrs.dragsSlot)
+            t.preventDefault(false);
           if (t !== stage && (t.draggable() || t.findAncestor('Transformer') || t.attrs.editorPart))
             return;
           const ev = e.evt as MouseEvent | TouchEvent;
@@ -310,6 +314,25 @@ export default function CanvasPreview({
         });
         // Pinça com dois dedos amplia a arte (só na tela cheia; na página o navegador cuida).
         const box = stage.container();
+        // Dedo que andou está rolando, não escolhendo: não abre nada ao soltar.
+        let from = { x: 0, y: 0 };
+        box.addEventListener(
+          'touchstart',
+          (e) => (from = { x: e.touches[0].clientX, y: e.touches[0].clientY }),
+          { passive: true },
+        );
+        box.addEventListener(
+          'touchmove',
+          (e) => {
+            const t = e.touches[0];
+            if (Math.hypot(t.clientX - from.x, t.clientY - from.y) > 10) panMoved.current = true;
+          },
+          { passive: true },
+        );
+        // Toque curto: sem isto o navegador repete o toque como clique do mouse.
+        box.addEventListener('touchend', (e) => {
+          if (e.cancelable) e.preventDefault();
+        });
         if (wrapper.current?.closest('.fs-editor')) {
           const gap = (t: TouchList) =>
             Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
@@ -639,7 +662,9 @@ export default function CanvasPreview({
               strokeWidth: 2,
               fill: selectedIds?.includes(s.id) ? '#176c4e30' : '#176c4e08',
             });
-            r.on('click tap', () => callbacks.current.onSelect?.({ index: i, part: 'slot' }));
+            r.on('click tap', () => {
+              if (!panMoved.current) callbacks.current.onSelect?.({ index: i, part: 'slot' });
+            });
             outlines.add(r);
             outlines.add(
               new K.Text({
@@ -815,6 +840,7 @@ export default function CanvasPreview({
               fill: 'transparent',
               // Parte do editor: apertar aqui não rola a tela (o arrasto vai para o espaço).
               editorPart: true,
+              dragsSlot: selection.part === 'slot' && next.part !== 'validity',
             });
             p.on('mouseenter', () => (stage.container().style.cursor = 'pointer'));
             p.on('mouseleave', () => (stage.container().style.cursor = 'default'));
@@ -824,7 +850,7 @@ export default function CanvasPreview({
               if (selection.part === 'slot' && next.part !== 'validity') selectedRect?.startDrag();
             });
             p.on('click tap', () => {
-              if (dragged) {
+              if (dragged || panMoved.current) {
                 dragged = false;
                 return;
               }
@@ -902,7 +928,7 @@ export default function CanvasPreview({
             });
             r.on('click tap', (ev) => {
               ev.cancelBubble = true;
-              if (!on) callbacks.current.onElementSelect?.(e.id);
+              if (!on && !panMoved.current) callbacks.current.onElementSelect?.(e.id);
             });
             // Centro e tamanho finais; limitados para o elemento não sumir da arte.
             const commit = () => {

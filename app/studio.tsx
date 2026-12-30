@@ -486,9 +486,15 @@ export default function Studio() {
     if (shownPane.current === pane) return;
     shownPane.current = pane;
     if (fullscreen || !window.matchMedia('(max-width: 1050px)').matches) return;
+    // Produto escolhido na prévia: a lista abre no cartão dele, não no começo.
+    const card =
+      pane === 'lista' && adjusting !== null
+        ? document.querySelector(`[data-offer-index="${adjusting}"]`)
+        : null;
+    if (card) return card.scrollIntoView({ block: 'center' });
     const target = pane === 'previa' ? '.mold-preview .preview-stage' : '.pane-switch + .work-grid';
     document.querySelector(target)?.scrollIntoView({ block: 'start' });
-  }, [pane, fullscreen]);
+  }, [pane, fullscreen, adjusting]);
   // Só troca quando os avisos mudam, para não redesenhar a tela à toa.
   const onWarnings = useCallback(
     (w: string[]) => setWarnings((old) => (old.join('|') === w.join('|') ? old : w)),
